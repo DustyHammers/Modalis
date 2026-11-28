@@ -776,7 +776,16 @@ int runChecks()
             Host d(44100, 256);
             d.p->setStateInformation(mc.getData(), (int) mc.getSize());
             check(d.p->editorPage() == 3 && d.p->drumFinish() == 1 && d.p->getParameters().size() == nParams,
-                  "state: the SETTINGS page and the natural finish restored (no parameter added)");
+                  "state: the SETTINGS page and Antique Maple restored (no parameter added)");
+            {
+                // Brown Fade (Kris, 2026-11-28): saved and restored too
+                c.p->setDrumFinish(2);
+                juce::MemoryBlock mf;
+                c.p->getStateInformation(mf);
+                Host f(44100, 256);
+                f.p->setStateInformation(mf.getData(), (int) mf.getSize());
+                check(f.p->drumFinish() == 2, "state: Brown Fade restored");
+            }
             // a session saved before the finish existed: green
             auto xml = juce::AudioProcessor::getXmlFromBinary(mc.getData(), (int) mc.getSize());
             if (auto* ui = xml != nullptr ? xml->getChildByName("Editor") : nullptr) ui->removeAttribute("finish");
@@ -787,7 +796,8 @@ int runChecks()
             check(b.p->drumFinish() == 0, "state: a session with no finish saved opens green");
             d.p->setEditorPage(7);
             d.p->setDrumFinish(5);
-            check(d.p->editorPage() == 3 && d.p->drumFinish() == 1, "editor page and finish are clamped to 0-3 and 0-1");
+            check(d.p->editorPage() == 3 && d.p->drumFinish() == 2, "editor page and finish are clamped to 0-3 and 0-2");
+            d.p->setDrumFinish(1);
             d.p->setEditorPage(3);
             std::unique_ptr<juce::AudioProcessorEditor> de(d.p->createEditor());
             auto* te = dynamic_cast<TympanisEditor*>(de.get());
@@ -796,6 +806,9 @@ int runChecks()
                       && te->content().wireView(Content::kitPage)->currentFinish() == tympanis::ui::wire::Finish::natural
                       && te->content().wireView(Content::tuningPage)->currentFinish() == tympanis::ui::wire::Finish::natural,
                   "the editor opens with the saved finish on every page");
+            te->content().setFinish(2);
+            check(d.p->drumFinish() == 2 && te->content().wireView(Content::kitPage)->currentFinish() == tympanis::ui::wire::Finish::fade,
+                  "choosing Brown Fade on SETTINGS sets it for the session and the drawings");
             te->content().setFinish(0);
             check(d.p->drumFinish() == 0 && te->content().wireView(Content::kitPage)->currentFinish() == tympanis::ui::wire::Finish::green,
                   "choosing a finish on SETTINGS sets it for the session and the drawings");

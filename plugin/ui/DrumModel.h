@@ -150,12 +150,14 @@ struct DrumDrawing
     float x0 = 0, y0 = 0, x1 = 0, y1 = 0; // screen bounds of everything, design units
 };
 
-// The shells' finish (the SETTINGS page; a look, not a sound): the green lacquer, or natural
-// lacquered maple. Saved with the session, not a parameter.
+// The shells' finish (the SETTINGS page; a look, not a sound): British Racing Green lacquer,
+// Antique Maple, or Brown Fade (deep red-brown at the batter end to amber at the bottom; Kris,
+// 2026-11-28). Saved with the session, not a parameter.
 enum class Finish
 {
     green,
-    natural
+    natural,   // Antique Maple
+    fade       // Brown Fade
 };
 
 // sel: 1 for the selected drum on the KIT page (35 % brighter), else 0. The shell is drawn as

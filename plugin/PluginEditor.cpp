@@ -1234,13 +1234,13 @@ Content::Content (TympanisProcessor& p)
     smallView->setBounds (WireView::area (WireView::Mode::small));
     kitView->onDrumClicked = [this] (int d) { selectDrum (d); };
 
-    // SETTINGS: the finishes, Tom 3 in each
-    const char* finishNames[] = { "GREEN", "NATURAL MAPLE" };
+    // SETTINGS: the finishes, Tom 3 in each (Kris, 2026-11-28: the names, and Brown Fade)
+    const char* finishNames[] = { "BRITISH RACING GREEN", "ANTIQUE MAPLE", "BROWN FADE" };
     int tom3 = 0;
     for (int d = 0; d < (int) kDrums.size(); ++d)
         if (juce::String (kDrums[(size_t) d].key) == "tom3")
             tom3 = d;
-    for (int i = 0; i < 2; ++i)
+    for (int i = 0; i < 3; ++i)
     {
         finishButtons[(size_t) i] = std::make_unique<FinishButton> (assets, finishNames[i]);
         finishButtons[(size_t) i]->setBounds (460 + i * 270, 150, 250, 214);
@@ -1250,7 +1250,7 @@ Content::Content (TympanisProcessor& p)
         finishViews[(size_t) i] = std::make_unique<WireView> (assets, fa);
         finishViews[(size_t) i]->setBounds (fa);
         finishViews[(size_t) i]->setDrum (tom3);
-        finishViews[(size_t) i]->setFinish (i == 1 ? wire::Finish::natural : wire::Finish::green);
+        finishViews[(size_t) i]->setFinish ((wire::Finish) i);
         addChildComponent (*finishViews[(size_t) i]);
     }
 
@@ -1431,12 +1431,12 @@ void Content::showPage (int pg)
 
 void Content::setFinish (int f)
 {
-    f = juce::jlimit (0, 1, f);
+    f = juce::jlimit (0, 2, f);
     if (f == finish)
         return;
     finish = f;
     processor.setDrumFinish (f);
-    const auto wf = f == 1 ? wire::Finish::natural : wire::Finish::green;
+    const auto wf = (wire::Finish) f;
     for (auto* v : { drumView.get(), kitView.get(), smallView.get() })
         v->setFinish (wf);
     for (size_t i = 0; i < finishButtons.size(); ++i)
@@ -1847,7 +1847,8 @@ void Content::paint (juce::Graphics& g)
         paintTuningPage (g);
 }
 
-// The SETTINGS page (mockups approved 2026-11-26): DRUM FINISH, the two finish boxes (their own
+// The SETTINGS page (mockups approved 2026-11-26; 2026-11-28, mockup 72 A: three finishes): DRUM
+// FINISH, the finish boxes (their own
 // components); MIDI MAP: the drums on their own channel, PRESET and SAVE AS... (components), and
 // the grid's labels (the note boxes are components).
 void Content::paintSettingsPage (juce::Graphics& g)
