@@ -28,7 +28,9 @@ import engine as E  # noqa: E402
 # Kit order: this is the drum index order used by the C++ kit (and the snare-buzz order).
 # Snare 1 and Snare 2 are the Snare's wires-on and wires-off models, Snare 4 and snare4_off the
 # Popcorn Snare's (Kris, 2026-11-26; plugin/KitMap.h). Snare 1 and 2 keep their places (2 and 3),
-# and the toms theirs, so they play the same bits as before Snare 3 left the kit.
+# and the toms theirs, so they play the same bits as before Snare 3 left the kit. Snare 3 and
+# snare3_off, the piccolo's wires-on and wires-off models (the Snare's PICCOLO size, Kris
+# 2026-11-28), come last, so every other drum keeps its index and its place in the snare buzz.
 KIT = [
     ('kick1',   'KICK_705_SPkick2_DRY7S'),
     ('kick2',   'KICK_707_SPkick2_DRY7S'),
@@ -47,6 +49,8 @@ KIT = [
     ('octo2',   'TOM_737_SPoctoban2_DRY7S'),
     ('octo3',   'TOM_738_SPoctoban3_DRY7S'),
     ('octo4',   'TOM_739_SPoctoban4_DRY7S'),
+    ('snare3',  'SNRE_724_SPsnare3_shared'),
+    ('snare3_off', 'SNRE_724_SPsnare3_off_derived'),   # tools/snares_off.py
 ]
 # The kit's catalog head diameters where they differ from the prototype's NATIVE_IN, which gives
 # every snare 14" (Kris, 2026-11-24: Snare 4 is a 10" snare). native_in is only the Size
@@ -54,10 +58,8 @@ KIT = [
 # 0.5x .. 2x that. Nothing else in the bake depends on it.
 CATALOG_IN = {'snare4': 10.0, 'snare4_off': 10.0}
 # Baked and checked like the kit's drums, but not in the kit (not in kit.bake.json, not packed into
-# the plugin): Snare 3, taken out of the plugin with its model kept (Kris, 2026-11-26).
-RESERVED = [
-    ('snare3',  'SNRE_724_SPsnare3_shared'),
-]
+# the plugin). None now: Snare 3, kept here from 2026-11-26, is back as the piccolo.
+RESERVED = []
 # Snares with no sympathetic head bank and wire buzz: the Popcorn Snare's wires-off model only
 # plays when hit, so the kit's buzz stays as it was (Kris, 2026-11-26).
 NO_SYM = {'snare4_off'}

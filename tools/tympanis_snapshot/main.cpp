@@ -208,6 +208,22 @@ int main (int argc, char** argv)
         wh->setValueNotifyingHost (wh->getDefaultValue());
     }
     {
+        // the Snare's SIZE at PICCOLO (14 x 3", its own lugs), with HOOPS on WOOD: greyed, and drawn die-cast
+        auto* sz = processor.params.getParameter ("snare1_size");
+        auto* wh = processor.params.getParameter ("snare1_hoops");
+        sz->setValueNotifyingHost (1.0f);
+        wh->setValueNotifyingHost (1.0f);
+        const std::pair<int, const char*> shots[] = { { Content::tuningPage, "tuning-snare1-piccolo.png" }, { Content::drumPage, "drum-snare1-piccolo.png" },
+                                                      { Content::kitPage, "kit-snare1-piccolo.png" } };
+        for (const auto& [page, name] : shots)
+        {
+            auto e = open (page, drumOf ("snare1"));
+            save (*e, dir.getChildFile (name));
+        }
+        wh->setValueNotifyingHost (wh->getDefaultValue());
+        sz->setValueNotifyingHost (sz->getDefaultValue());
+    }
+    {
         // Size (the shell's depth) on Toms 1-4 at its lowest: the drawings follow it
         for (int d = drumOf ("tom1"); d <= drumOf ("tom4"); ++d)
             if (auto* p = processor.params.getParameter (juce::String (tympanis::kDrums[(size_t) d].key) + "_size"))

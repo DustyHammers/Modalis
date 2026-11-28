@@ -129,7 +129,7 @@ int runChecks()
         Host h(44100, 256);
         check(h.p->isKitLoaded(), "baked kit loads" + (h.p->isKitLoaded() ? juce::String() : ": " + h.p->getLoadError()));
         check(h.p->getParameters().size() == 140,
-              "140 host parameters (15 x tune, lug detune, decay, size, shell resonance, level, pan, velocity sensitivity; 13 x strike position; "
+              "140 host parameters (15 x tune, lug detune, decay, size (the Snare's Standard / Piccolo), shell resonance, level, pan, velocity sensitivity; 13 x strike position; "
               "2 x snares on/off, wire tension; the Snare's wood hoops; snare buzz; main volume): "
                   + juce::String(h.p->getParameters().size()));
         check(h.p->params.getParameter("kick1_strike_pos") == nullptr && h.p->params.getParameter("tom1_strike_pos") != nullptr,
@@ -240,6 +240,79 @@ int runChecks()
         Host other(44100, 256);
         const auto y = other.play({ { 100, 38, 127 } }, 4410, 256, 1);
         check(peak(y) < 1e-30, "a note on channel 1 plays nothing");
+    }
+    {
+        // The Snare's Size (Kris, 2026-11-28): STANDARD (default, as before) or PICCOLO, Snare 3 and its
+        // derived wires-off model; one main snare or the other, never both
+        Host hs(44100, 256);
+        auto* sz = hs.p->params.getParameter("snare1_size");
+        check(sz != nullptr && dynamic_cast<juce::AudioParameterBool*>(sz) != nullptr && sz->getDefaultValue() < 0.5f
+                  && sz->getName(64) == "Snare Size" && sz->getText(0.0f, 64) == "Standard" && sz->getText(1.0f, 64) == "Piccolo",
+              "the Snare's Size: Standard (default) / Piccolo");
+        auto play = [](bool pic, bool snaresOn, const char* row, int vel, float hoops = 0.0f) {
+            Host hh(44100, 256);
+            hh.set("snare1_size", pic ? 1.0f : 0.0f);
+            hh.set("snare1_snares", snaresOn ? 1.0f : 0.0f);
+            hh.set("snare1_hoops", hoops);
+            return hh.play({ { 100, kRows[(size_t) rowIndex(row)].defaultNote, vel } }, 44100, 256);
+        };
+        for (const char* row : { "snare1", "snare1_rim", "snare1_side" })
+        {
+            const auto st = play(false, true, row, 110), pc = play(true, true, row, 110), pcOff = play(true, false, row, 110);
+            check(finite(pc) && peak(pc) > 0.01 && pc != st, juce::String(row) + " at Piccolo plays the piccolo (peak " + juce::String(peak(pc), 3) + ")");
+            check(finite(pcOff) && peak(pcOff) > 0.01 && pcOff != pc && pcOff != play(false, false, row, 110),
+                  juce::String(row) + " at Piccolo with the snares off plays the piccolo's wires-off model");
+        }
+        check(play(true, true, "snare1_side", 100, 1.0f) == play(true, true, "snare1_side", 100, 0.0f)
+                  && play(true, true, "snare1_rim", 100, 1.0f) == play(true, true, "snare1_rim", 100, 0.0f),
+              "Wood Hoops changes nothing at Piccolo (die-cast hoops)");
+        // the piccolo's wires: Wire Tension loose rings longer
+        auto tail = [](float wt) {
+            Host hh(44100, 256);
+            hh.set("snare1_size", 1.0f);
+            hh.set("snare1_wire_tension", wt);
+            const auto y = hh.play({ { 100, kRows[(size_t) rowIndex("snare1")].defaultNote, 110 } }, 44100, 256);
+            double e = 0;
+            for (size_t i = 8820; i < y.size(); ++i) e += (double) y[i] * y[i];
+            return 10 * std::log10(e + 1e-30);
+        };
+        const double wg = tail(1.0f) - tail(0.0f);
+        check(wg > 3.0, "Piccolo: Wire Tension loose rings longer (tail +" + juce::String(wg, 1) + " dB)");
+        // switching the size while a hit rings: it rings on (the switch picks the next hit's model)
+        Host ring(44100, 256), flip(44100, 256);
+        const int sn = kRows[(size_t) rowIndex("snare1")].defaultNote;
+        const auto yr = ring.play({ { 100, sn, 110 } }, 22050, 256);
+        const auto yf = flip.play({ { 100, sn, 110 } }, 22050, 256, 10, [&](int64_t s0) {
+            if (s0 == 2560) flip.set("snare1_size", 1.0f);
+        });
+        double er = 0, ef = 0;
+        for (size_t i = 4410; i < yr.size(); ++i) { er += (double) yr[i] * yr[i]; ef += (double) yf[i] * yf[i]; }
+        check(std::abs(10 * std::log10(ef / er)) < 0.5, "switching to Piccolo leaves a ringing Standard hit ringing ("
+                                                              + juce::String(10 * std::log10(ef / er), 2) + " dB)");
+        // the kit's snare buzz: only the chosen size's models ring along with another drum
+        auto tomBuzz = [](bool pic) {
+            Host hh(44100, 256);
+            hh.set("snare1_size", pic ? 1.0f : 0.0f);
+            hh.set("snare_buzz", 1.0f);
+            return hh.play({ { 100, kRows[(size_t) rowIndex("tom3")].defaultNote, 120 } }, 44100, 256);
+        };
+        check(tomBuzz(false) != tomBuzz(true), "the snare buzz: the chosen size's snare rings along with Tom 3");
+        // a session from before the switch saved the Snare's depth in inches: it opens at Standard
+        Host so(44100, 256);
+        juce::MemoryBlock mb;
+        so.p->getStateInformation(mb);
+        auto xml = juce::AudioProcessor::getXmlFromBinary(mb.getData(), (int) mb.getSize());
+        bool edited = false;
+        if (xml != nullptr)
+            for (auto* e : xml->getChildIterator())
+                for (auto* prm : e->getChildIterator())
+                    if (prm->getStringAttribute("id") == "snare1_size") { prm->setAttribute("value", 6.5); edited = true; }
+        juce::MemoryBlock old;
+        if (xml != nullptr) juce::AudioProcessor::copyXmlToBinary(*xml, old);
+        Host sn2(44100, 256);
+        sn2.set("snare1_size", 1.0f);
+        sn2.p->setStateInformation(old.getData(), (int) old.getSize());
+        check(edited && sn2.p->params.getParameter("snare1_size")->getValue() < 0.5f, "state: a Snare depth saved in inches opens at Standard");
     }
     {
         // Snare Wood Hoops (Kris, 2026-11-28, render 79 D): wood changes the Snare's cross stick, at
@@ -672,10 +745,9 @@ int runChecks()
             return e;
         };
         const int tom3 = kRows[(size_t) rowIndex("tom3")].defaultNote;
-        Host a(44100, 256), big(44100, 256), longd(44100, 256), centre(44100, 256), rim(44100, 256), shallow(44100, 256), sn(44100, 256), snSize(44100, 256);
+        Host a(44100, 256), big(44100, 256), longd(44100, 256), centre(44100, 256), rim(44100, 256), shallow(44100, 256);
         big.set("tom3_size", 12.0f);
         shallow.set("tom3_size", 6.0f);
-        snSize.set("snare1_size", 2.5f);
         longd.set("tom3_decay", 3.0f);
         centre.set("tom3_strike_pos", 0.05f);
         rim.set("tom3_strike_pos", 0.85f);
@@ -689,13 +761,6 @@ int runChecks()
         check(crossings(ys, 22050, 66150) > crossings(ya, 22050, 66150) && crossings(ya, 22050, 66150) > crossings(yb, 22050, 66150),
               "tom 3 depth 6\" / 10\" / 12\": its ring lower as the shell deepens (zero crossings " + juce::String(crossings(ys, 22050, 66150)) + ", "
                   + juce::String(crossings(ya, 22050, 66150)) + ", " + juce::String(crossings(yb, 22050, 66150)) + ")");
-        {
-            // Size does nothing on the other drums (greyed out in the editor)
-            const int s1 = kRows[2].defaultNote;
-            const auto y0 = sn.play({ { 0, s1, 110 } }, 22050, 256);
-            const auto y1 = snSize.play({ { 0, s1, 110 } }, 22050, 256);
-            check(y0 == y1, "the Snare's Size changes nothing (its depth does not play)");
-        }
         check(energy(yd, 22050, 66150) > 2.0 * energy(ya, 22050, 66150), "tom 3 decay 3x: more sound 0.5..1.5 s after the hit");
         check(crossings(yr, 441, 22050) > crossings(yc, 441, 22050),
               "tom 3 strike near the rim is brighter than at the centre (zero crossings " + juce::String(crossings(yr, 441, 22050)) + " vs " + juce::String(crossings(yc, 441, 22050)) + ")");
@@ -716,23 +781,29 @@ int runChecks()
         // headroom (Kris, 2026-11-24): no row's full-velocity hit peaks above -3 dBFS at the
         // default settings (4 hits a row, the model varies hit to hit; kRowTrims holds the 4 hot rows),
         // nor with every drum's Shell Resonance at 0.5, as heard in render 68 (kShellTrims follow it;
-        // higher, as with Level up, the toms' heads can go over: Tom 1's to -1.4 dBFS at 1)
+        // higher, as with Level up, the toms' heads can go over: Tom 1's to -1.4 dBFS at 1); the
+        // Snare's rows at PICCOLO too
         for (const float shellSet : { 0.0f, 0.5f })
         {
         double worst = 0;
         juce::String worstRow;
         std::ostringstream over;   // the rows at -3 dBFS or over, with their peaks
         for (size_t r = 0; r < kRows.size(); ++r)
-        {
-            Host h(44100, 512);
-            if (shellSet > 0) h.set((juce::String(kDrums[(size_t) kRows[r].drum].key) + "_shell").toRawUTF8(), shellSet);
-            std::vector<std::tuple<int64_t, int, int>> ev;
-            for (int i = 0; i < 4; ++i) ev.push_back({ (int64_t) i * 44100, kRows[r].defaultNote, 127 });
-            const auto y = h.play(ev, 4 * 44100, 512);
-            const double p = std::max(peak(y), peak(h.lastRight));
-            if (p > worst) { worst = p; worstRow = kRows[r].name; }
-            if (p >= std::pow(10.0, -3.0 / 20.0)) over << " " << kRows[r].id << " " << juce::String(20 * std::log10(p), 1) << ";";
-        }
+            for (const bool pic : { false, true })
+            {
+                const auto& info = kDrums[(size_t) kRows[r].drum];
+                if (pic && info.enginePic < 0) continue;
+                Host h(44100, 512);
+                if (shellSet > 0) h.set((juce::String(info.key) + "_shell").toRawUTF8(), shellSet);
+                if (pic) h.set((juce::String(info.key) + "_size").toRawUTF8(), 1.0f);
+                std::vector<std::tuple<int64_t, int, int>> ev;
+                for (int i = 0; i < 4; ++i) ev.push_back({ (int64_t) i * 44100, kRows[r].defaultNote, 127 });
+                const auto y = h.play(ev, 4 * 44100, 512);
+                const double p = std::max(peak(y), peak(h.lastRight));
+                const juce::String name = juce::String(kRows[r].name) + (pic ? " (Piccolo)" : "");
+                if (p > worst) { worst = p; worstRow = name; }
+                if (p >= std::pow(10.0, -3.0 / 20.0)) over << " " << kRows[r].id << (pic ? " piccolo " : " ") << juce::String(20 * std::log10(p), 1) << ";";
+            }
         check(worst < std::pow(10.0, -3.0 / 20.0), "headroom" + (shellSet > 0 ? ", Shell Resonance " + juce::String(shellSet, 1) : juce::String())
               + ": every row's velocity-127 hit peaks below -3 dBFS (loudest "
               + worstRow + ", " + juce::String(20 * std::log10(worst), 1) + " dBFS)" + (over.str().empty() ? juce::String() : ", over:" + juce::String(over.str())));

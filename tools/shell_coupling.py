@@ -19,7 +19,8 @@ import numpy as np
 from scipy.signal import lfilter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-RULE = ["snare1", "snare2", "snare4", "snare4_off", "tom1", "tom2", "tom3", "tom4", "tom5", "tom6"]
+RULE = ["snare1", "snare2", "snare4", "snare4_off", "tom1", "tom2", "tom3", "tom4", "tom5", "tom6",
+        "snare3", "snare3_off"]
 
 
 def specs():

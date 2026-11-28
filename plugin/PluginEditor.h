@@ -85,6 +85,7 @@ public:
 private:
     void resetParams (bool wholeKit);
     bool drumModified() const;
+    bool piccoloChosen (int drum) const;   // the Snare's SIZE at PICCOLO
     juce::String paramId (const char* suffix) const;
 
     void paintCommon (juce::Graphics& g);
@@ -139,6 +140,7 @@ private:
     std::vector<std::unique_ptr<TuneRow>> drumTuneRows;
     std::unique_ptr<TuneRow> snaresRow, wireRow; // the Snares switch and Wire Tension (snares only)
     std::unique_ptr<TuneRow> hoopsRow;           // the Snare's HOOPS switch (the Snare only)
+    std::unique_ptr<TuneRow> sizeSwitchRow;      // the Snare's SIZE switch, STANDARD / PICCOLO (enginePic)
     std::array<std::unique_ptr<TuneRow>, 2> kitTuneRows;
     std::unique_ptr<FooterButton> resetDrumButton, resetAllButton;
     bool shownModified = false;

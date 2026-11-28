@@ -8,7 +8,10 @@
 // Snares On/Off switch (Kris, 2026-11-26): the switch picks which one a new hit plays, and every
 // other setting is shared. The Snare's are Snare 1's and Snare 2's models (each exactly as
 // before); the Popcorn Snare's are Snare 4's and its derived wires-off model (tools/snares_off.py).
-// Snare 3 is out of the plugin; its model is kept (tools/bake_kit.py RESERVED).
+// The Snare has two sizes behind its Size switch (Kris, 2026-11-28): STANDARD, 14 x 6.5" (Snare 1
+// and 2), and PICCOLO, 14 x 3" (Snare 3, wires on, and its derived wires-off model): the switch
+// picks which pair a new hit plays, one main snare or the other, never both; every other setting
+// is shared, but Wood Hoops is the Standard's only (the piccolo has die-cast hoops).
 //
 // The default notes follow General MIDI (Kris, 2026-11-24, "default to GM for now"): GM's bass
 // drums, snare, side stick and six toms where GM has the sound (the Snare's rim shot on GM's
@@ -33,10 +36,11 @@ struct EngineDrum
     const char* key;     // bake key (resources/bake/<key>.bake.json)
     double sizeIn;       // the bake's native_in
 };
-constexpr std::array<EngineDrum, 17> kEngineDrums { {
+constexpr std::array<EngineDrum, 19> kEngineDrums { {
     { "kick1", 22 }, { "kick2", 22 }, { "snare1", 14 }, { "snare2", 14 }, { "snare4", 10 }, { "snare4_off", 10 },
     { "tom1", 10 }, { "tom2", 12 }, { "tom3", 13 }, { "tom4", 14 }, { "tom5", 16 }, { "tom6", 18 },
     { "gong", 22 }, { "octo1", 6 }, { "octo2", 6 }, { "octo3", 6 }, { "octo4", 6 },
+    { "snare3", 14 }, { "snare3_off", 14 },
 } };
 
 struct DrumInfo
@@ -49,9 +53,14 @@ struct DrumInfo
     bool depth;          // Size (the shell's depth) plays: Toms 1-4 and the floor toms; greyed out on the others
     int engine;          // its engine drum (index into kEngineDrums); the wires-on model on the snares
     int engineOff;       // the wires-off model behind the Snares switch, or -1 (no switch)
+    // The Snare's PICCOLO size, behind its Size switch: its wires-on and wires-off models, or -1
+    // (no Size switch: Size is the shell's depth in inches)
+    int enginePic = -1, enginePicOff = -1;
+    double depthPicIn = 0;   // the piccolo's shell depth (inches), as drawn
 };
 
 // The Size parameter is the shell's depth (Kris, 2026-11-25): its default -4 .. +2 inches, in 1" steps.
+// The Snare's Size is its STANDARD / PICCOLO switch instead (Kris, 2026-11-28; enginePic).
 // The floor toms only go shallower (Kris, 2026-11-28), and further: their 16" down to 10", the same
 // depth ratio (1.6) as a rack tom at its shallowest, so it changes them as much (option 1).
 constexpr double kDepthDownIn = 4, kDepthUpIn = 2;
@@ -61,7 +70,7 @@ constexpr double kDepthDownIn = 4, kDepthUpIn = 2;
 // CATALOG_IN). Depths as drawn (plugin/ui/DrumModel.cpp drumLook, which must agree).
 constexpr std::array<DrumInfo, 15> kDrums { {
     { "kick1", "Kick 1", 22, false, 18, false, 0, -1 },         { "kick2", "Kick 2", 22, false, 18, false, 1, -1 },
-    { "snare1", "Snare", 14, true, 6.5, false, 2, 3 },           { "snare4", "Popcorn Snare", 10, true, 5, false, 4, 5 },
+    { "snare1", "Snare", 14, true, 6.5, false, 2, 3, 17, 18, 3 },           { "snare4", "Popcorn Snare", 10, true, 5, false, 4, 5 },
     { "tom1", "Tom 1", 10, true, 10, true, 6, -1 },              { "tom2", "Tom 2", 12, true, 9, true, 7, -1 },
     { "tom3", "Tom 3", 13, true, 10, true, 8, -1 },              { "tom4", "Tom 4", 14, true, 11, true, 9, -1 },
     { "tom5", "Floor Tom 1", 16, true, 16, true, 10, -1 },       { "tom6", "Floor Tom 2", 18, true, 16, true, 11, -1 },

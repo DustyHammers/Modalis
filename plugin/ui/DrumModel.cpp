@@ -459,6 +459,9 @@ struct DrumBuilder
     Finish fin;
     // a snare with maple wood hoops (the Snare's HOOPS switch; Kris, 2026-11-28)
     bool woodSnare = false;
+    // the Snare at PICCOLO (14" x 3": the only snare drawn under 4" deep; Kris, 2026-11-28, mockup
+    // 91): single lugs, each taking both hoops' rods; die-cast hoops only
+    bool piccolo = false;
     Palette palAt (double x) const { return fin == Finish::fade ? fadeAt (x) : pal; }
     V3 C, a, u, v;
     double r, d;
@@ -468,7 +471,8 @@ struct DrumBuilder
 
     DrumBuilder (const DrumSpec& spec, const Camera& camera, double sel, Finish finish, bool grain)
         : s (spec), cam (camera), bright (1.0 + 0.35 * sel), pal (paletteOf (finish)), withGrain (grain), fin (finish),
-          woodSnare (spec.kind == Kind::snare && spec.woodHoops)
+          woodSnare (spec.kind == Kind::snare && spec.woodHoops && ! (spec.r > 6.0 && spec.d < 4.0)),
+          piccolo (spec.kind == Kind::snare && spec.r > 6.0 && spec.d < 4.0)
     {
         C = s.C;
         basis (s.axis, a, u, v);
@@ -823,6 +827,87 @@ struct DrumBuilder
         return true;
     }
 
+    // The piccolo's lug (Kris, 2026-11-28, mockup 91): the standard lug (starLug) at its size, its
+    // rounded end used at both ends (no flat end, no collar), on the middle of the shell; the top
+    // rod goes into its top end, the bottom rod into its bottom end. draw: draw it (once per lug);
+    // top, bot: where the rods go in. Returns whether it faces the camera at all.
+    bool singleLug (double t, V3& top, V3& bot, bool draw)
+    {
+        const double Lg = std::min (1.7, 0.9 + 0.1 * 6.5);   // the standard Snare's lug length
+        const double w = kStarLugHalfWidth * Lg, D = 0.57 * Lg, rc = 0.45 * w, rp = 0.8 * w;
+        const V3 n = normalAt (t), tg = -std::sin (t) * u + std::cos (t) * v;
+        const V3 T0 = C - 0.5 * (d - Lg) * a + r * n;   // its top end on the shell
+        const V3 vd = cam.pos - (T0 - 0.5 * Lg * a);
+        const double f = dot (vd, n) / length (vd);
+        // both ends rounded in plan (radius rp) and in profile (a quarter round over the end 0.55 of each half... as the standard's far end)
+        auto wy = [&] (double y) {
+            const double e = std::min (y, Lg - y);   // from the nearer end
+            return e < rp ? (w - rp) + std::sqrt (std::max (rp * rp - (rp - e) * (rp - e), 0.0)) + 1e-6 : w;
+        };
+        auto zy = [&] (double y) {
+            const double e = std::min (y, Lg - y), r0 = 0.5 * Lg * 0.8;   // a round over 80 % of each half
+            if (e >= r0) return D;
+            const double q = (r0 - e) / r0;
+            return D * std::sqrt (std::max (0.0, 1 - q * q));
+        };
+        auto P = [&] (double x, double y) {
+            const double ww = wy (y), zz = zy (y), rr = std::min (rc, 0.5 * zz);
+            const double ex = std::abs (x) - (ww - rr);
+            const double z = ex > 0 ? zz - rr + std::sqrt (std::max (rr * rr - ex * ex, 0.0)) : zz;
+            return T0 - y * a + x * tg + (z + 0.03) * n;
+        };
+        top = P (0.0, 0.12 * Lg);
+        bot = P (0.0, 0.88 * Lg);
+        if (f < -0.35)
+            return false;
+        if (! draw)
+            return true;
+        const bool sideLayer = f <= 0.1;
+        const Rgb col = chromeCol (n);
+        auto clampC = [] (Rgb c) { return Rgb { std::min (c.r, 255.0f), std::min (c.g, 255.0f), std::min (c.b, 255.0f) }; };
+        auto F = [&] (double x, double y, double h) { return T0 - y * a + x * tg + h * n; };
+        std::vector<double> ys (33);
+        for (int i = 0; i < 33; ++i)
+            ys[(size_t) i] = Lg * i / 32;
+        std::vector<V3> pts;
+        // the flat sides, a low arch from end to end
+        for (double sx : { -1.0, 1.0 })
+        {
+            pts.clear();
+            for (double y : ys)
+            {
+                const double ww = wy (y), zz = zy (y), rr = std::min (rc, 0.5 * zz);
+                pts.push_back (F (sx * ww, y, 0.03 + std::max (0.0, zz - rr)));
+            }
+            poly (pts, col * (0.75 * bright), 1, sideLayer);
+        }
+        // a section across its middle
+        pts.clear();
+        for (int i = 0; i < 17; ++i)
+            pts.push_back (P (-w + 2 * w * i / 16, 0.5 * Lg));
+        poly (pts, col * (0.55 * bright), 1, sideLayer);
+        // lengthwise: the crown's highlight and where the top's edges start to round
+        for (double fx : { -1.0, 0.0, 1.0 })
+        {
+            pts.clear();
+            for (double y : ys)
+            {
+                const double ww = wy (y), rr = std::min (rc, 0.5 * zy (y));
+                pts.push_back (P (fx * std::max (0.0, ww - rr), y));
+            }
+            poly (pts, clampC (col * (fx == 0.0 ? 1.35 : 0.9)) * bright, 1, sideLayer);
+        }
+        // the foot's gasket all round
+        pts.clear();
+        const double m = 0.04;
+        for (double y : ys)
+            pts.push_back (F (-(wy (y) + m), y, 0.02));
+        for (auto it = ys.rbegin(); it != ys.rend(); ++it)
+            pts.push_back (F (wy (*it) + m, *it, 0.02));
+        poly (pts, col * (0.35 * bright), 1, sideLayer, true);
+        return true;
+    }
+
     void hardware()
     {
         const int nlug = s.lugs;
@@ -1058,6 +1143,16 @@ struct DrumBuilder
                     const V3 pp = rc + 0.17 * (std::cos (x) * n + std::sin (x) * tg);
                     line (pp + 0.06 * ax, pp + 0.34 * ax, cc * (0.9 * bright), 1, sideLayer);
                 }
+                if (piccolo)
+                {
+                    // one lug in the shell's middle takes both rods: drawn once, each rod from
+                    // under its ear into its end of the lug
+                    V3 top, bot;
+                    const bool seen = singleLug (t, top, bot, off == 0.0);
+                    if (seen || f > -0.35)
+                        line (rc - 0.7 * ax, off == 0.0 ? top : bot, kChromeD * (0.95 * bright), 1, sideLayer);
+                    continue;
+                }
                 // the lug, and the rod from under the ear into its flat end (octobans: the tom
                 // lug; shorter, it looked tilted, Kris 2026-11-24)
                 const double y0 = 0.45;
@@ -1206,7 +1301,8 @@ struct DrumBuilder
         if (! vis (L.at (0, 0.5 * d, 0), L.n))
             return;
         const Rgb ch = chromeCol (L.n) * bright, chD = kChromeD * bright;
-        const double bTop = d - 3.5, bBot = d - 1.3; // the body
+        // the body (on the 3" piccolo, a shorter body between its hoops)
+        const double bTop = piccolo ? 0.62 : d - 3.5, bBot = piccolo ? d - 0.72 : d - 1.3;
         // the back plate and the body, the blank plate on its front
         box (L, -0.72, 0.72, bTop - 0.1, bBot + 0.1, 0.0, 0.08, chD * 0.8, true);
         box (L, -0.62, 0.62, bTop, bBot, 0.08, 0.85, ch, true);
@@ -1933,8 +2029,9 @@ DrumSpec kitSpec (const KitItem& item, double depthOffIn)
         basis (s.axis, a, u, v);
         s.d += depthOffIn;
         // a floor tom stands on its legs with its head at playing height: its bottom moves
-        // (Kris, 2026-11-28); a rack tom rests on the kick: its head moves
-        if (item.spec.kind != Kind::floor)
+        // (Kris, 2026-11-28), and so does the Snare on its stand (the piccolo); a rack tom rests
+        // on the kick: its head moves
+        if (item.spec.kind != Kind::floor && item.spec.kind != Kind::snare)
             s.C = s.C + depthOffIn * a;
     }
     return s;

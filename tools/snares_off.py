@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""The Popcorn Snare's snares-off model, derived from the kit's measured wires-on / wires-off pair.
+"""The snares-off models of the Popcorn Snare and the piccolo (Snare 3), derived from the kit's
+measured wires-on / wires-off pair.
 
 Snare 1 (SNRE_720, wires on) and Snare 2 (SNRE_722, wires off) are the same drum's body: the same
 mode clusters, with the wires off ringing 3-8x longer and the 2-16 kHz wire noise 10-30 dB lower
 and short (Kris, 2026-11-26; docs/ENGINE.md, "Snares on and off"). This script measures that
-change and applies it to the Popcorn Snare (SNRE_725, wires on), writing
+change and applies it to the Popcorn Snare (SNRE_725, wires on) and to the piccolo, Snare 3
+(SNRE_724, wires on; the Snare's PICCOLO size, Kris 2026-11-28), writing
 
     resources/models/SNRE_725_SPsnare4_off_derived.json
+    resources/models/SNRE_724_SPsnare3_off_derived.json
 
 Per articulation (head, rim, side) and velocity layer (matched by relative position):
   - modal decay: the ratio off / on of the energy-weighted (amp^2 / decay) mean log decay rate,
@@ -14,9 +17,15 @@ Per articulation (head, rim, side) and velocity layer (matched by relative posit
   - noise bands below 1 kHz (the body's unresolved ring): level and decay ratios looked up at the
     same place relative to the main mode; at and above 1 kHz (the wires, fixed in frequency): by
     absolute band. Noise T60 capped at 1 s, as in every snare model.
-Amplitudes, phases, glide and the modelled transients (pulses, modes, burst) are unchanged.
+Amplitudes, phases, glide and the modelled transients (pulses, modes, burst) are unchanged, but
+for the piccolo (Kris, 2026-11-28, render 89 C: its loudest hit bent in pitch with the snares off):
+  - no glide (glide_g 0 in every layer): its tension glide (11 %, 0.21 s) was hidden by the wires;
+  - its fundamental's cluster (0.82 .. 1.05 x f_main, 202 .. 258 Hz) dies no slower than the
+    cluster's strongest mode (each mode's decay rate at least that mode's): with the wires off the
+    lower modes outlasted it and the pitch slid from 246 to 225 Hz.
 
-Locked (Kris, 2026-11-26): docs/locked.md5 holds its md5; CI checks it is current (--check).
+Locked (Kris, 2026-11-26; the piccolo's 2026-11-28, render 89 C): docs/locked.md5 holds their md5s;
+CI checks they are current (--check).
 
 Check: the same transform applied to Snare 1 comes within about 5 dB (rms over octave bands and
 time windows) of the real Snare 2, from about 23 dB (head); the wire bands within 2-3 dB. Kris
@@ -36,7 +45,17 @@ import engine as E  # noqa: E402
 
 MODELS = os.path.join(ROOT, 'resources', 'models')
 ON, OFF = 'SNRE_720_SPsnare1_shared', 'SNRE_722_SPsnare2_shared'
-TARGET, OUT = 'SNRE_725_SPsnare4_shared', 'SNRE_725_SPsnare4_off_derived'
+# (target, the model written, even: the piccolo's changes above)
+TARGETS = [
+    ('SNRE_725_SPsnare4_shared', 'SNRE_725_SPsnare4_off_derived', False),
+    ('SNRE_724_SPsnare3_shared', 'SNRE_724_SPsnare3_off_derived', True),
+]
+LOCKED = {
+    'SNRE_725_SPsnare4_off_derived': ('2026-11-26 Kris: locked ("merge and lock"), the Popcorn Snare\'s wires-off model, derived by '
+                                      'tools/snares_off.py; sound approved by ear (render 46b)'),
+    'SNRE_724_SPsnare3_off_derived': ('2026-11-28 Kris: the piccolo\'s (Snare 3) wires-off model, derived by tools/snares_off.py '
+                                      'with no glide and its fundamental\'s cluster evened; sound approved by ear (render 89 C)'),
+}
 EDGES = np.array([0.0, 0.8, 0.92, 1.08, 1.3, 1.7, 2.3, 3.2, 4.5, 6.5, 9.5, 14, 22, 200.0])
 WIRE_HZ = 1000.0
 NOISE_T60_CAP = 1.0
@@ -78,7 +97,7 @@ def at(curves, t):
     return np.array([np.interp(t, ts, [c[k] for c in curves]) for k in range(len(curves[0]))])
 
 
-def derive():
+def derive(TARGET, OUT, even):
     on, off, tg = load(ON), load(OFF), load(TARGET)
     fon, foff, ftg = f_main(ON), f_main(OFF), f_main(TARGET)
     res = copy.deepcopy(tg)
@@ -105,9 +124,15 @@ def derive():
                     j = int(np.argmin(np.abs(np.log(centres / fon) - math.log(cen / ftg))))
                 b['peak_rms'] = float(b['peak_rms'] * math.exp(lvl[j]))
                 b['decay'] = float(max(b['decay'] * math.exp(dcy[j]), 6.91 / NOISE_T60_CAP))
+            if even:
+                L['glide_g'] = 0.0
+                F, D, A = (np.array(L[k], float) for k in ('freq', 'decay', 'amp'))
+                m = (F > 0.82 * ftg) & (F < 1.05 * ftg)
+                if m.any():
+                    dmain = D[m][np.argmax(A[m])]
+                    L['decay'] = [float(max(dd, dmain)) if mm else float(dd) for dd, mm in zip(D, m)]
     res['fix'] = tg.get('fix', '') + ' + snares off, derived from the SNRE_720 / SNRE_722 wires-on / wires-off pair (tools/snares_off.py)'
-    res['locked'] = ('2026-11-26 Kris: locked ("merge and lock"), the Popcorn Snare\'s wires-off model, derived by '
-                     'tools/snares_off.py; sound approved by ear (render 46b)')
+    res['locked'] = LOCKED[OUT]
     res['derived_from'] = {'target': TARGET, 'on': ON, 'off': OFF, 'tool': 'tools/snares_off.py'}
     return res
 
@@ -126,16 +151,20 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--check', action='store_true')
     a = ap.parse_args()
-    res = derive()
-    path = os.path.join(MODELS, OUT + '.json')
-    if a.check:
-        if not os.path.exists(path) or not same(json.load(open(path)), json.loads(json.dumps(res))):
-            print(f'{OUT}.json differs from what tools/snares_off.py makes'); sys.exit(1)
-        return
-    with open(path, 'w') as f:
-        json.dump(res, f, separators=(',', ':'))
-        f.write('\n')
-    print(f'{path}: {os.path.getsize(path) / 1e6:.2f} MB')
+    bad = False
+    for target, out, even in TARGETS:
+        res = derive(target, out, even)
+        path = os.path.join(MODELS, out + '.json')
+        if a.check:
+            if not os.path.exists(path) or not same(json.load(open(path)), json.loads(json.dumps(res))):
+                print(f'{out}.json differs from what tools/snares_off.py makes'); bad = True
+            continue
+        with open(path, 'w') as f:
+            json.dump(res, f, separators=(',', ':'))
+            f.write('\n')
+        print(f'{path}: {os.path.getsize(path) / 1e6:.2f} MB')
+    if bad:
+        sys.exit(1)
 
 
 if __name__ == '__main__':
