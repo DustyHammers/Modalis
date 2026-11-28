@@ -1231,11 +1231,23 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
                 const double lvl = std::pow (10.0, b2[6] / 20.0);
                 std::vector<double> cen ((size_t) nb);
                 for (int j = 0; j < nb; ++j) cen[(size_t) j] = std::sqrt (dd.bands[(size_t) j][0] * dd.bands[(size_t) j][1]);
+                // SCRATCH: TYMP_BUZZ3="gain,hz": below its own modes the head still moves with the air
+                // (stiffness-controlled, in phase with the pressure): the kit low-passed (4th order at hz)
+                // x gain joins the head's motion that seats the wires (not the sound: the wires only)
+                static const std::array<double, 2> b3 = [] {
+                    std::array<double, 2> v { 0, 150 };
+                    if (const char* c = std::getenv ("TYMP_BUZZ3")) std::sscanf (c, "%lf,%lf", &v[0], &v[1]);
+                    return v;
+                }();
+                const double kl = std::exp (-2 * kPi * b3[1] / sr_);
                 for (int i = 0; i < n; ++i)
                 {
+                    const double xk = mix_[(size_t) i] - ownOut[i];
+                    s.lp1 = kl * s.lp1 + (1 - kl) * xk; s.lp2 = kl * s.lp2 + (1 - kl) * s.lp1;
+                    s.lp3 = kl * s.lp3 + (1 - kl) * s.lp2; s.lp4 = kl * s.lp4 + (1 - kl) * s.lp3;
                     mix_[(size_t) i] += head_[(size_t) i];
                     ownOut[i] += head_[(size_t) i];
-                    const double h = head_[(size_t) i];
+                    const double h = head_[(size_t) i] + b3[0] * buzz_ * s.lp4 * s.href;
                     s.zc = kz * s.zc + (1 - kz) * (((h > 0) != (s.lastH > 0)) ? 1.0 : 0.0);
                     s.lastH = h;
                     const double a = std::fabs (h) / s.href;

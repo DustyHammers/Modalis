@@ -292,6 +292,7 @@ private:
         uint32_t rng = 0x9E3779B9u;
         // SCRATCH (TYMP_BUZZ2): A tuned: the driver's frequency (zero crossings of the head) tilts
         // the wires' bands; each buzz draws its own tilt, level and release; a random flutter
+        double lp1 = 0, lp2 = 0, lp3 = 0, lp4 = 0;   // SCRATCH (TYMP_BUZZ3): the kit's pressure below the head's modes
         double zc = 0, lastH = 0, fEst = 0, onTilt = 0, onLvl = 1, onRel = 1, am = 0, am2 = 0;
         bool buzzing = false;
         std::vector<double> bandMul;
