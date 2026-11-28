@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <cstdio>
+#include <cstdlib>
 #include <stdexcept>
 
 namespace tympanis
@@ -1198,15 +1200,76 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
             for (size_t j = 0; j < M; ++j) s.y[j] = { yr[j], yi[j] };
             double e = s.env, mx = 0;
             double* ownOut = outs_[(size_t) s.drum].data();
-            for (int i = 0; i < n; ++i)
+            // SCRATCH: TYMP_BUZZ="mode,slapMs,groups,seatJitter,gainVarDb,levelDb"
+            //   mode 0: as main (a smooth envelope of the head's motion gates the noise)
+            //   mode 1: the strands slap the head once per cycle of its motion: each group contacts
+            //   while the head is past its seat (its own, redrawn at each slap: seatJitter), a slap
+            //   at the excess's strength x a random gain (gainVarDb rms), dying in slapMs after
+            static const std::array<double, 6> bz = [] {
+                std::array<double, 6> v { 0, 2.0, 1, 0.0, 0.0, 0.0 };
+                if (const char* c = std::getenv ("TYMP_BUZZ"))
+                    std::sscanf (c, "%lf,%lf,%lf,%lf,%lf,%lf", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]);
+                return v;
+            }();
+            if (bz[0] < 0.5)
             {
-                mix_[(size_t) i] += head_[(size_t) i];
-                ownOut[i] += head_[(size_t) i];           // the snare's own sympathetic ring (after its drive was taken)
-                const double a = std::fabs(head_[(size_t) i]) / s.href;
-                e = a > e ? ka * e + (1 - ka) * a : kr * e + (1 - kr) * a;
-                const double dv = std::pow(clampd((e - thr) / (0.25 - thr), 0, 1), 0.7);
-                drive_[(size_t) i] = dv;
-                mx = std::max(mx, dv);
+                for (int i = 0; i < n; ++i)
+                {
+                    mix_[(size_t) i] += head_[(size_t) i];
+                    ownOut[i] += head_[(size_t) i];           // the snare's own sympathetic ring (after its drive was taken)
+                    const double a = std::fabs(head_[(size_t) i]) / s.href;
+                    e = a > e ? ka * e + (1 - ka) * a : kr * e + (1 - kr) * a;
+                    const double dv = std::pow(clampd((e - thr) / (0.25 - thr), 0, 1), 0.7);
+                    drive_[(size_t) i] = dv;
+                    mx = std::max(mx, dv);
+                }
+            }
+            else
+            {
+                const int G = std::clamp ((int) bz[2], 1, 8);
+                const double kd = std::exp (-1 / (0.001 * bz[1] * sr_)), kat = std::exp (-1 / (0.00008 * sr_));
+                const double lvl = std::pow (10.0, bz[5] / 20.0) / G;
+                auto uni = [&s] { s.rng ^= s.rng << 13; s.rng ^= s.rng >> 17; s.rng ^= s.rng << 5; return (s.rng >> 8) * (1.0 / 16777216.0); };
+                auto gauss = [&] { double a = 0; for (int k = 0; k < 4; ++k) a += uni(); return (a - 2.0) * 1.7320508; };
+                for (int g = 0; g < G; ++g)
+                    if (s.gThr[(size_t) g] <= 0) { s.gThr[(size_t) g] = thr * (1 + bz[3] * (uni() * 2 - 1) * (G > 1 ? 1 : 0)); s.gGain[(size_t) g] = 1; }
+                for (int i = 0; i < n; ++i)
+                {
+                    mix_[(size_t) i] += head_[(size_t) i];
+                    ownOut[i] += head_[(size_t) i];
+                    const double h = head_[(size_t) i] / s.href;          // signed: the wires on one side
+                    const double a = std::fabs(h);
+                    e = a > e ? ka * e + (1 - ka) * a : kr * e + (1 - kr) * a;
+                    double dv = 0;
+                    for (int g = 0; g < G; ++g)
+                    {
+                        const size_t q = (size_t) g;
+                        const double t = s.gThr[q];
+                        if (h > t)
+                        {
+                            if (! s.gIn[q])
+                            {
+                                s.gIn[q] = true;      // a new slap: its gain
+                                s.gGain[q] = std::pow (10.0, bz[4] * gauss() / 20.0);
+                            }
+                            const double tgt = s.gGain[q] * std::pow (clampd ((h - t) / (0.25 - t), 0, 1), 0.7);
+                            s.gEnv[q] = tgt > s.gEnv[q] ? kat * s.gEnv[q] + (1 - kat) * tgt : kd * s.gEnv[q] + (1 - kd) * tgt;
+                        }
+                        else
+                        {
+                            if (s.gIn[q])
+                            {
+                                s.gIn[q] = false;     // released: the next seat
+                                s.gThr[q] = thr * (1 + bz[3] * (uni() * 2 - 1) * (G > 1 || bz[3] > 0 ? 1 : 0));
+                            }
+                            s.gEnv[q] *= kd;
+                        }
+                        dv += s.gEnv[q];
+                    }
+                    dv *= lvl;
+                    drive_[(size_t) i] = dv;
+                    mx = std::max(mx, dv);
+                }
             }
             s.env = e;
             if (mx < 1e-6 || noiseless_) continue;

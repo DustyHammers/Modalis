@@ -286,6 +286,10 @@ private:
         std::vector<double> yr, yi, pr, pi;
         double href = 1, env = 0;
         bool active = true;
+        // SCRATCH (TYMP_BUZZ): the wires' strand groups slapping once per cycle of the head
+        std::array<double, 8> gEnv {}, gGain {}, gThr {};
+        std::array<bool, 8> gIn {};
+        uint32_t rng = 0x9E3779B9u;
         NoiseBank wires;                      // gain per band: band norm x wire-noise peak
     };
     void renderChunk(double* out, double* L, double* R, int n);
