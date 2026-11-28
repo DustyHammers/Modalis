@@ -208,7 +208,7 @@ std::vector<float> WireView::keepFor (size_t i, juce::Rectangle<int> b)
     boxCanvas (b);
     std::vector<float> keep ((size_t) b.getWidth() * (size_t) b.getHeight(), 1.0f);
     for (size_t j = i + 1; j < items.size(); ++j)
-        canvas.occlude (items[j].drawing.silhouette, 0.93f, keep);
+        canvas.occlude (items[j].drawing.hides, 0.93f, keep);
     return keep;
 }
 
@@ -287,7 +287,7 @@ void WireView::build (float scale)
     for (auto& it : items)
     {
         if (mode == Mode::kit)
-            canvas.darken (it.drawing.silhouette, 0.93f);
+            canvas.darken (it.drawing.hides, 0.93f);
         drawDrumLines (it.drawing, mode != Mode::drum);
         const auto& h = it.drawing.head;
         it.box = it.drawing.headVisible ? pixelBox (h.x0, h.y0, h.x1, h.y1, 2.0f * h.flexReach + 60.0f) : juce::Rectangle<int>();

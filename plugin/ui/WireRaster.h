@@ -40,6 +40,10 @@ public:
     void occlude (const std::vector<Pt>& poly, float k, std::vector<float>& keep) const;
     // Multiplies every pixel the polygon covers by (1 - k x coverage): what a drum hides.
     void darken (const std::vector<Pt>& poly, float k);
+    // The same for the union of convex polygons (the coverage the largest of theirs), and its
+    // `keep` for occlude.
+    void darken (const std::vector<std::vector<Pt>>& polys, float k);
+    void occlude (const std::vector<std::vector<Pt>>& polys, float k, std::vector<float>& keep);
     // The bloom of the mockup: where a pixel's brightest channel is over 140 it gains half the
     // canvas blurred with a gaussian of `sigma` design units. Nothing to do (and no time spent)
     // when no pixel is over 140.
@@ -56,6 +60,7 @@ private:
     float ox = 0, oy = 0, s = 1;
     std::vector<float> rgb;
     std::vector<float> scratch;
+    std::vector<float> uni; // the union's coverage, zero outside the polygons being applied
 };
 
 } // namespace tympanis::ui::wire

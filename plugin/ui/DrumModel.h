@@ -138,24 +138,28 @@ struct DrumSpec
 };
 
 // A drum drawn by a camera: its lines (without the batter head's mesh), the hull of its body
-// (masks the side layer) and of its silhouette (hides what is behind it on the KIT page), and
+// (masks the side layer) and of its silhouette (the KIT page's clicks), what it hides on the KIT
+// page (its shell and its hoops, convex pieces: the outline as drawn, Kris 2026-11-28), and
 // the head mesh if the batter head faces the camera.
 struct DrumDrawing
 {
     std::vector<Segment> segments;
     std::vector<Pt> bodyHull, silhouette;
+    std::vector<std::vector<Pt>> hides;
     bool headVisible = false;
     HeadMesh head;
     double depth = 0; // the KIT page's drawing order: far first
     float x0 = 0, y0 = 0, x1 = 0, y1 = 0; // screen bounds of everything, design units
 };
 
-// The shells' finish (the SETTINGS page; a look, not a sound): the green lacquer, or natural
-// lacquered maple. Saved with the session, not a parameter.
+// The shells' finish (the SETTINGS page; a look, not a sound): British Racing Green lacquer,
+// Antique Maple, or Brown Fade (deep red-brown at the batter end to amber at the bottom; Kris,
+// 2026-11-28). Saved with the session, not a parameter.
 enum class Finish
 {
     green,
-    natural
+    natural,   // Antique Maple
+    fade       // Brown Fade
 };
 
 // sel: 1 for the selected drum on the KIT page (35 % brighter), else 0. The shell is drawn as

@@ -160,6 +160,48 @@ void Canvas::darken (const std::vector<Pt>& poly, float k)
     });
 }
 
+// The union of convex polygons: their coverage (the largest) into `uni`, then applied once to each
+// pixel covered and cleared again, so overlapping pieces darken no more than one.
+void Canvas::darken (const std::vector<std::vector<Pt>>& polys, float k)
+{
+    uni.resize ((size_t) w * (size_t) h, 0.0f);
+    for (const auto& p : polys)
+        scanPolygon (p, [&] (int x, int y, float c) {
+            float& m = uni[(size_t) y * (size_t) w + (size_t) x];
+            m = std::max (m, c);
+        });
+    for (const auto& p : polys)
+        scanPolygon (p, [&] (int x, int y, float) {
+            float& m = uni[(size_t) y * (size_t) w + (size_t) x];
+            if (m <= 0.0f)
+                return;
+            float* px = pixel (x, y);
+            const float f = 1.0f - k * m;
+            px[0] *= f;
+            px[1] *= f;
+            px[2] *= f;
+            m = 0.0f;
+        });
+}
+
+void Canvas::occlude (const std::vector<std::vector<Pt>>& polys, float k, std::vector<float>& keep)
+{
+    uni.resize ((size_t) w * (size_t) h, 0.0f);
+    for (const auto& p : polys)
+        scanPolygon (p, [&] (int x, int y, float c) {
+            float& m = uni[(size_t) y * (size_t) w + (size_t) x];
+            m = std::max (m, c);
+        });
+    for (const auto& p : polys)
+        scanPolygon (p, [&] (int x, int y, float) {
+            const size_t i = (size_t) y * (size_t) w + (size_t) x;
+            if (uni[i] <= 0.0f)
+                return;
+            keep[i] *= 1.0f - k * uni[i];
+            uni[i] = 0.0f;
+        });
+}
+
 namespace
 {
 // One pass of a box blur of radius r along a line of n values with stride `step` (zero outside).

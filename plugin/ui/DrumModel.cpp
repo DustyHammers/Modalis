@@ -26,8 +26,31 @@ struct Palette
     Rgb body, hi, dark;
 };
 constexpr Palette kGreen { { 64, 158, 80 }, { 128, 232, 150 }, { 30, 60, 28 } };     // British racing green lacquer
-constexpr Palette kNatural { { 244, 214, 162 }, { 255, 246, 226 }, { 150, 112, 64 } }; // natural lacquered maple
-const Palette& paletteOf (Finish f) { return f == Finish::natural ? kNatural : kGreen; }
+// Antique Maple (Kris, 2026-11-28, mockup 71 C): between the pale natural maple of 2026-11-26
+// ({ 244, 214, 162 }, { 255, 246, 226 }, { 150, 112, 64 }) and the brochure's as photographed
+constexpr Palette kAntiqueMaple { { 236, 178, 122 }, { 254, 222, 178 }, { 150, 92, 54 } };
+const Palette& paletteOf (Finish f) { return f == Finish::natural ? kAntiqueMaple : kGreen; }
+// Brown Fade (TAMA's BRF, Kris's swatch and photo, 2026-11-28, mockup 72 C): deep red-brown at the
+// batter end through orange to amber at the bottom. x: 0 at the batter edge, 1 at the bottom.
+Palette fadeAt (double x)
+{
+    struct Stop
+    {
+        double x;
+        Rgb c;
+    };
+    // from the amber end: the swatch's colours
+    static const Stop st[] = { { 0.0, { 226, 165, 100 } }, { 0.35, { 214, 124, 48 } }, { 0.6, { 172, 58, 22 } }, { 1.0, { 108, 30, 30 } } };
+    x = std::clamp (1 - x, 0.0, 1.0);
+    Rgb b = st[3].c;
+    for (int i = 0; i < 3; ++i)
+        if (x <= st[i + 1].x)
+        {
+            b = st[i].c + (st[i + 1].c - st[i].c) * ((x - st[i].x) / (st[i + 1].x - st[i].x));
+            break;
+        }
+    return { b, b + (Rgb { 255, 250, 240 } - b) * 0.45, b * 0.5 };
+}
 constexpr Rgb kChrome { 220, 216, 214 };   // hoops, lugs, claws
 constexpr Rgb kBrass { 214, 170, 84 };     // the air vents' grommets
 constexpr Rgb kRubber { 96, 92, 90 };      // the throw-off lever's grip
@@ -97,7 +120,7 @@ std::vector<GrainSeg> makeGrain (const GrainKey& key)
     // grain_rings.py preset q (the approved mockups), in inches on the shell
     const double r = key.r, d = key.d, x0 = key.x0, x1 = key.x1;
     const double ring = 0.9, early = 0.3, wave = 0.3;
-    const int eyes = 7, nLines = 3;
+    const int nLines = 3;
     const double kb = 0.75; // the grain's brightness against the old mesh
     const double Ls = 2 * kPi * r;
     GrainRng g { (uint64_t) 0x9E3779B97F4A7C15u ^ (uint64_t) (r * 1000) * (uint64_t) 2654435761u ^ (uint64_t) (d * 100) * (uint64_t) 40503u ^ (uint64_t) key.kind };
@@ -111,9 +134,21 @@ std::vector<GrainSeg> makeGrain (const GrainKey& key)
         double s0, h0, len, hw, amp;
     };
     std::vector<Eye> ey;
-    for (int e = 0; e < eyes; ++e)
-        ey.push_back ({ (e + g.uni (0.25, 0.75)) * Ls / eyes, g.uni (0.2 * d, 0.8 * d), g.uni (2.5, 4.5), g.uni (1.0, 1.8),
-                        (g.next() < 0.5 ? -1 : 1) * g.uni (1.6, 2.6) });
+    // the eyes (Kris, 2026-11-28, mockup 71 A: they all ran through the middle, vary where and how
+    // big): as many as the shell's area holds, each at its own height over the whole depth (the
+    // heights shuffled bands, so they don't bunch), each its own size (0.45 .. 2.2 x, log-even)
+    const int ne = std::clamp ((int) std::lround (Ls * d / 45.0), 5, 14);
+    std::vector<double> hb ((size_t) ne);
+    for (int e = 0; e < ne; ++e)
+        hb[(size_t) e] = (e + g.uni (0.15, 0.85)) / ne;
+    for (int e = ne - 1; e > 0; --e)
+        std::swap (hb[(size_t) e], hb[(size_t) (g.next() * (e + 1))]);
+    for (int e = 0; e < ne; ++e)
+    {
+        const double sz = std::exp (g.uni (std::log (0.45), std::log (2.2)));
+        ey.push_back ({ (e + g.uni (0.1, 0.9)) * Ls / ne, d * (0.03 + 0.94 * hb[(size_t) e]), 3.5 * sz * g.uni (0.75, 1.25),
+                        1.4 * sz * g.uni (0.75, 1.25), (g.next() < 0.5 ? -1 : 1) * 2.4 * std::pow (sz, 0.9) * g.uni (0.8, 1.2) });
+    }
     const auto wq = waves (g, 6, 3, 0.3, 0.3, 1.0);
     const double drift = g.uni (0.35, 0.65) * ring;
 
@@ -421,6 +456,8 @@ struct DrumBuilder
     double bright;
     const Palette& pal;
     bool withGrain;
+    Finish fin;
+    Palette palAt (double x) const { return fin == Finish::fade ? fadeAt (x) : pal; }
     V3 C, a, u, v;
     double r, d;
     // the gong drum: its head's radius and the height of its bearing edge above the shell's
@@ -428,7 +465,7 @@ struct DrumBuilder
     DrumDrawing out;
 
     DrumBuilder (const DrumSpec& spec, const Camera& camera, double sel, Finish finish, bool grain)
-        : s (spec), cam (camera), bright (1.0 + 0.35 * sel), pal (paletteOf (finish)), withGrain (grain)
+        : s (spec), cam (camera), bright (1.0 + 0.35 * sel), pal (paletteOf (finish)), withGrain (grain), fin (finish)
     {
         C = s.C;
         basis (s.axis, a, u, v);
@@ -566,8 +603,9 @@ struct DrumBuilder
                 const double mc = 0.5 * (g.c0 + g.c1), ms = 0.5 * (g.s0 + g.s1), x = 0.5 * (g.h0 + g.h1) / d;
                 const double l = std::clamp (mc * lu + ms * lv, 0.0, 1.0), sd = std::abs (mc * ru + ms * rv);
                 const double burst = std::pow (std::max (0.0, 1 - std::abs (x - 0.45) / 0.75), 0.8);
-                Rgb c = pal.dark + (pal.body - pal.dark) * burst;
-                c = c + (pal.hi - c) * (std::max (0.0, l - 0.55) * 1.4 * burst);
+                const Palette px = palAt (x);
+                Rgb c = px.dark + (px.body - px.dark) * burst;
+                c = c + (px.hi - c) * (std::max (0.0, l - 0.55) * 1.4 * burst);
                 const double sd2 = sd * sd;
                 c = c * ((0.7 + 0.65 * l) * (1 - 0.35 * sd2 * sd2) * bright * g.k);
                 line2 (cam.project (C - (double) g.h0 * a + r * ((double) g.c0 * u + (double) g.s0 * v)),
@@ -578,7 +616,8 @@ struct DrumBuilder
         for (int e = 0; e < 2; ++e)
         {
             const double off = e == 0 ? 0.0 : -d, kcol = e == 0 ? 0.8 : 0.55;
-            const Rgb c = (pal.dark * (1.4 * kcol) + pal.body * 0.35) * bright;
+            const Palette pe = palAt (e == 0 ? 0.0 : 1.0);
+            const Rgb c = (pe.dark * (1.4 * kcol) + pe.body * 0.35) * bright;
             for (int i = 0; i < 96; ++i)
             {
                 const double t0 = 2 * kPi * i / 96, t1 = 2 * kPi * (i + 1) / 96;
@@ -589,10 +628,14 @@ struct DrumBuilder
         }
     }
 
-    // A Starclassic lug: flat end toward the hoop, round end away, a quarter round in profile,
-    // on a backing plate. Returns false if it is well behind the drum; `end`: where the rod goes in.
+    // A lug: flat end toward the hoop, round end away, a quarter round in profile, on a backing
+    // plate (the gong drum's; the other drums' is starLug). Returns false if it is well behind the
+    // drum; `end`: where the rod goes in.
     bool bulletLug (double t, double off, double sgn, double y0, double Lg, V3& end, double w = 0.36, double D = 1.05)
     {
+        // every drum but the gong drum, which keeps this lug (Kris, 2026-11-28): the lug as photographed
+        if (s.kind != Kind::gong)
+            return starLug (t, off, sgn, y0, Lg, end, w, D);
         const V3 n = normalAt (t), tg = -std::sin (t) * u + std::cos (t) * v, ax = sgn * a;
         const V3 top = C + off * a + r * n - sgn * (0.45 + y0) * a;
         const V3 vd = cam.pos - (top - ax * (0.5 * Lg));
@@ -662,6 +705,119 @@ struct DrumBuilder
         return true;
     }
 
+    // The lug as photographed (Kris's brochure close-up and section, 2026-11-28,
+    // mockups 71 B and 73). Its sides are flat, D-shaped like the section: the foot flat on the
+    // shell, an upright face at the hoop end (the rod enters it high, through a collar), the top
+    // gently arched, then a quarter round down to the shell at the far end; about 0.57 of its
+    // length high and 0.5 wide. The top's long edges are rounded; the far end is rounded in plan.
+    // A thin gasket follows the foot (no large plate). w0, D0: bulletLug's width and height for
+    // the same drum, scaling this one alike.
+    // Half its width over its length: 0.30 in mockup 71, 17.5 % narrower (Kris's mark-up, mockup 73).
+    static constexpr double kStarLugHalfWidth = 0.30 * 0.825;
+    bool starLug (double t, double off, double sgn, double y0, double Lg, V3& end, double w0, double D0)
+    {
+        const double w = kStarLugHalfWidth * Lg * (w0 / 0.36), D = 0.57 * Lg * (D0 / 1.05), rc = 0.45 * w, rp = 0.8 * w;
+        const V3 n = normalAt (t), tg = -std::sin (t) * u + std::cos (t) * v, ax = sgn * a;
+        const V3 top = C + off * a + r * n - sgn * (0.45 + y0) * a;
+        const V3 vd = cam.pos - (top - ax * (0.5 * Lg));
+        const double f = dot (vd, n) / length (vd);
+        if (f < -0.35)
+            return false;
+        const bool sideLayer = f <= 0.1;
+        // plan: straight sides from the hoop end, the far corners rounded (radius rp)
+        auto wy = [&] (double y) {
+            const double yc = Lg - rp;
+            return y > yc ? (w - rp) + std::sqrt (std::max (rp * rp - (y - yc) * (y - yc), 0.0)) + 1e-6 : w;
+        };
+        // profile: the upright hoop end, a gentle arch to 45 %, then a quarter round to the shell
+        auto zy = [&] (double y) {
+            const double y1 = 0.45 * Lg;
+            if (y <= y1) return D * (0.97 + 0.03 * std::sin (kPi * 0.5 * y / y1));
+            const double q = (y - y1) / (Lg - y1);
+            return D * std::sqrt (std::max (0.0, 1 - q * q));
+        };
+        // a point on the body: x across (|x| <= wy), y along; flat sides, the top's edges rounded
+        auto P = [&] (double x, double y) {
+            const double ww = wy (y), zz = zy (y), rr = std::min (rc, 0.5 * zz);
+            const double ex = std::abs (x) - (ww - rr);
+            const double z = ex > 0 ? zz - rr + std::sqrt (std::max (rr * rr - ex * ex, 0.0)) : zz;
+            return top - y * ax + x * tg + (z + 0.03) * n;
+        };
+        auto F = [&] (double x, double y, double h) { return top - y * ax + x * tg + h * n; };
+        const Rgb col = chromeCol (n);
+        auto clampC = [] (Rgb c) { return Rgb { std::min (c.r, 255.0f), std::min (c.g, 255.0f), std::min (c.b, 255.0f) }; };
+        std::vector<double> ys (25);
+        for (int i = 0; i < 25; ++i)
+            ys[(size_t) i] = Lg * i / 24;
+        std::vector<V3> pts;
+        // the flat sides: each a D, its foot on the shell
+        for (double sx : { -1.0, 1.0 })
+        {
+            pts.clear();
+            pts.push_back (F (sx * w, 0.0, 0.03));
+            for (double y : ys)
+            {
+                const double ww = wy (y), zz = zy (y), rr = std::min (rc, 0.5 * zz);
+                pts.push_back (F (sx * ww, y, 0.03 + zz - rr));
+            }
+            poly (pts, col * (0.75 * bright), 1, sideLayer);
+        }
+        // the hoop end's face: the body's section there, down to the shell
+        pts.clear();
+        pts.push_back (F (-w, 0.0, 0.03));
+        for (int i = 0; i < 17; ++i)
+            pts.push_back (P (-w + 2 * w * i / 16, 0.0));
+        pts.push_back (F (w, 0.0, 0.03));
+        poly (pts, col * bright, 2.0f, sideLayer);
+        // one section across the body, where the round begins
+        pts.clear();
+        for (int i = 0; i < 17; ++i)
+            pts.push_back (P (-wy (0.45 * Lg) + 2 * wy (0.45 * Lg) * i / 16, 0.45 * Lg));
+        poly (pts, col * (0.55 * bright), 1, sideLayer);
+        // lengthwise: the crown's highlight, and where the top's edges start to round
+        for (double fx : { -1.0, 0.0, 1.0 })
+        {
+            pts.clear();
+            for (double y : ys)
+            {
+                const double ww = wy (y), rr = std::min (rc, 0.5 * zy (y));
+                const double x = fx * std::max (0.0, ww - rr);
+                pts.push_back (P (x, y));
+            }
+            poly (pts, clampC (col * (fx == 0.0 ? 1.35 : 0.9)) * bright, 1, sideLayer);
+        }
+        // the foot's gasket, a thin dark line just outside it
+        pts.clear();
+        const double m = 0.04;
+        // the plan offset by m: the far corners' circles grow by m
+        auto wo = [&] (double y) {
+            const double yc = Lg - rp, R = rp + m;
+            return y > yc ? (w - rp) + std::sqrt (std::max (R * R - (y - yc) * (y - yc), 0.0)) : w + m;
+        };
+        std::vector<double> yo;
+        for (int i = 0; i <= 28; ++i)
+            yo.push_back (-m + (Lg + 2 * m) * i / 28);
+        for (double y : yo)
+            pts.push_back (F (-wo (y), y, 0.02));
+        for (auto it = yo.rbegin(); it != yo.rend(); ++it)
+            pts.push_back (F (wo (*it), *it, 0.02));
+        poly (pts, col * (0.35 * bright), 1, sideLayer, true);
+        // the rod's collar, high on the hoop end's face, and the hole in it
+        const V3 nutC = F (0.0, -0.01, 0.03 + 0.7 * D);
+        for (double rad : { 0.12 * Lg, 0.06 * Lg })
+        {
+            pts.clear();
+            for (int i = 0; i <= 16; ++i)
+            {
+                const double x = 2 * kPi * i / 16;
+                pts.push_back (nutC + rad * (std::cos (x) * tg + std::sin (x) * n));
+            }
+            poly (pts, clampC (col * (rad > 0.1 * Lg ? 1.1 : 0.5)) * bright, 1, sideLayer);
+        }
+        end = nutC;
+        return true;
+    }
+
     void hardware()
     {
         const int nlug = s.lugs;
@@ -686,13 +842,16 @@ struct DrumBuilder
 
         if (s.kind == Kind::kick)
         {
-            const Rgb wood = pal.dark * 0.9 + pal.body * 0.75;
+            // the wood hoops 2" deep past the shell's end (Kris, 2026-11-28, mockup 72 B; 1.45" before)
+            const double hh0 = 0.15, hh1 = 2.15;
             for (auto [off, sgn] : ends)
             {
+                const Palette pw = palAt (off == 0.0 ? 0.0 : 1.0);
+                const Rgb wood = pw.dark * 0.9 + pw.body * 0.75;
                 const bool face = vis (C + off * a, sgn * a);
                 struct R { double dr, h; Rgb col; float th; };
-                for (const R& q : { R { 0.0, 0.15, wood * 0.9, 1 }, R { 0.6, 0.15, wood, 1 }, R { 0.6, 1.6, wood, 2 },
-                                    R { 0.0, 1.6, wood * 0.9, 1 }, R { 0.6, 0.35, kChrome * 0.75, 1 } })
+                for (const R& q : { R { 0.0, hh0, wood * 0.9, 1 }, R { 0.6, hh0, wood, 1 }, R { 0.6, hh1, wood, 2 },
+                                    R { 0.0, hh1, wood * 0.9, 1 }, R { 0.6, hh0 + 0.2, kChrome * 0.75, 1 }, R { 0.6, hh1 - 0.2, kChrome * 0.75, 1 } })
                     ring (q.dr, q.h, off, sgn, q.col, q.th, face && q.h > 1.0);
                 for (double t : lugT)
                 {
@@ -704,17 +863,54 @@ struct DrumBuilder
                     if (f < -0.35 && ! face)
                         continue;
                     const bool sideLayer = ! (f > 0.1 || face);
-                    // the claw over the hoop and its lip over the edge
-                    std::vector<V3> claw;
-                    for (auto q : { V3 { 0.15, -0.4, -0.3 }, V3 { 0.15, 1.3, -0.3 }, V3 { -0.15, 1.75, -0.3 }, V3 { -0.15, 1.75, 0.3 },
-                                    V3 { 0.15, 1.3, 0.3 }, V3 { 0.15, -0.4, 0.3 } })
-                        claw.push_back (cpos + q.x * n + q.y * ax + q.z * tg);
-                    poly (claw, chromeCol (n) * bright, 1, sideLayer, true);
+                    // the claw (Kris's photos, 2026-11-28, mockups 72 B and 73): it lies along the
+                    // hoop's outside, as wide as the lug, wraps round the hoop's front edge and hooks
+                    // down its face; a channel on top carries the rod, whose domed head sits at the
+                    // claw's front, back to the lug
+                    const Rgb cc = chromeCol (n);
+                    auto Q = [&] (double nn, double h, double x) { return cpos + nn * n + h * ax + x * tg; };
+                    const double ct = 0.2;   // the claw's thickness
+                    std::vector<std::pair<double, double>> prof { { 0.0, 0.5 }, { ct, 0.5 } };
+                    for (int i = 0; i <= 8; ++i)
+                    {
+                        const double ang = 0.5 * kPi * (1 - i / 8.0);       // round the hoop's front edge
+                        prof.push_back ({ ct * std::sin (ang), hh1 + ct * std::cos (ang) });
+                    }
+                    // (the arc's centre is the hoop's front outer corner, 0, hh1); then down the face
+                    prof.push_back ({ -0.34, hh1 + ct });
+                    prof.push_back ({ -0.34, hh1 });
+                    const double cw = kStarLugHalfWidth * 1.9 * (0.4 / 0.36);   // as wide as the kick's lug (Kris, 2026-11-28)
+                    for (double x : { -cw, cw })
+                    {
+                        std::vector<V3> pp;
+                        for (auto [nn, h] : prof)
+                            pp.push_back (Q (nn, h, x));
+                        poly (pp, cc * bright, 1.5f, sideLayer);
+                    }
+                    for (size_t i : { (size_t) 1, (size_t) 2, (size_t) 6, prof.size() - 2 })
+                        line (Q (prof[i].first, prof[i].second, -cw), Q (prof[i].first, prof[i].second, cw), cc * (0.8 * bright), 1, sideLayer);
+                    // the rod's channel along the claw's top, and its domed head at the front
+                    const double nr = ct + 0.13;
+                    for (double x : { -0.12, 0.12 })
+                    {
+                        line (Q (ct, 0.5, x), Q (nr, 0.6, x), cc * (0.8 * bright), 1, sideLayer);
+                        line (Q (nr, 0.6, x), Q (nr, hh1 - 0.3, x), cc * (0.8 * bright), 1, sideLayer);
+                    }
+                    for (double rad : { 0.16, 0.09 })
+                    {
+                        std::vector<V3> dome;
+                        for (int i = 0; i <= 16; ++i)
+                        {
+                            const double ang = 2 * kPi * i / 16;
+                            dome.push_back (Q (nr + rad * std::sin (ang), hh1 - 0.3 + (rad < 0.1 ? 0.06 : 0.0), rad * std::cos (ang)));
+                        }
+                        poly (dome, cc * bright, 1, sideLayer);
+                    }
                     if (f < -0.35)
                         continue;
                     V3 end;
                     if (bulletLug (t, off, sgn, 1.7, 1.9, end, 0.4, 1.1))
-                        line (cpos + 0.15 * n - 0.4 * ax, end + 0.25 * n, kChromeD * (0.9 * bright), 1, sideLayer);
+                        line (Q (nr, 0.6, 0.0), end, kChromeD * (0.95 * bright), 1, sideLayer);
                 }
             }
             return;
@@ -821,7 +1017,7 @@ struct DrumBuilder
             }
         }
         if (s.kind == Kind::octo)
-            ring (0.0, 0.0, -d, 1, pal.dark * 1.5 + pal.body * 0.4, 1, vis (C - d * a, -1.0 * a));
+            ring (0.0, 0.0, -d, 1, palAt (1.0).dark * 1.5 + palAt (1.0).body * 0.4, 1, vis (C - d * a, -1.0 * a));
     }
 
     // The gong drum (TAMA's, Kris's photo, 2026-11-24): a 22" head mounted timpani style on a
@@ -1157,6 +1353,28 @@ struct DrumBuilder
         if (s.kind == Kind::snare)
             snareParts();
         out.silhouette = s.kind == Kind::gong ? hull2 (rh + 0.5, hh + 0.2, r + 0.9, -d - 0.6) : hull (0.9, 0.6, -d - 0.6);
+        // What it hides on the KIT page: the shell and the hoops at its ends, not the whole
+        // silhouette (0.9" past the shell all along: a dark band beside the shell between the
+        // hoops, behind which the drum behind it went missing; Kris, 2026-11-28)
+        out.hides.clear();
+        if (s.kind == Kind::gong)
+            out.hides.push_back (out.silhouette);
+        else if (s.kind == Kind::kick)
+        {
+            // the wood hoops, 2" past each end, 0.6" thick (the claws over them)
+            out.hides.push_back (hull (0.0, 0.0, -d));
+            out.hides.push_back (hull2 (r + 0.62, 2.35, r + 0.62, 0.0));
+            out.hides.push_back (hull2 (r + 0.62, -d, r + 0.62, -d - 2.35));
+        }
+        else
+        {
+            // the die-cast hoops: their outer tier 0.64" out, from the top 0.58" above the shell's
+            // end to the ears' lower edge 0.42" below it (the octobans: the batter end only)
+            out.hides.push_back (hull (0.0, 0.0, -d));
+            out.hides.push_back (hull2 (r + 0.66, 0.62, r + 0.66, -0.46));
+            if (s.kind != Kind::octo)
+                out.hides.push_back (hull2 (r + 0.66, -d + 0.46, r + 0.66, -d - 0.62));
+        }
         out.depth = cam.depth (C - 0.5 * d * a);
         bounds();
         return std::move (out);
@@ -1196,7 +1414,8 @@ void addKickPedal (DrumDrawing& out, const DrumSpec& kick, const Camera& cam, do
     const V3 back = normalised (V3 { a.x, a.y, 0 });
     const V3 F = back * -1.0;
     const V3 X = cross (F, Z);
-    const V3 O = V3 { kick.C.x, kick.C.y, kick.C.z - kick.r } + 0.35 * back;
+    // 0.55" further out since the hoops are 2" deep (Kris, 2026-11-28): the clamp keeps its place on the hoop
+    const V3 O = V3 { kick.C.x, kick.C.y, kick.C.z - kick.r } + 0.9 * back;
     const double bright = 1.0 + 0.35 * sel;
     const bool fixedParts = parts != PedalParts::moving, movingParts = parts != PedalParts::fixed;
     auto P = [&] (double x, double f, double z) { return O + x * X + f * F + z * Z; };
