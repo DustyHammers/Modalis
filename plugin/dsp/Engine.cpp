@@ -417,7 +417,10 @@ void Drum::strike(double vel, Art art)
     const double fr = lp - i;
     const Layer& A = L[(size_t) i];
     const Layer& B = L[(size_t) i2];
-    const double gain = artTrim_[(size_t) art] * std::pow(10.0, -velRange_ * std::pow(1 - vel, 1.3) / 20.0);
+    // a cross stick on the wood hoops: its level matched to the die-cast one (setWoodHoops)
+    const bool wood = wood_ && art == Art::Side;
+    const double gain = artTrim_[(size_t) art] * std::pow(10.0, -velRange_ * std::pow(1 - vel, 1.3) / 20.0)
+                        * (wood ? std::pow(10.0, woodHoopsTrimDb() / 20.0) : 1.0);
 
     std::vector<double>& sg = scratchB_;
     if (art != Art::Side) strikeGain(pos, art, sg);
@@ -511,15 +514,35 @@ void Drum::strike(double vel, Art art)
                 for (int q = 0; q < tr.nm; ++q)
                 {
                     const auto& m = ly->trModes[(size_t) q];
-                    tr.f[q] = m[0];
-                    tr.d[q] = m[1];
-                    tr.c[q] = cpol(g * m[2], m[3]);
+                    tr.f[q] = wood ? m[0] * kWoodClickF : m[0];
+                    tr.d[q] = wood ? m[1] * kWoodClickDecay : m[1];
+                    tr.c[q] = cpol(g * m[2] * (wood && m[0] > 2500 ? kWoodBright : 1.0), m[3]);
+                }
+                if (wood)
+                {
+                    // the wood hoop's knock, at the full-velocity click's level times this hit's gain
+                    double sumFull = 0;
+                    for (const auto& m0 : L[0].trModes) sumFull += std::abs(m0[2]);
+                    Transient& kn = newTransient();
+                    kn.nm = 5;
+                    kn.pos = 0;
+                    kn.nRamps = 0;
+                    kn.tuneUsed = 0;
+                    for (int q = 0; q < 5; ++q)
+                    {
+                        kn.f[q] = kWoodKnockF[q];
+                        kn.d[q] = kWoodKnockD[q];
+                        kn.c[q] = cpol(g * kWoodKnock * sumFull * kWoodKnockA[q], -0.5 * kPi + 0.7 * q);
+                    }
                 }
             }
             for (const auto& p : ly->trPulses)
             {
                 Pulse& pu = newPulse();
-                pu.tc = p[0]; pu.fp = p[1]; pu.a = g * p[2]; pu.pos = 0;
+                pu.tc = wood ? p[0] * kWoodContact : p[0];
+                pu.fp = wood ? p[1] / kWoodContact : p[1];
+                pu.a = g * p[2];
+                pu.pos = 0;
             }
         }
         if (! A.trBurst.empty() && ! B.trBurst.empty())
@@ -530,12 +553,17 @@ void Drum::strike(double vel, Art art)
             {
                 bu.pk[j] = gain * clickMix_ * std::exp((1 - fr) * std::log(A.trBurst[j][0] + 1e-12) + fr * std::log(B.trBurst[j][0] + 1e-12));
                 bu.tp[j] = (1 - fr) * A.trBurst[j][1] + fr * B.trBurst[j][1];
-                bu.dd[j] = (1 - fr) * A.trBurst[j][2] + fr * B.trBurst[j][2];
+                bu.dd[j] = ((1 - fr) * A.trBurst[j][2] + fr * B.trBurst[j][2]) * (wood ? kWoodClickDecay : 1.0);
                 bu.decaying[j] = false;
                 bu.e[j] = 0;
             }
         }
     }
+}
+
+double Drum::woodHoopsTrimDb() const
+{
+    return d_->key == "snare1" ? -3.0 : d_->key == "snare2" ? -3.4 : 0.0;
 }
 
 void Drum::render(double* out, int n)

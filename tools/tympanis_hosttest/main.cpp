@@ -128,9 +128,9 @@ int runChecks()
     {
         Host h(44100, 256);
         check(h.p->isKitLoaded(), "baked kit loads" + (h.p->isKitLoaded() ? juce::String() : ": " + h.p->getLoadError()));
-        check(h.p->getParameters().size() == 139,
-              "139 host parameters (15 x tune, lug detune, decay, size, shell resonance, level, pan, velocity sensitivity; 13 x strike position; "
-              "2 x snares on/off, wire tension; snare buzz; main volume): "
+        check(h.p->getParameters().size() == 140,
+              "140 host parameters (15 x tune, lug detune, decay, size, shell resonance, level, pan, velocity sensitivity; 13 x strike position; "
+              "2 x snares on/off, wire tension; the Snare's wood hoops; snare buzz; main volume): "
                   + juce::String(h.p->getParameters().size()));
         check(h.p->params.getParameter("kick1_strike_pos") == nullptr && h.p->params.getParameter("tom1_strike_pos") != nullptr,
               "no strike position on the bass drums");
@@ -173,6 +173,13 @@ int runChecks()
                   "Snares On/Off on the Snare and the Popcorn Snare only, default on");
             check(h.p->params.getParameter("snare2_tune") == nullptr && h.p->params.getParameter("snare3_tune") == nullptr,
                   "no Snare 2 or Snare 3 parameters");
+            {
+                // Snare Wood Hoops (Kris, 2026-11-28): the Snare only, die-cast by default
+                auto* wh = h.p->params.getParameter("snare1_hoops");
+                check(wh != nullptr && wh->getDefaultValue() < 0.5f && wh->getName(64) == "Snare Wood Hoops"
+                          && h.p->params.getParameter("snare4_hoops") == nullptr && h.p->params.getParameter("tom3_hoops") == nullptr,
+                      "Snare Wood Hoops on the Snare only, die-cast by default");
+            }
             // Snare Wire Tension (Kris, 2026-11-26): the same two drums, 0 tight (as recorded, default) .. 1 loose
             int wires = 0;
             for (const auto& d : kDrums)
@@ -233,6 +240,23 @@ int runChecks()
         Host other(44100, 256);
         const auto y = other.play({ { 100, 38, 127 } }, 4410, 256, 1);
         check(peak(y) < 1e-30, "a note on channel 1 plays nothing");
+    }
+    {
+        // Snare Wood Hoops (Kris, 2026-11-28, render 79 D): wood changes the Snare's cross stick, at
+        // about its die-cast loudness, and nothing else (head and rim shot as before)
+        auto play = [](bool wood, const char* row, int vel) {
+            Host hh(44100, 256);
+            hh.set("snare1_hoops", wood ? 1.0f : 0.0f);
+            return hh.play({ { 100, kRows[(size_t) rowIndex(row)].defaultNote, vel } }, 44100, 256);
+        };
+        const auto side0 = play(false, "snare1_side", 100), side1 = play(true, "snare1_side", 100);
+        double e0 = 0, e1 = 0;
+        for (size_t i = 0; i < side0.size(); ++i) { e0 += (double) side0[i] * side0[i]; e1 += (double) side1[i] * side1[i]; }
+        const double ddb = 10 * std::log10(e1 / e0);
+        check(side0 != side1 && std::abs(ddb) < 1.0, "Wood Hoops: the Snare's cross stick changes, at its die-cast loudness ("
+                                                         + juce::String(ddb, 2) + " dB)");
+        check(play(true, "snare1", 100) == play(false, "snare1", 100) && play(true, "snare1_rim", 100) == play(false, "snare1_rim", 100),
+              "Wood Hoops: the Snare's head and rim shot as before");
     }
     {
         // Lug Detune (Kris, 2026-11-27): the toms and snares change, the bass drums don't, 0 is as before
@@ -846,7 +870,7 @@ int runChecks()
                   "a new editor opens at most 1104 x 736, at 3:2: " + juce::String(fe ? fe->getWidth() : 0) + " x " + juce::String(fe ? fe->getHeight() : 0));
         }
         ed.reset();
-        check(b.p->getParameters().size() == 139, "the editor adds no parameters (139)");
+        check(b.p->getParameters().size() == 140, "the editor adds no parameters (140)");
     }
     {
         // The drums through a pool (test-only thread count): the same bits as one thread, over a busy

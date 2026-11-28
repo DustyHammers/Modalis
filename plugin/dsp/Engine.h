@@ -71,6 +71,22 @@ public:
     // attack no longer jumps by up to 15 dB at the layers' midpoints and edges: the octobans'
     // clicks). Off is bit-identical to before.
     void setLayerBlend(bool on) { layerBlend_ = on; }
+    // The Snare's maple wood hoops (plugin only, not in the prototype; Kris, 2026-11-28, render 79 D).
+    // On, a cross stick (Art::Side) strikes the wood hoop: its contact modes kWoodClickF times as
+    // high and kWoodClickDecay times as fast to die (longer), the modes over 2.5 kHz x kWoodBright
+    // (the metal's ring off), the contact pulses kWoodContact times later and longer, the noise
+    // burst's decay x kWoodClickDecay, and a low knock (the hoop's own modes, kWoodKnockF Hz) at
+    // kWoodKnock times the full-velocity click's mode amplitudes. The whole strike is then
+    // woodHoopsTrimDb() down, so it is about as loud as the die-cast one at any velocity (it was
+    // chosen loudness-matched). Head and rim strikes are as before; off is bit-identical to before.
+    static constexpr double kWoodClickF = 0.6, kWoodClickDecay = 0.5, kWoodContact = 1.8, kWoodKnock = 3.0, kWoodBright = 0.6;
+    static constexpr double kWoodKnockF[5] = { 240, 395, 610, 880, 1270 };    // Hz
+    static constexpr double kWoodKnockD[5] = { 62, 78, 98, 130, 170 };        // decay rates, 1/s (40-110 ms)
+    static constexpr double kWoodKnockA[5] = { 0.30, 0.26, 0.20, 0.14, 0.10 };
+    void setWoodHoops(bool on) { wood_ = on; }
+    // The level match per engine drum: the Snare's wires-on model -3.0 dB, its wires-off model
+    // -3.4 (their wood cross sticks' rms over velocities 0.3 .. 1, variation off); 0 for any other.
+    double woodHoopsTrimDb() const;
     void setDecay(double x);
     void setGlideAmt(double x) { glideAmt_ = x; }
     void setClickMix(double x) { clickMix_ = x; }
@@ -143,7 +159,7 @@ private:
     const DrumData* d_ = nullptr;
     const KitData* kit_ = nullptr;
     double sr_ = 44100;
-    bool restrike_ = true, variation_ = true, noiseless_ = false, layerBlend_ = false;
+    bool restrike_ = true, variation_ = true, noiseless_ = false, layerBlend_ = false, wood_ = false;
     bool isKick_ = false, isOctoban_ = false;
     int K_ = 0;
     Art art_ = Art::Head;

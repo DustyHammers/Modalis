@@ -52,6 +52,7 @@ public:
     // The snares' SNARES switches (KitMap.h order; true: off): their throw-off levers follow.
     // A change redraws the still drawing (kit: the whole kit; drum, small: if the drum shown).
     void setSnaresOff (const std::array<bool, wire::kDrumCount>& offIn);
+    void setWoodHoops (const std::array<bool, wire::kDrumCount>& woodIn);
 
     // A strike on a drum: its head moves and flashes (drum: only if it is the drum shown; small:
     // never). rpos: 0 centre .. 1 edge. ageSeconds: how long ago it struck (tools).
@@ -123,6 +124,7 @@ private:
     int shownDrum = 8;
     std::array<double, wire::kDrumCount> depthOff {};
     std::array<bool, wire::kDrumCount> snaresOff {};
+    std::array<bool, wire::kDrumCount> woodHoops {};
 
     float builtScale = 0.0f;
     bool needsBuild = true;

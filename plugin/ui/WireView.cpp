@@ -120,6 +120,20 @@ void WireView::setSnaresOff (const std::array<bool, wire::kDrumCount>& offIn)
     repaint();
 }
 
+// The Snare's HOOPS switch: as the SNARES switches, a rebuild where the drum shown or the kit changes.
+void WireView::setWoodHoops (const std::array<bool, wire::kDrumCount>& woodIn)
+{
+    if (woodIn == woodHoops)
+        return;
+    const auto sd = (size_t) juce::jlimit (0, wire::kDrumCount - 1, shownDrum);
+    const bool shownChanged = woodIn[sd] != woodHoops[sd];
+    woodHoops = woodIn;
+    if (mode != Mode::kit && ! shownChanged)
+        return;
+    needsBuild = true;
+    repaint();
+}
+
 void WireView::strike (int d, float velocity, double rpos, double ageSeconds)
 {
     if (mode == Mode::small)
@@ -252,6 +266,7 @@ void WireView::build (float scale)
             it.kitIndex = (int) k;
             auto spec = wire::kitSpec (layout[k], depthOff[(size_t) layout[k].drum]);
             spec.snaresOff = snaresOff[(size_t) layout[k].drum];
+            wire::setWoodHoops (spec, woodHoops[(size_t) layout[k].drum]);
             it.drawing = wire::drawDrum (spec, cam, 0.0, finish);
             if (layout[k].spec.kind == wire::Kind::kick)
             {
@@ -273,11 +288,13 @@ void WireView::build (float scale)
         const wire::Pt smallC = placed ? wire::Pt { (float) designArea.getCentreX(), (float) designArea.getCentreY() } : kSmallCentre;
         const double smallW = placed ? designArea.getWidth() * 0.78 : kSmallMaxW, smallH = placed ? designArea.getHeight() * 0.9 : kSmallMaxH;
         const auto fr = wire::frameDrum (shownDrum, big ? kDrumCentre : smallC, big ? kDrumMaxW : smallW, big ? kDrumMaxH : smallH,
-                                         depthOff[(size_t) juce::jlimit (0, wire::kDrumCount - 1, shownDrum)], big ? wire::Scale::kit : wire::Scale::own);
+                                         depthOff[(size_t) juce::jlimit (0, wire::kDrumCount - 1, shownDrum)], big ? wire::Scale::kit : wire::Scale::own,
+                                         woodHoops[(size_t) juce::jlimit (0, wire::kDrumCount - 1, shownDrum)]);
         Item it;
         it.drum = shownDrum;
         auto spec = fr.spec;
         spec.snaresOff = snaresOff[(size_t) juce::jlimit (0, wire::kDrumCount - 1, shownDrum)];
+        wire::setWoodHoops (spec, woodHoops[(size_t) juce::jlimit (0, wire::kDrumCount - 1, shownDrum)]);
         it.drawing = wire::drawDrum (spec, fr.cam, 0.0, finish);
         items.push_back (std::move (it));
     }
@@ -382,6 +399,7 @@ void WireView::applySelection()
         const auto& kit = wire::kitLayout()[(size_t) k];
         auto spec = wire::kitSpec (kit, depthOff[(size_t) kit.drum]);
         spec.snaresOff = snaresOff[(size_t) kit.drum];
+        wire::setWoodHoops (spec, woodHoops[(size_t) kit.drum]);
         selDrawing = wire::drawDrum (spec, wire::kitCamera(), 1.0, finish);
         if (kit.spec.kind == wire::Kind::kick)
             wire::addKickPedal (selDrawing, kit.spec, wire::kitCamera(), 1.0, 0.0, wire::PedalParts::fixed);
