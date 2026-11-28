@@ -117,6 +117,15 @@ With `Drum::setLayerBlend(true)` (plugin only; the plugin sets it on every drum,
 - **0 is bit-identical** to no shell (nothing is touched), and the default in the plugin (Kris, 2026-11-28: off means exactly as before), the engine and `tympanis_render` (its sequences' `"shell"` per drum sets it): the prototype, the port check and both busy renders are untouched (the stereo one through the plugin `f81f1863c478418f1ea94cb327a64849`, as on `main` at cae6cde, at 1, 2 and 3 threads). A silent drum's shell runs until its states fall under 1e-10 (-200 dB), then stops.
 - Prototyped on `scratch/shell-resonance` (with an environment variable); the build renders render 68's settings within -70 dB. CPU: off costs nothing. On, 10-18 band-passes per drum (SIMD across modes) while the drum or its shell sounds: the busy mono kit with all 17 engine drums' shells on (best of 9, Linux) takes 7 % longer at 44.1 kHz and 9 % at 48 kHz (15.6x -> 14.6x, 12.0x -> 11.0x real time); the Mac bench with every shell at 0.5 6.0-7.0x real time at 44.1/48 kHz, against 6.8-7.2x off (`tympanis_hosttest bench --shell X`).
 
+## The Snare's wood hoops (plugin)
+
+(Kris, 2026-11-28: "the cross stick articulation will need a more woody low tone attack, maybe a bit longer in the click"; renders 77 and 79, D chosen.) `Drum::setWoodHoops(true)` (the plugin's Snare Wood Hoops, both Snare models; `tympanis_render`: `"wood_hoops": 1`) changes the cross stick (Art::Side) only, from the next hit:
+
+- **The click**: its contact modes 0.6x the frequency and dying 0.5x as fast (`kWoodClickF`, `kWoodClickDecay`), those over 2.5 kHz x 0.6 (`kWoodBright`: the metal's ring off), the contact pulses 1.8x later and longer (`kWoodContact`), the noise burst's decay x 0.5.
+- **The knock**: the hoop's own modes, 240, 395, 610, 880 and 1270 Hz dying in about 40-110 ms (`kWoodKnockF`, `kWoodKnockD`, gains 0.30 .. 0.10), at 3x (`kWoodKnock`) the full-velocity click's mode amplitudes times the hit's gain, so it follows velocity as the head does.
+- **Level**: Kris chose D loudness-matched, so the whole wood cross stick is `woodHoopsTrimDb()` down: the wires-on model -3.0 dB, the wires-off -3.4. Over velocities 0.3 .. 1 it is then within 0.4 dB (rms) of the die-cast one.
+- Head and rim strikes are untouched; off is bit-identical to before. The build renders render 79 D (with the trim) within 5e-7.
+
 ## Snare wire tension
 
 (Kris, 2026-11-26, by ear over five rounds.) Each snare's wires-on model was fitted at one strainer setting, and the wires damp its modes, most of all the low ones where the bottom head moves most: with the snares on the Snare's low head modes die about three times faster (median T60 near 214 Hz 0.30 s, against 0.87 s with them off). **Snare Wire Tension** (`Drum::setWireTension`, 0 tight .. 1 loose, plugin only) backs the strainer off from that setting, which is its tightest point:

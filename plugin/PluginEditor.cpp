@@ -952,6 +952,10 @@ public:
         bool bipolar;
         const char* leftEnd;
         const char* rightEnd;
+        // a switch's (Format::onOff) value in its box, and its slide's width
+        const char* offValue = "OFF";
+        const char* onValue = "ON";
+        float switchWidth = 96.0f;
     };
 
     TuneRow (const Assets& a, juce::AudioProcessorValueTreeState& s, const Spec& sp) : assets (a), state (s), spec (sp)
@@ -991,7 +995,7 @@ public:
     }
 
     juce::RangedAudioParameter* param() const { return state.getParameter (paramId); }
-    float x1() const { return spec.format == Format::onOff ? kSliderX0 + 96.0f : kSliderX1; }
+    float x1() const { return spec.format == Format::onOff ? kSliderX0 + spec.switchWidth : kSliderX1; }
 
     // Greyed out: shown, not editable (Size on the drums whose depth does not play).
     void setGreyed (bool g)
@@ -1029,7 +1033,7 @@ public:
             case Format::times: return juce::String (v, 2) + " x";
             case Format::inches: return juce::String (v, 1) + " in";
             case Format::decibels: return levelText ((float) v);
-            case Format::onOff: return v > 0.5 ? "ON" : "OFF";
+            case Format::onOff: return v > 0.5 ? spec.onValue : spec.offValue;
             case Format::pan:
                 if (std::abs (v) < 0.005)
                     return "C";
@@ -1156,9 +1160,10 @@ private:
         }
         else if (spec.format == Format::decibels && t.contains ("INF"))
             v = TympanisProcessor::kLevelMinDb;
-        else if (spec.format == Format::onOff && (t.startsWith ("ON") || t.startsWith ("OF")))
-            v = t.startsWith ("ON") ? 1.0 : 0.0;
-        if (auto* p = param(); p != nullptr && (t.containsAnyOf ("0123456789") || t.contains ("INF") || t.startsWith ("C") || t.startsWith ("O")))
+        else if (spec.format == Format::onOff && (t.startsWith (juce::String (spec.onValue).substring (0, 2)) || t.startsWith (juce::String (spec.offValue).substring (0, 2))))
+            v = t.startsWith (juce::String (spec.onValue).substring (0, 2)) ? 1.0 : 0.0;
+        if (auto* p = param(); p != nullptr && (t.containsAnyOf ("0123456789") || t.contains ("INF") || t.startsWith ("C") || t.startsWith ("O")
+                                  || (spec.format == Format::onOff && (t.startsWith (juce::String (spec.onValue).substring (0, 2)) || t.startsWith (juce::String (spec.offValue).substring (0, 2))))))
         {
             p->beginChangeGesture();
             p->setValueNotifyingHost (p->convertTo0to1 ((float) juce::jlimit ((double) p->getNormalisableRange().start, (double) p->getNormalisableRange().end, v)));
@@ -1202,6 +1207,8 @@ const std::array<TuneRow::Spec, 5> kDrumTuneSpecs { {
     { "shell", true, "SHELL RESONANCE", TuneRow::Format::plain, false, "OFF", "FULL" },
 } };
 const TuneRow::Spec kSnaresSpec { "snares", true, "SNARES", TuneRow::Format::onOff, false, "OFF", "ON" };
+// the Snare's hoops (Kris, 2026-11-28, mockups 75-78): die-cast or maple wood, a wider switch for its words
+const TuneRow::Spec kHoopsSpec { "hoops", true, "HOOPS", TuneRow::Format::onOff, false, "DIE-CAST", "WOOD", "DIE-CAST", "WOOD", 150.0f };
 const TuneRow::Spec kWireSpec { "wire_tension", true, "WIRE TENSION", TuneRow::Format::plain, false, "TIGHT", "LOOSE" };
 const std::array<TuneRow::Spec, 2> kKitTuneSpecs { {
     { "snare_buzz", false, "SNARE BUZZ", TuneRow::Format::plain, false, "OFF", "FULL" },
@@ -1342,6 +1349,8 @@ Content::Content (TympanisProcessor& p)
     addChildComponent (*snaresRow);
     wireRow = std::make_unique<TuneRow> (assets, processor.params, kWireSpec);
     addChildComponent (*wireRow);
+    hoopsRow = std::make_unique<TuneRow> (assets, processor.params, kHoopsSpec);
+    addChildComponent (*hoopsRow);
     for (size_t i = 0; i < kitTuneRows.size(); ++i)
     {
         kitTuneRows[i] = std::make_unique<TuneRow> (assets, processor.params, kKitTuneSpecs[i]);
@@ -1422,6 +1431,7 @@ void Content::showPage (int pg)
         drumTuneRows[i]->setVisible (tuneP);
     snaresRow->setVisible (tuneP && kDrums[(size_t) drum].engineOff >= 0);
     wireRow->setVisible (tuneP && kDrums[(size_t) drum].engineOff >= 0);
+    hoopsRow->setVisible (tuneP && juce::String (kDrums[(size_t) drum].key) == "snare1");
     for (auto& r : kitTuneRows)
         r->setVisible (tuneP);
     resetDrumButton->setVisible (tuneP);
@@ -1491,6 +1501,11 @@ void Content::layoutTuningRows()
         snaresRow->attach (paramId ("snares"), top);
         top += kDrumRowStep;
         wireRow->attach (paramId ("wire_tension"), top);
+        if (juce::String (info.key) == "snare1")
+        {
+            top += kDrumRowStep;
+            hoopsRow->attach (paramId ("hoops"), top);
+        }
         top += kDrumRowStep;
     }
     for (size_t i = 0; i < drumTuneRows.size(); ++i)
@@ -1514,6 +1529,8 @@ void Content::layoutTuningRows()
 bool Content::drumModified() const
 {
     if (kDrums[(size_t) drum].engineOff >= 0 && (snaresRow->changed() || wireRow->changed()))
+        return true;
+    if (juce::String (kDrums[(size_t) drum].key) == "snare1" && hoopsRow->changed())
         return true;
     for (size_t i = 0; i < drumTuneRows.size(); ++i)
         if (drumTuneRows[i]->changed())
@@ -1544,6 +1561,8 @@ void Content::resetParams (bool wholeKit)
         snaresRow->reset();
         wireRow->reset();
     }
+    if (juce::String (kDrums[(size_t) drum].key) == "snare1")
+        hoopsRow->reset();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1616,6 +1635,18 @@ void Content::refresh()
         drumView->setSnaresOff (snaresOff);
         kitView->setSnaresOff (snaresOff);
         smallView->setSnaresOff (snaresOff);
+    }
+    // the Snare's HOOPS switch: its hoops drawn wood or die-cast on every page
+    std::array<bool, kDrums.size()> wood {};
+    for (size_t d = 0; d < kDrums.size(); ++d)
+        if (auto* v = processor.params.getRawParameterValue (juce::String (kDrums[d].key) + "_hoops"))
+            wood[d] = v->load() > 0.5f;
+    if (wood != shownWoodHoops)
+    {
+        shownWoodHoops = wood;
+        drumView->setWoodHoops (wood);
+        kitView->setWoodHoops (wood);
+        smallView->setWoodHoops (wood);
     }
 
     const double now = juce::Time::getMillisecondCounterHiRes();

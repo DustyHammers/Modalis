@@ -135,6 +135,7 @@ struct DrumSpec
     int lugs;
     double headR = 0;
     bool snaresOff = false; // a snare: its throw-off's lever down (the SNARES switch off)
+    bool woodHoops = false; // a snare: maple wood hoops (the Snare's HOOPS switch)
 };
 
 // A drum drawn by a camera: its lines (without the batter head's mesh), the hull of its body
@@ -210,7 +211,10 @@ struct Framed
     Camera cam;
 };
 enum class Scale { kit, own };
-Framed frameDrum (int drum, Pt centre, double maxW, double maxH, double depthOffIn = 0, Scale scale = Scale::own);
+Framed frameDrum (int drum, Pt centre, double maxW, double maxH, double depthOffIn = 0, Scale scale = Scale::own, bool woodHoops = false);
+
+// The Snare's wood hoops (its HOOPS switch; Kris, 2026-11-28): on a snare, the maple wood hoops.
+void setWoodHoops (DrumSpec& spec, bool on);
 
 // The KIT page: the drums drawn (the octobans are not drawn for now), in the approved layout.
 struct KitItem

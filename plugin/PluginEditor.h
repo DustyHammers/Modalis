@@ -138,6 +138,7 @@ private:
     // TUNING page
     std::vector<std::unique_ptr<TuneRow>> drumTuneRows;
     std::unique_ptr<TuneRow> snaresRow, wireRow; // the Snares switch and Wire Tension (snares only)
+    std::unique_ptr<TuneRow> hoopsRow;           // the Snare's HOOPS switch (the Snare only)
     std::array<std::unique_ptr<TuneRow>, 2> kitTuneRows;
     std::unique_ptr<FooterButton> resetDrumButton, resetAllButton;
     bool shownModified = false;
@@ -153,6 +154,7 @@ private:
     int shownChannel = -1;
     std::array<double, tympanis::kDrums.size()> shownDepthOff {}; // Size on Toms 1-4, inches off the drawn depth
     std::array<bool, tympanis::kDrums.size()> shownSnaresOff {};  // the SNARES switches off (all on to start)
+    std::array<bool, tympanis::kDrums.size()> shownWoodHoops {};  // the Snare's HOOPS switch on WOOD
     int kitHitDrum = -1; // the KIT page: the drum last played since the last refresh()
     int shownLearn = -1;
     double learnStartMs = 0.0;

@@ -16,6 +16,7 @@
 //   tuning-snare1.png       TUNING page, the Snare: its SNARES switch on (Size greyed out)
 //   tuning-snare1-off.png   the same with the switch off (the throw-off's lever down)
 //   tuning-snare4.png       TUNING page, the Popcorn Snare
+//   tuning-snare1-wood.png, drum-snare1-wood.png, kit-snare1-wood.png: the Snare's HOOPS on WOOD
 //   kit-toms-shallow.png    KIT page, Toms 1-4 at their shallowest (Size -4"): lower on the kicks
 //   drum-tom1-shallow.png   DRUM page, Tom 1 at 6" deep
 //   tuning-tom1-shallow.png TUNING page, the same
@@ -192,6 +193,19 @@ int main (int argc, char** argv)
     {
         auto e = open (Content::tuningPage, drumOf ("snare4"));
         save (*e, dir.getChildFile ("tuning-snare4.png"));
+    }
+    {
+        // the Snare's HOOPS switch on WOOD: maple wood hoops on every page
+        auto* wh = processor.params.getParameter ("snare1_hoops");
+        wh->setValueNotifyingHost (1.0f);
+        const std::pair<int, const char*> shots[] = { { Content::tuningPage, "tuning-snare1-wood.png" }, { Content::drumPage, "drum-snare1-wood.png" },
+                                                      { Content::kitPage, "kit-snare1-wood.png" } };
+        for (const auto& [page, name] : shots)
+        {
+            auto e = open (page, drumOf ("snare1"));
+            save (*e, dir.getChildFile (name));
+        }
+        wh->setValueNotifyingHost (wh->getDefaultValue());
     }
     {
         // Size (the shell's depth) on Toms 1-4 at its lowest: the drawings follow it

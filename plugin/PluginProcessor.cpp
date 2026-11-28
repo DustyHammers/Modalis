@@ -68,6 +68,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout TympanisProcessor::createLay
         if (kDrums[d].engineOff >= 0)
             group->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { pid(d, "snares"), 1 }, name + " Snares", true,
                 juce::AudioParameterBoolAttributes().withStringFromValueFunction([](bool on, int) { return juce::String(on ? "On" : "Off"); })));
+        // Snare Wood Hoops (Kris, 2026-11-28, mockups 75-78, render 79 D): die-cast (default) or
+        // maple wood hoops; the Snare only. Wood: its cross stick strikes the wood (Drum::setWoodHoops)
+        if (juce::String(kDrums[d].key) == "snare1")
+            group->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { pid(d, "hoops"), 1 }, name + " Wood Hoops", false,
+                juce::AudioParameterBoolAttributes().withStringFromValueFunction([](bool on, int) { return juce::String(on ? "Wood" : "Die-cast"); })));
         // Snare Wire Tension (Kris, 2026-11-26): 0 tight, as recorded (default) .. 1 loose; the
         // wires-on model only
         if (kDrums[d].engineOff >= 0)
@@ -130,6 +135,7 @@ TympanisProcessor::TympanisProcessor()
         p.velSens = params.getRawParameterValue(pid(d, "vel_sens"));
         p.snares = kDrums[d].engineOff >= 0 ? params.getRawParameterValue(pid(d, "snares")) : nullptr;
         p.wire = kDrums[d].engineOff >= 0 ? params.getRawParameterValue(pid(d, "wire_tension")) : nullptr;
+        p.hoops = params.getRawParameterValue(pid(d, "hoops"));   // null but on the Snare
     }
     buzzParam = params.getRawParameterValue("snare_buzz");
     mainParam = params.getRawParameterValue("main_volume");
@@ -259,6 +265,9 @@ void TympanisProcessor::applyParameters()
         // Snare Wire Tension: the wires-on model only (the wires-off one has no wires on it)
         if (p.wire != nullptr)
             if (const float v = p.wire->load(); changed(5, v)) kit.drum(kDrums[d].engine).setWireTension(v);
+        // Snare Wood Hoops: both models (their cross sticks strike the wood from the next hit)
+        if (p.hoops != nullptr)
+            if (const float v = p.hoops->load(); changed(7, v)) each([&](Drum& dr) { dr.setWoodHoops(v > 0.5f); });
         // Shell Resonance: both models of a snare; the hot rows' trims follow it (kShellTrims)
         if (const float v = p.shell->load(); changed(6, v))
         {

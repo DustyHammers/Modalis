@@ -457,6 +457,8 @@ struct DrumBuilder
     const Palette& pal;
     bool withGrain;
     Finish fin;
+    // a snare with maple wood hoops (the Snare's HOOPS switch; Kris, 2026-11-28)
+    bool woodSnare = false;
     Palette palAt (double x) const { return fin == Finish::fade ? fadeAt (x) : pal; }
     V3 C, a, u, v;
     double r, d;
@@ -465,7 +467,8 @@ struct DrumBuilder
     DrumDrawing out;
 
     DrumBuilder (const DrumSpec& spec, const Camera& camera, double sel, Finish finish, bool grain)
-        : s (spec), cam (camera), bright (1.0 + 0.35 * sel), pal (paletteOf (finish)), withGrain (grain), fin (finish)
+        : s (spec), cam (camera), bright (1.0 + 0.35 * sel), pal (paletteOf (finish)), withGrain (grain), fin (finish),
+          woodSnare (spec.kind == Kind::snare && spec.woodHoops)
     {
         C = s.C;
         basis (s.axis, a, u, v);
@@ -607,7 +610,9 @@ struct DrumBuilder
                 Rgb c = px.dark + (px.body - px.dark) * burst;
                 c = c + (px.hi - c) * (std::max (0.0, l - 0.55) * 1.4 * burst);
                 const double sd2 = sd * sd;
-                c = c * ((0.7 + 0.65 * l) * (1 - 0.35 * sd2 * sd2) * bright * g.k);
+                // the shell is never brightened for the selected drum (Kris, 2026-11-28: a played bass
+                // drum's whole shell lit up); its hoops, lugs and head are
+                c = c * ((0.7 + 0.65 * l) * (1 - 0.35 * sd2 * sd2) * g.k);
                 line2 (cam.project (C - (double) g.h0 * a + r * ((double) g.c0 * u + (double) g.s0 * v)),
                        cam.project (C - (double) g.h1 * a + r * ((double) g.c1 * u + (double) g.s1 * v)), c);
             }
@@ -617,7 +622,7 @@ struct DrumBuilder
         {
             const double off = e == 0 ? 0.0 : -d, kcol = e == 0 ? 0.8 : 0.55;
             const Palette pe = palAt (e == 0 ? 0.0 : 1.0);
-            const Rgb c = (pe.dark * (1.4 * kcol) + pe.body * 0.35) * bright;
+            const Rgb c = pe.dark * (1.4 * kcol) + pe.body * 0.35;   // not brightened when selected
             for (int i = 0; i < 96; ++i)
             {
                 const double t0 = 2 * kPi * i / 96, t1 = 2 * kPi * (i + 1) / 96;
@@ -958,7 +963,23 @@ struct DrumBuilder
         {
             const bool face = vis (C + off * a, sgn * a);
             farEnd = ! face;
-            if (s.kind == Kind::octo)
+            if (woodSnare)
+            {
+                // maple wood hoops (Kris, 2026-11-28, his photo; mockups 75-78), always maple
+                // brown whatever the shell's finish (one hue, no line brighter than it: the sum of the
+                // finish colours ran yellow and orange), 0.85" thick and 1.3" tall, set low over the
+                // shell toward the lugs (0.7" above its end, 0.6" below), plies along the face, the
+                // inner top edge rounded; the rods pass through it, their washers and heads on top
+                const Rgb wood { 172, 126, 84 };   // under 255 even selected on the KIT page (x 1.35)
+                hoopLine (0.00, 0, 0.55, 0, off, sgn, wood * 0.8, 1, face);     // inner edge, below the round
+                hoopLine (0.15, 0, 0.70, 0, off, sgn, wood * 1.0, 2, face);     // top, past the round
+                hoopLine (0.85, 0, 0.70, 0, off, sgn, wood * 0.95, 2, face);    // top, outer edge
+                hoopLine (0.85, 0, 0.27, 0, off, sgn, wood * 0.7, 1, false);    // a ply line on the face
+                hoopLine (0.85, 0, -0.17, 0, off, sgn, wood * 0.7, 1, false);   // another
+                hoopLine (0.85, 0, -0.60, 0, off, sgn, wood * 0.85, 1, false);  // the face's lower edge
+                hoopLine (0.00, 0, -0.60, 0, off, sgn, wood * 0.55, 1, false);  // the lower edge inside
+            }
+            else if (s.kind == Kind::octo)
             {
                 // a 6" hoop: the same shape in fewer, finer lines (the full set crowds together)
                 hoopLine (0.10, 0, 0.50, 0, off, sgn, kChrome * 1.0, 1, face);           // rounded top
@@ -984,10 +1005,40 @@ struct DrumBuilder
                 const V3 e0 = C + off * a + (r + (s.kind == Kind::octo ? 0.45 : 0.62)) * n;
                 const V3 vd = cam.pos - e0;
                 const double f = dot (vd, n) / length (vd);
-                if (f < -0.35)
+                // the wood hoops' rod heads sit on the hoop's top: seen all round where it faces the camera
+                if (f < -0.35 && ! (woodSnare && face))
                     continue;
-                const bool sideLayer = f <= 0.1;
+                const bool sideLayer = f <= 0.1 && ! (woodSnare && face);
                 const Rgb cc = chromeCol (n);
+                if (woodSnare)
+                {
+                    // the washer and rod head on the wood hoop's top, the rod down through it to the lug
+                    const V3 rcw = C + off * a + (r + 0.5) * n + 0.7 * ax;
+                    struct W { double hh, rad, k; };
+                    for (const W& q : { W { 0.0, 0.24, 0.75 }, W { 0.05, 0.16, 1.0 }, W { 0.3, 0.16, 1.0 } })
+                    {
+                        const int np = q.hh > 0 ? 7 : 17;
+                        std::vector<V3> pts;
+                        for (int i = 0; i < np; ++i)
+                        {
+                            const double x = 2 * kPi * i / (np - 1) + 0.4;
+                            pts.push_back (rcw + q.hh * ax + q.rad * (std::cos (x) * n + std::sin (x) * tg));
+                        }
+                        poly (pts, cc * (q.k * bright), 1, sideLayer);
+                    }
+                    for (double x : { 0.4, 0.4 + 2 * kPi / 3, 0.4 + 4 * kPi / 3 })
+                    {
+                        const V3 pp = rcw + 0.16 * (std::cos (x) * n + std::sin (x) * tg);
+                        line (pp + 0.05 * ax, pp + 0.3 * ax, cc * (0.9 * bright), 1, sideLayer);
+                    }
+                    const double Lg = std::min (1.7, 0.9 + 0.1 * d);
+                    V3 end;
+                    // the lugs past the drum's outline are not drawn: next to the wood hoop, which
+                    // stands out as far as they do, the one at the edge showed as a stray piece (Kris, 2026-11-28)
+                    if (f >= -0.05 && bulletLug (t, off, sgn, 0.45, Lg, end))
+                        line (C + off * a + (r + 0.5) * n - 0.6 * ax, end, kChromeD * (0.95 * bright), 1, sideLayer);
+                    continue;
+                }
                 // the washer and the rod head on the ear
                 const V3 rc = e0 + 0.18 * n + 0.14 * ax;
                 struct W { double hh, rad, k; };
@@ -1370,10 +1421,12 @@ struct DrumBuilder
         {
             // the die-cast hoops: their outer tier 0.64" out, from the top 0.58" above the shell's
             // end to the ears' lower edge 0.42" below it (the octobans: the batter end only)
+            // (a snare's wood hoops: 0.85" out, 0.7" past the end to 0.6" over the shell)
+            const double ho = woodSnare ? 0.87 : 0.66, hp = woodSnare ? 0.72 : 0.62, hi = woodSnare ? 0.62 : 0.46;
             out.hides.push_back (hull (0.0, 0.0, -d));
-            out.hides.push_back (hull2 (r + 0.66, 0.62, r + 0.66, -0.46));
+            out.hides.push_back (hull2 (r + ho, hp, r + ho, -hi));
             if (s.kind != Kind::octo)
-                out.hides.push_back (hull2 (r + 0.66, -d + 0.46, r + 0.66, -d - 0.62));
+                out.hides.push_back (hull2 (r + ho, -d + hi, r + ho, -d - hp));
         }
         out.depth = cam.depth (C - 0.5 * d * a);
         bounds();
@@ -1749,7 +1802,7 @@ const DrumLook& drumLook (int drum)
     // drawn in the approved mockup.
     static const std::array<DrumLook, kDrumCount> table { {
         { Kind::kick, 22, 18, 10 },  { Kind::kick, 22, 18, 10 },
-        { Kind::snare, 14, 6.5, 10 }, { Kind::snare, 10, 5, 8 },
+        { Kind::snare, 14, 6.5, 8 }, { Kind::snare, 10, 5, 8 },   // the Snare 8 lugs (Kris, 2026-11-28; 10 before)
         { Kind::tom, 10, 10, 6 },    { Kind::tom, 12, 9, 6 },      { Kind::tom, 13, 10, 6 },     { Kind::tom, 14, 11, 6 },
         { Kind::floor, 16, 16, 8 },  { Kind::floor, 18, 16, 8 },
         { Kind::gong, 22, 14, 10, 20 },
@@ -1802,11 +1855,17 @@ double fitScale (int drum, double maxW, double maxH)
 }
 } // namespace
 
-Framed frameDrum (int drum, Pt centre, double maxW, double maxH, double depthOffIn, Scale scale)
+void setWoodHoops (DrumSpec& spec, bool on)
+{
+    spec.woodHoops = on && spec.kind == Kind::snare;
+}
+
+Framed frameDrum (int drum, Pt centre, double maxW, double maxH, double depthOffIn, Scale scale, bool woodHoops)
 {
     Framed fr;
     Camera cam;
     pageDrum (drum, fr.spec, cam, depthOffIn);
+    setWoodHoops (fr.spec, woodHoops);
     // measure at F = 1000, then scale and centre (the projection is linear in F, cx and cy)
     const DrumDrawing probe = drawOutline (fr.spec, cam);
     double k = 0;
@@ -1845,7 +1904,7 @@ const std::vector<KitItem>& kitLayout()
         // the kicks in a V; the rack toms over them, in front of the kick shells they sit on
         it.push_back ({ 0, { Kind::kick, { -13.8, 7, 11.5 }, { std::sin (vk), -std::cos (vk), 0 }, 11, 18, 10 }, 0 });
         it.push_back ({ 1, { Kind::kick, { 13.8, 7, 11.5 }, { -std::sin (vk), -std::cos (vk), 0 }, 11, 18, 10 }, 0 });
-        it.push_back ({ 2, { Kind::snare, { 0, -14, 25 }, lean (0.1, 0), 7, 6.5, 10 }, 0 });          // the Snare
+        it.push_back ({ 2, { Kind::snare, { 0, -14, 25 }, lean (0.1, 0), 7, 6.5, 8 }, 0 });           // the Snare (8 lugs)
         it.push_back ({ 3, { Kind::snare, { -27, -12, 25 }, lean (0.12, 0.08), 5, 5.0, 8 }, 0 });     // the Popcorn Snare, 10"
         it.push_back ({ 4, { Kind::tom, { -24.5, 14.5, 33.5 }, lean (0.45, 0.16), 5, 10, 6 }, -25 }); // head level with the others
         it.push_back ({ 5, { Kind::tom, { -9.5, 16, 34.5 }, lean (0.45, 0.05), 6, 9, 6 }, -25 });
