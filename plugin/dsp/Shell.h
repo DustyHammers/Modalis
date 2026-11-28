@@ -1,0 +1,86 @@
+// Shell resonance (plugin only, not in the prototype; Kris, 2026-11-28, render 68 and mockup 69).
+//
+// Each drum's maple shell rings in its own bending modes, driven by the drum's sound: a bank of
+// unit-gain band-pass resonators fed by the drum's output and added back to it (Kit::setShellResonance).
+// The modes are a thin ring's (Soedel), the axial variant of each beside it:
+//
+//   f_n = c_b h / (2 pi R^2) * n (n^2 - 1) / sqrt(n^2 + 1) / sqrt(1 + 0.012 lugs),  n = 2 .. 10
+//   axial: f_n * sqrt(1 + 24 (1 - nu) R^2 / (n^2 L^2)) at half the gain
+//
+// with c_b = sqrt(E / (12 rho (1 - nu^2))) for cross-laminated maple (E 6.5 GPa, rho 650 kg/m^3,
+// nu 0.3), R the shell's radius, L its depth (the Size parameter's, where it plays) and h its
+// wall. The lugs and hardware load the shell, about 6-10 % lower. Modes between 120 Hz and 6 kHz;
+// Q = 1 / (0.018 + 4e-6 f) (the wood and the lugs: the higher modes die sooner); gain 1 / sqrt(n - 1).
+//
+// Each drum's coupling scales its bank: the toms and snares so that setting 0.5 puts the shell
+// 9 dB under the drum's own full-velocity hit (tools/shell_coupling.py --check); the bass drums
+// 3.0 and the single-headed gong drum and octobans 2.4 (half and four tenths of a typical tom's 6),
+// as heard in render 68.
+#pragma once
+
+#include <cmath>
+#include <string>
+#include <vector>
+
+namespace tympanis
+{
+namespace shell
+{
+struct Spec
+{
+    const char* key;      // the engine drum (resources/bake)
+    double diamIn;        // shell diameter, inches (the gong drum's 20" shell under its 22" head)
+    double depthIn;       // shell depth, inches, as drawn (the Size parameter's default)
+    double wallMm;        // shell wall
+    int lugs;
+    double coupling;      // the bank's gain at setting 0.5 is coupling x the modes' own
+};
+
+// KitMap.h's engine order. The snares' wires-off models (snare2, snare4_off) have their own
+// coupling: the drum without the wires is quieter, its shell the same.
+inline constexpr Spec kSpecs[] = {
+    { "kick1", 22, 18, 7, 10, 3.00 },      { "kick2", 22, 18, 7, 10, 3.00 },
+    { "snare1", 14, 6.5, 5, 10, 3.32 },    { "snare2", 14, 6.5, 5, 10, 4.19 },
+    { "snare4", 10, 5, 5, 8, 1.73 },       { "snare4_off", 10, 5, 5, 8, 1.16 },
+    { "tom1", 10, 10, 5, 6, 4.77 },        { "tom2", 12, 9, 5, 6, 6.29 },
+    { "tom3", 13, 10, 5, 6, 6.41 },        { "tom4", 14, 11, 5, 6, 6.06 },
+    { "tom5", 16, 16, 5, 8, 5.20 },        { "tom6", 18, 16, 5, 8, 9.42 },
+    { "gong", 20, 14, 5, 10, 2.40 },
+    { "octo1", 6, 17.5, 5, 4, 2.40 },      { "octo2", 6, 18.5, 5, 4, 2.40 },
+    { "octo3", 6, 21, 5, 4, 2.40 },        { "octo4", 6, 23.5, 5, 4, 2.40 },
+};
+
+inline const Spec* findSpec(const std::string& key)
+{
+    for (const auto& s : kSpecs)
+        if (key == s.key) return &s;
+    return nullptr;
+}
+
+struct Mode { double f, Q, g; };   // Hz, Q, gain at setting 0.5 (the coupling included)
+
+// The shell's modes at depth depthIn (inches; 0: as drawn).
+inline std::vector<Mode> modes(const Spec& s, double depthIn = 0)
+{
+    constexpr double kPi = 3.14159265358979323846;
+    constexpr double E = 6.5e9, rho = 650.0, nu = 0.3;
+    const double cb = std::sqrt(E / (12 * rho * (1 - nu * nu)));
+    const double R = s.diamIn * 0.0254 / 2, L = (depthIn > 0 ? depthIn : s.depthIn) * 0.0254, h = s.wallMm / 1000;
+    const double base = cb * h / (2 * kPi * R * R) / std::sqrt(1 + 0.012 * s.lugs);
+    std::vector<Mode> out;
+    for (int n = 2; n <= 10; ++n)
+    {
+        const double f0 = base * n * (n * n - 1) / std::sqrt((double) n * n + 1);
+        const double fac[2] = { 1.0, std::sqrt(1 + 24 * (1 - nu) * R * R / ((double) n * n * L * L)) };
+        const double g[2] = { 1.0, 0.5 };
+        for (int m = 0; m < 2; ++m)
+        {
+            const double f = f0 * fac[m];
+            if (f < 120 || f > 6000) continue;
+            out.push_back({ f, 1 / (0.018 + 4e-6 * f), s.coupling * g[m] / std::sqrt(n - 1.0) });
+        }
+    }
+    return out;
+}
+} // namespace shell
+} // namespace tympanis

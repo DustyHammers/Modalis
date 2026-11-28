@@ -1,4 +1,5 @@
 #include "Engine.h"
+#include "Shell.h"
 
 #include "JobPool.h"
 
@@ -906,6 +907,7 @@ void Kit::init(const KitData* data, bool restrikeDamp, bool variation, int chunk
     gainL_.assign(drums_.size(), 1.0); gainR_ = gainL_; targetL_ = gainL_; targetR_ = gainL_;
     panNow_.assign(drums_.size(), 0.0); panTarget_ = panNow_; farLp_ = panNow_;
     farLine_.assign(drums_.size(), {}); farPos_.assign(drums_.size(), 0);
+    shell_.assign(drums_.size(), Shell {});
 }
 
 void Kit::prepare(double sampleRate)
@@ -924,6 +926,7 @@ void Kit::prepare(double sampleRate)
             s.wires.setBand((int) j, bp, d.bandNormCorr[j] * bp.whiteNoiseNorm(sr_) * d.sym.noisePeak[j]);
         }
     }
+    for (int d = 0; d < (int) drums_.size(); ++d) designShell(d);
     reset();
 }
 
@@ -935,6 +938,12 @@ void Kit::reset()
         std::fill(s.y.begin(), s.y.end(), C(0));
         s.env = 0;
         s.wires.reset();
+    }
+    for (auto& s : shell_)
+    {
+        std::fill(s.s1.begin(), s.s1.end(), 0.0);
+        std::fill(s.s2.begin(), s.s2.end(), 0.0);
+        s.live = false;
     }
 }
 
@@ -965,6 +974,97 @@ void Kit::setDrumImage(int drum, double gain, double pan)
     panTarget_[(size_t) drum] = p;
 }
 
+void Kit::setShellResonance(int drum, double setting)
+{
+    shell_[(size_t) drum].target = 2 * clampd(setting, 0, 1);
+}
+
+void Kit::setShellDepth(int drum, double depthIn)
+{
+    Shell& s = shell_[(size_t) drum];
+    if (depthIn == s.depthIn) return;
+    s.depthIn = depthIn;
+    designShell(drum);
+}
+
+// The drum's shell modes at its depth and this sample rate. The states carry over when the
+// number of modes stays (a Size step moves the axial modes a little); otherwise they start again.
+void Kit::designShell(int drum)
+{
+    Shell& s = shell_[(size_t) drum];
+    const shell::Spec* spec = shell::findSpec(data_->drums[(size_t) drum].key);
+    const std::vector<shell::Mode> modes = spec ? shell::modes(*spec, s.depthIn) : std::vector<shell::Mode> {};
+    const size_t M = modes.size();
+    if (s.b0.size() != M)
+    {
+        s.s1.assign(M, 0.0);
+        s.s2.assign(M, 0.0);
+        s.live = false;
+    }
+    s.b0.resize(M); s.a1.resize(M); s.a2.resize(M); s.g.resize(M);
+    for (size_t j = 0; j < M; ++j)
+    {
+        // unit gain at f: b = [(1 - r^2)/2, 0, -(1 - r^2)/2], a = [1, -2 r cos w, r^2]
+        const double f = std::min(modes[j].f, 0.45 * sr_);
+        const double r = std::exp(-kPi * f / (modes[j].Q * sr_)), w = 2 * kPi * f / sr_;
+        s.b0[j] = (1 - r * r) / 2;
+        s.a1[j] = -2 * r * std::cos(w);
+        s.a2[j] = r * r;
+        s.g[j] = modes[j].g;
+    }
+}
+
+// The shell's ring added to the drum's own buffer, the setting ramped over the call. Nothing is
+// touched at setting 0 (the bit-identical path); a silent drum's shell runs only while it rings.
+void Kit::runShell(int drum, double* o, int n, bool drumSilent)
+{
+    Shell& s = shell_[(size_t) drum];
+    const int M = (int) s.b0.size();
+    if (M == 0) return;
+    if (s.amt == 0 && s.target == 0)
+    {
+        if (s.live)
+        {
+            std::fill(s.s1.begin(), s.s1.end(), 0.0);
+            std::fill(s.s2.begin(), s.s2.end(), 0.0);
+            s.live = false;
+        }
+        return;
+    }
+    const double a0 = s.amt, da = (s.target - a0) / n;
+    s.amt = s.target;
+    if (drumSilent && ! s.live) return;
+    const double* b0 = s.b0.data(); const double* a1 = s.a1.data(); const double* a2 = s.a2.data(); const double* g = s.g.data();
+    double* s1 = s.s1.data(); double* s2 = s.s2.data();
+    for (int i = 0; i < n; ++i)
+    {
+        const double x = o[i];
+        double y = 0;
+#pragma omp simd reduction(+ : y)
+        for (int j = 0; j < M; ++j)
+        {
+            const double v = b0[j] * x + s1[j];
+            s1[j] = -a1[j] * v + s2[j];
+            s2[j] = -b0[j] * x - a2[j] * v;
+            y += g[j] * v;
+        }
+        o[i] = x + (a0 + da * (i + 1)) * y;
+    }
+    // a silent drum's shell stops once its ring is far below hearing (-200 dB)
+    s.live = true;
+    if (drumSilent)
+    {
+        double mx = 0;
+        for (int j = 0; j < M; ++j) mx = std::max({ mx, std::fabs(s1[j]), std::fabs(s2[j]) });
+        if (mx < 1e-10)
+        {
+            std::fill(s.s1.begin(), s.s1.end(), 0.0);
+            std::fill(s.s2.begin(), s.s2.end(), 0.0);
+            s.live = false;
+        }
+    }
+}
+
 void Kit::renderStereo(double* L, double* R, int n)
 {
     for (int k = 0; k < n; k += chunk_) renderChunk(nullptr, L + k, R + k, std::min(chunk_, n - k));
@@ -975,13 +1075,16 @@ void Kit::renderDrumJob(void* kit, int drum)
     Kit& k = *static_cast<Kit*>(kit);
     double* o = k.outs_[(size_t) drum].data();
     std::fill(o, o + k.jobN_, 0.0);
+    const bool wasSilent = k.drums_[(size_t) drum].silent();
     k.drums_[(size_t) drum].render(o, k.jobN_);
+    k.runShell(drum, o, k.jobN_, wasSilent);   // the shell's ring, in the drum's own job
 }
 
 // The chunk in four stages. 1: every drum renders into its own buffer; each drum has its own state
 // and random sequences and reads only its own and the kit's read-only data, so the drums that are
 // sounding go through the pool (if any), heaviest first, and the silent ones are rendered here
-// after it (they cost little and keep their state as before). 2-4 stay on this thread, in this
+// after it (they cost little and keep their state as before); each drum's shell resonance runs
+// in its own job, on its own buffer, after the drum. 2-4 stay on this thread, in this
 // order, as before: 2: the mix, summed in drum order (so the same bits at any thread count);
 // 3: the snare buzz, each snare driven by the mix with the earlier snares' sympathetic ring and
 // wires in it (serial by nature); 4: the per-drum gain ramps into L and R, in drum order, after

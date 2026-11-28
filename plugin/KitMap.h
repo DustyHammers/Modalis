@@ -161,6 +161,33 @@ constexpr std::array<RowTrim, 8> kRowTrims { {
     { "octo4", -4.0 },
 } };
 
+// Extra trims (dB) that follow Shell Resonance (Kris, 2026-11-28): the shell makes the drums
+// louder, so these rows come down with it to keep the -3 dBFS headroom above: this much at the
+// shell's 0.5 (each row's worst of 32 velocity-127 hits at or under -3 dBFS there, rounded down
+// to 0.5 dB), in proportion to the setting (twice at 1), nothing at 0, so the shell off is
+// exactly as before.
+constexpr std::array<RowTrim, 8> kShellTrims { {
+    { "tom1_rim", -3.0 },   // -0.6 dBFS at 0.5 without it
+    { "tom2", -1.5 },       // -2.0
+    { "tom2_rim", -2.5 },   // -0.7
+    { "tom3_rim", -3.0 },   // -0.6
+    { "tom4_rim", -1.0 },   // -2.5
+    { "tom5_rim", -3.0 },   // -0.4
+    { "tom6", -2.0 },       // -1.8
+    { "tom6_rim", -4.0 },   // +0.4
+} };
+
+// A row's trim in dB at Shell Resonance `shell` (0 .. 1): kRowTrims plus kShellTrims x shell / 0.5.
+inline double rowTrimDb(const char* row, double shell)
+{
+    double db = 0;
+    for (const auto& t : kRowTrims)
+        if (std::string_view(t.row) == row) db += t.db;
+    for (const auto& t : kShellTrims)
+        if (std::string_view(t.row) == row) db += t.db * shell / 0.5;
+    return db;
+}
+
 constexpr int kDefaultMidiChannel = 10;   // Kris, 2026-11-24
 constexpr int kNoteNone = -1;
 
