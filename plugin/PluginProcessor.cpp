@@ -172,6 +172,7 @@ TympanisProcessor::TympanisProcessor()
                 throw std::runtime_error("KitMap.h: the piccolo's engine drums for " + std::string(info.key));
         }
         kit.init(kitData.get());
+        kit.setWireTone(true);   // the wires coloured by the drum that rattles them (render 99 E)
         for (int d = 0; d < kit.numDrums(); ++d)
         {
             kit.drum(d).setVelRangeDb(kVelRangeDb);
@@ -324,7 +325,9 @@ void TympanisProcessor::applyParameters()
             if (e >= 0) kit.setDrumImage(e, g, p.pan->load());
     }
     const float b = buzzParam->load();
-    if (! juce::exactlyEqual(b, lastBuzz)) { kit.setSnareBuzz(b); lastBuzz = b; }
+    // Snare Buzz 0 .. 1 drives the engine's 0 .. 2: the default 0.5 is the engine's 1, as Kris chose
+    // it (2026-11-28, render 99 E at full: "these settings will be 50%")
+    if (! juce::exactlyEqual(b, lastBuzz)) { kit.setSnareBuzz(2.0 * b); lastBuzz = b; }
 }
 
 void TympanisProcessor::clearClashes(int keepRow)

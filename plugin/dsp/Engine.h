@@ -230,7 +230,22 @@ public:
     int numDrums() const { return (int) drums_.size(); }
     Drum& drum(int i) { return drums_[(size_t) i]; }
     void strike(int drum, double vel, Art art) { drums_[(size_t) drum].strike(vel, art); }
-    void setSnareBuzz(double x) { buzz_ = x < 0 ? 0 : x > 1 ? 1 : x; }
+    // 0 .. 2: the prototype's range is 0 .. 1; the plugin maps its Snare Buzz 0 .. 1 to 0 .. 2
+    void setSnareBuzz(double x) { buzz_ = x < 0 ? 0 : x > 2 ? 2 : x; }
+    // The wires' tone (Kris, 2026-11-28, render 99 E; plugin only, off by default: the prototype's
+    // buzz, so tympanis_render and the port check are untouched). On:
+    //  - the drum that rattles them colours them: its frequency (the zero crossings of the snare
+    //    head's sympathetic motion, smoothed over 12 ms) tilts the wire bands above 2 kHz, darker
+    //    for a lower driver (kWireTiltDb per octave below the snare's own f_main, at most 4 dB per
+    //    octave either way), and the bands at that frequency and its 2nd and 3rd harmonics come up
+    //    (kWireBumpDb, 1/3 octave wide, the harmonics at 1/2 and 1/3);
+    //  - the drums below the head's modes (kicks, floor toms, gong drum) still move it with the
+    //    air: the kit low-passed (four one-poles at kWireAirHz) x kWireAirGain x the buzz joins the
+    //    motion that seats the wires (the wires only: the head's ring is as before);
+    //  - the wires kWireLevelDb up (the tone's level match).
+    static constexpr double kWireTiltDb = 3.0, kWireBumpDb = 3.0, kWireAirGain = 0.15, kWireAirHz = 150.0,
+                            kWireLevelDb = 1.0;
+    void setWireTone(bool on) { wireTone_ = on; }
     // A snare's sympathetic head ring and wire buzz on or off (on by default, as in the prototype,
     // where every snare rings along). The plugin turns off the models of the Snare size not chosen
     // (Kris, 2026-11-28: STANDARD or PICCOLO), so only one main snare rings along. Off, nothing
@@ -286,6 +301,9 @@ private:
         std::vector<double> yr, yi, pr, pi;
         double href = 1, env = 0;
         bool active = true;
+        // the wires' tone (setWireTone): the air's low-pass, the driver's zero crossings, the bands' gains
+        double air[4] {}, zc = 0, lastH = 0;
+        std::vector<double> bandMul, bandCen;
         NoiseBank wires;                      // gain per band: band norm x wire-noise peak
     };
     void renderChunk(double* out, double* L, double* R, int n);
@@ -298,7 +316,8 @@ private:
     int chunk_ = kChunk;
     bool noiseless_ = false;
     std::vector<std::vector<double>> outs_;
-    std::vector<double> mix_, head_, drive_, wire_;
+    std::vector<double> mix_, head_, drive_, wire_, bandEnv_;
+    bool wireTone_ = false;
     std::vector<double> gainL_, gainR_, targetL_, targetR_;
     // the stereo image's far channel, per drum: the pan, its delay line, the high cut's state
     std::vector<double> panNow_, panTarget_, farLp_, far_;
