@@ -1931,7 +1931,7 @@ void Content::paintSettingsPage (juce::Graphics& g)
             shown = shown.dropLastCharacters (2) + juce::String::charToString (0x2026);
         drawAt (g, nf, shown, x, (float) y + 12.0f, palette::secondary);
     };
-    band (100, "DRUM FINISH", "how the shells are drawn: a look, not a sound");
+    band (100, "DRUM FINISH", {});   // no note under DRUM FINISH (Kris, 2026-11-28)
     band (392, "MIDI MAP", ownChannelsText());
     drawAt (g, assets.font (kRowSize, 3.0f), "PRESET", 1040.0f, 403.0f, palette::secondary);
     const auto hf = assets.font (kRowSize, 3.0f);
@@ -1977,7 +1977,7 @@ juce::String Content::ownChannelsText() const
         if (processor.getDrumChannel ((int) d) != processor.getMidiChannel())
             own.add (juce::String (kDrums[d].name) + " " + juce::String (processor.getDrumChannel ((int) d)));
     if (own.isEmpty())
-        return "every drum on the channel set at the top right";
+        return {};   // every drum on the set channel: no note (Kris, 2026-11-28)
     return juce::String (own.size()) + (own.size() == 1 ? " drum on its own channel: " : " drums on their own channels: ") + own.joinIntoString (", ");
 }
 
@@ -2167,17 +2167,16 @@ void Content::paintKitPage (juce::Graphics& g)
 
 void Content::paintTuningPage (juce::Graphics& g)
 {
-    const auto band = [this, &g] (int y, const juce::String& title, const char* note) {
+    // the section bands, their titles only (Kris, 2026-11-28: no "affects ..." notes)
+    const auto band = [this, &g] (int y, const juce::String& title) {
         g.setColour (palette::popup);
         g.fillRect (440, y, 1060, 34);
         g.setColour (palette::bronze);
         g.fillRect (440, y + 33, 1060, 2);
-        const auto f = assets.font (kHeaderSize, 3.3f);
-        drawAt (g, f, title, 458.0f, (float) y + 10.0f, palette::label);
-        drawAt (g, assets.font (14.0f, 1.6f), note, 458.0f + inkBounds (f, title).getWidth() + 22.0f, (float) y + 12.0f, palette::secondary);
+        drawAt (g, assets.font (kHeaderSize, 3.3f), title, 458.0f, (float) y + 10.0f, palette::label);
     };
-    band (100, juce::String (kDrums[(size_t) drum].name).toUpperCase(), "affects only this drum");
-    band (kKitBandTop, "WHOLE KIT", "affects every drum");
+    band (100, juce::String (kDrums[(size_t) drum].name).toUpperCase());
+    band (kKitBandTop, "WHOLE KIT");
     if (shownModified)
         drawAt (g, assets.font (kRowSize, 2.6f), "MODIFIED", 460.0f, 841.0f, palette::bronze);
 }
