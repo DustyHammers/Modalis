@@ -36,8 +36,9 @@ struct Spec
     double coupling;      // the bank's gain at setting 0.5 is coupling x the modes' own
 };
 
-// KitMap.h's engine order. The snares' wires-off models (snare2, snare4_off) have their own
-// coupling: the drum without the wires is quieter, its shell the same.
+// KitMap.h's engine order. The snares' wires-off models (snare2, snare4_off, snare3_off) have their
+// own coupling: the drum without the wires is quieter, its shell the same. Snare 3 and snare3_off:
+// the Snare at PICCOLO, a 14 x 3" shell with 8 lugs (Kris, 2026-11-28).
 inline constexpr Spec kSpecs[] = {
     { "kick1", 22, 18, 7, 10, 3.00 },      { "kick2", 22, 18, 7, 10, 3.00 },
     { "snare1", 14, 6.5, 5, 10, 3.32 },    { "snare2", 14, 6.5, 5, 10, 4.19 },
@@ -48,6 +49,7 @@ inline constexpr Spec kSpecs[] = {
     { "gong", 20, 14, 5, 10, 2.40 },
     { "octo1", 6, 17.5, 5, 4, 2.40 },      { "octo2", 6, 18.5, 5, 4, 2.40 },
     { "octo3", 6, 21, 5, 4, 2.40 },        { "octo4", 6, 23.5, 5, 4, 2.40 },
+    { "snare3", 14, 3, 5, 8, 2.40 },       { "snare3_off", 14, 3, 5, 8, 4.10 },
 };
 
 inline const Spec* findSpec(const std::string& key)

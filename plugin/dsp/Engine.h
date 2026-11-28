@@ -231,6 +231,12 @@ public:
     Drum& drum(int i) { return drums_[(size_t) i]; }
     void strike(int drum, double vel, Art art) { drums_[(size_t) drum].strike(vel, art); }
     void setSnareBuzz(double x) { buzz_ = x < 0 ? 0 : x > 1 ? 1 : x; }
+    // A snare's sympathetic head ring and wire buzz on or off (on by default, as in the prototype,
+    // where every snare rings along). The plugin turns off the models of the Snare size not chosen
+    // (Kris, 2026-11-28: STANDARD or PICCOLO), so only one main snare rings along. Off, nothing
+    // drives it from the next chunk on and what rings dies away as it would (no click). No effect
+    // on a drum with no sympathetic bank.
+    void setSymActive(int drum, bool on);
     void setNoiseless(bool b);
 
     // The pool the drums render through (borrowed: the caller owns it, prepares it off the audio
@@ -279,6 +285,7 @@ private:
         std::vector<C> y, p;
         std::vector<double> yr, yi, pr, pi;
         double href = 1, env = 0;
+        bool active = true;
         NoiseBank wires;                      // gain per band: band norm x wire-noise peak
     };
     void renderChunk(double* out, double* L, double* R, int n);

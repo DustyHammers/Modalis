@@ -938,6 +938,12 @@ void Kit::init(const KitData* data, bool restrikeDamp, bool variation, int chunk
     shell_.assign(drums_.size(), Shell {});
 }
 
+void Kit::setSymActive(int drum, bool on)
+{
+    for (auto& s : sym_)
+        if (s.drum == drum) s.active = on;
+}
+
 void Kit::prepare(double sampleRate)
 {
     sr_ = sampleRate;
@@ -1123,7 +1129,7 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
     for (int d = 0; d < (int) drums_.size(); ++d)
     {
         if (drums_[(size_t) d].silent()) { quiet_[(size_t) nQuiet++] = d; continue; }
-        // heaviest first: by ringing slots, most first (ties keep drum order); insertion sort, 17 at most
+        // heaviest first: by ringing slots, most first (ties keep drum order); insertion sort, 19 at most
         const int c = drums_[(size_t) d].ringingSlots();
         int k = nRun++;
         while (k > 0 && drums_[(size_t) runOrder_[(size_t) k - 1]].ringingSlots() < c) { runOrder_[(size_t) k] = runOrder_[(size_t) k - 1]; --k; }
@@ -1152,9 +1158,12 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
         {
             Drum& dr = drums_[(size_t) s.drum];
             const double* own = outs_[(size_t) s.drum].data();
-            bool any = false;
-            for (int i = 0; i < n && ! any; ++i) any = (mix_[(size_t) i] - own[i]) != 0.0;
             const size_t M = s.F.size();
+            bool any = false;
+            if (s.active)
+                for (int i = 0; i < n && ! any; ++i) any = (mix_[(size_t) i] - own[i]) != 0.0;
+            else // turned off: undriven, its ring dies away as it would (no click)
+                for (size_t j = 0; j < M && ! any; ++j) any = std::norm(s.y[j]) > 1e-24;
             if (! any)
             {
                 for (size_t j = 0; j < M; ++j) s.y[j] *= std::exp(C(-s.D[j], 2 * kPi * s.F[j]) * ((double) n / sr_));
@@ -1174,7 +1183,7 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
             const int Mi = (int) M;
             for (int i = 0; i < n; ++i)
             {
-                const double x = mix_[(size_t) i] - own[i];
+                const double x = s.active ? mix_[(size_t) i] - own[i] : 0.0;
                 double acc = 0;
 #pragma omp simd reduction(+ : acc)
                 for (int j = 0; j < Mi; ++j)

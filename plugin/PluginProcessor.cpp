@@ -69,7 +69,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout TympanisProcessor::createLay
             group->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { pid(d, "snares"), 1 }, name + " Snares", true,
                 juce::AudioParameterBoolAttributes().withStringFromValueFunction([](bool on, int) { return juce::String(on ? "On" : "Off"); })));
         // Snare Wood Hoops (Kris, 2026-11-28, mockups 75-78, render 79 D): die-cast (default) or
-        // maple wood hoops; the Snare only. Wood: its cross stick strikes the wood (Drum::setWoodHoops)
+        // maple wood hoops; the Snare only, at STANDARD (the piccolo has die-cast hoops). Wood: its
+        // cross stick strikes the wood (Drum::setWoodHoops)
         if (juce::String(kDrums[d].key) == "snare1")
             group->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { pid(d, "hoops"), 1 }, name + " Wood Hoops", false,
                 juce::AudioParameterBoolAttributes().withStringFromValueFunction([](bool on, int) { return juce::String(on ? "Wood" : "Die-cast"); })));
@@ -92,9 +93,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout TympanisProcessor::createLay
         // Size: the shell's depth (Kris, 2026-11-25), -4 .. +2" in 1" steps (the floor toms -6 .. 0,
         // Kris 2026-11-28); it plays on Toms 1-4 and the floor toms
         // only (on the other drums it stays, greyed out in the editor, and changes nothing)
+        // The Snare's Size is its size switch instead (Kris, 2026-11-28, mockup 91): STANDARD, 14 x 6.5"
+        // (the default, as before) or PICCOLO, 14 x 3": which pair of models a new hit plays
         const float dp = (float) kDrums[d].depthIn;
-        group->addChild(std::make_unique<P>(juce::ParameterID { pid(d, "size"), 1 }, name + " Size",
-            juce::NormalisableRange<float>(dp - (float) depthDownIn(kDrums[d]), dp + (float) depthUpIn(kDrums[d]), 1.0f), dp, A().withLabel("in")));
+        if (kDrums[d].enginePic >= 0)
+            group->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { pid(d, "size"), 1 }, name + " Size", false,
+                juce::AudioParameterBoolAttributes().withStringFromValueFunction([](bool pic, int) { return juce::String(pic ? "Piccolo" : "Standard"); })));
+        else
+            group->addChild(std::make_unique<P>(juce::ParameterID { pid(d, "size"), 1 }, name + " Size",
+                juce::NormalisableRange<float>(dp - (float) depthDownIn(kDrums[d]), dp + (float) depthUpIn(kDrums[d]), 1.0f), dp, A().withLabel("in")));
         // Shell Resonance (Kris, 2026-11-28; mockup 69): the maple shell ringing in its own modes,
         // 0 off (the default: exactly as before) .. 1 full; 0.5 as heard in render 68
         // (Kit::setShellResonance, Shell.h)
@@ -157,9 +164,13 @@ TympanisProcessor::TympanisProcessor()
                 throw std::runtime_error("baked size differs from KitMap.h for " + std::string(kEngineDrums[e].key));
         }
         for (const auto& info : kDrums)
+        {
             if (std::string(kEngineDrums[(size_t) info.engine].key) != info.key
                 || std::abs(kEngineDrums[(size_t) info.engine].sizeIn - info.sizeIn) > 1e-9)
                 throw std::runtime_error("KitMap.h: drum and engine drum differ for " + std::string(info.key));
+            if (info.enginePic >= 0 && (info.enginePicOff < 0 || std::abs(kEngineDrums[(size_t) info.enginePic].sizeIn - info.sizeIn) > 1e-9))
+                throw std::runtime_error("KitMap.h: the piccolo's engine drums for " + std::string(info.key));
+        }
         kit.init(kitData.get());
         for (int d = 0; d < kit.numDrums(); ++d)
         {
@@ -169,8 +180,12 @@ TympanisProcessor::TympanisProcessor()
         applyRowTrims(-1, 0.0);
         // Snare Wire Tension: the wires' share of each mode's damping, from the snares-off model
         for (const auto& info : kDrums)
+        {
             if (info.engineOff >= 0)
                 kit.drum(info.engine).setWireShares(wireShares(kitData->drums[(size_t) info.engine], kitData->drums[(size_t) info.engineOff]));
+            if (info.enginePic >= 0)
+                kit.drum(info.enginePic).setWireShares(wireShares(kitData->drums[(size_t) info.enginePic], kitData->drums[(size_t) info.enginePicOff]));
+        }
         kitLoaded = true;
     }
     catch (const std::exception& e)
@@ -220,7 +235,12 @@ void TympanisProcessor::applyRowTrims(int d, double shell)
 {
     for (const auto& r : kRows)
         if (d < 0 || r.drum == d)
-            kit.drum(kDrums[(size_t) r.drum].engine).setArtTrim(r.art, std::pow(10.0, rowTrimDb(r.id, shell) / 20.0));
+        {
+            const auto& info = kDrums[(size_t) r.drum];
+            const double g = std::pow(10.0, rowTrimDb(r.id, shell) / 20.0);
+            for (const int e : { info.engine, info.engineOff, info.enginePic, info.enginePicOff })
+                if (e >= 0) kit.drum(e).setArtTrim(r.art, g);
+        }
 }
 
 void TympanisProcessor::applyParameters()
@@ -230,8 +250,8 @@ void TympanisProcessor::applyParameters()
     {
         auto& p = drumParams[d];
         // the drum's engine drums: one, or the wires-on and wires-off models, which share every
-        // setting (Kris, 2026-11-26)
-        const int engines[2] = { kDrums[d].engine, kDrums[d].engineOff };
+        // setting (Kris, 2026-11-26); the Snare's at both sizes (Kris, 2026-11-28)
+        const int engines[4] = { kDrums[d].engine, kDrums[d].engineOff, kDrums[d].enginePic, kDrums[d].enginePicOff };
         auto each = [&](auto&& f) {
             for (const int e : engines)
                 if (e >= 0) f(kit.drum(e));
@@ -256,18 +276,40 @@ void TympanisProcessor::applyParameters()
             if (const float v = p.strike->load(); changed(3, v)) each([&](Drum& dr) { dr.setStrikePos(v); });
         // the head's size is the recorded one (Size no longer scales it); Size is the shell's depth
         // (the shell's own modes follow it: Kit::setShellDepth)
-        if (const float v = p.size->load(); changed(4, v) && kDrums[d].depth)
+        if (const float v = p.size->load(); changed(4, v))
         {
-            each([&](Drum& dr) { dr.setDepth(kDrums[d].depthIn, v); });
-            for (const int e : engines)
-                if (e >= 0) kit.setShellDepth(e, v);
+            if (kDrums[d].enginePic >= 0)
+            {
+                // the Snare's size: new hits play that size's models, and only its models ring along
+                // with the kit (snare buzz); what rings keeps ringing
+                p.piccolo = v > 0.5f;
+                kit.setSymActive(kDrums[d].engine, ! p.piccolo);
+                kit.setSymActive(kDrums[d].engineOff, ! p.piccolo);
+                kit.setSymActive(kDrums[d].enginePic, p.piccolo);
+                kit.setSymActive(kDrums[d].enginePicOff, p.piccolo);
+            }
+            else if (kDrums[d].depth)
+            {
+                each([&](Drum& dr) { dr.setDepth(kDrums[d].depthIn, v); });
+                for (const int e : engines)
+                    if (e >= 0) kit.setShellDepth(e, v);
+            }
         }
-        // Snare Wire Tension: the wires-on model only (the wires-off one has no wires on it)
+        // Snare Wire Tension: the wires-on models only (the wires-off ones have no wires on them)
         if (p.wire != nullptr)
-            if (const float v = p.wire->load(); changed(5, v)) kit.drum(kDrums[d].engine).setWireTension(v);
-        // Snare Wood Hoops: both models (their cross sticks strike the wood from the next hit)
+            if (const float v = p.wire->load(); changed(5, v))
+            {
+                kit.drum(kDrums[d].engine).setWireTension(v);
+                if (kDrums[d].enginePic >= 0) kit.drum(kDrums[d].enginePic).setWireTension(v);
+            }
+        // Snare Wood Hoops: the Standard's two models (their cross sticks strike the wood from the
+        // next hit); the piccolo has die-cast hoops
         if (p.hoops != nullptr)
-            if (const float v = p.hoops->load(); changed(7, v)) each([&](Drum& dr) { dr.setWoodHoops(v > 0.5f); });
+            if (const float v = p.hoops->load(); changed(7, v))
+            {
+                kit.drum(kDrums[d].engine).setWoodHoops(v > 0.5f);
+                kit.drum(kDrums[d].engineOff).setWoodHoops(v > 0.5f);
+            }
         // Shell Resonance: both models of a snare; the hot rows' trims follow it (kShellTrims)
         if (const float v = p.shell->load(); changed(6, v))
         {
@@ -452,9 +494,13 @@ void TympanisProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
                 const auto& info = kDrums[(size_t) kRows[r].drum];
                 const float s = dp.velSens->load();
                 const float v = kVelocityFloor + s * (msg.getFloatVelocity() - kVelocityFloor);
-                // the Snares switch picks the model a new hit plays; what rings keeps ringing
+                // the Snares switch (and the Snare's Size) picks the model a new hit plays; what
+                // rings keeps ringing
                 const bool off = dp.snares != nullptr && dp.snares->load() < 0.5f;
-                kit.strike(off ? info.engineOff : info.engine, v, kRows[r].art);
+                if (dp.piccolo)
+                    kit.strike(off ? info.enginePicOff : info.enginePic, v, kRows[r].art);
+                else
+                    kit.strike(off ? info.engineOff : info.engine, v, kRows[r].art);
                 pushHit((int) r, v);
                 break;                                                        // a note on a channel has at most one row
             }
@@ -519,8 +565,17 @@ void TympanisProcessor::setStateInformation(const void* data, int sizeInBytes)
     if (xml == nullptr) return;
     const auto root = juce::ValueTree::fromXml(*xml);
     if (! root.hasType("TympanisState")) return;
-    const auto state = root.getChildWithName(params.state.getType());
-    if (state.isValid()) params.replaceState(state);
+    auto state = root.getChildWithName(params.state.getType()).createCopy();
+    if (state.isValid())
+    {
+        // a session from before the Snare's Size switch (Kris, 2026-11-28) saved its depth in
+        // inches (6.5 .. 8.5 saved > 1): STANDARD, as it sounded
+        for (size_t d = 0; d < kDrums.size(); ++d)
+            if (kDrums[d].enginePic >= 0)
+                if (auto ps = state.getChildWithProperty("id", pid(d, "size")); ps.isValid() && (float) ps.getProperty("value") > 1.0f)
+                    ps.setProperty("value", 0.0f, nullptr);
+        params.replaceState(state);
+    }
     const auto map = root.getChildWithName("MidiMap");
     if (map.isValid())
     {

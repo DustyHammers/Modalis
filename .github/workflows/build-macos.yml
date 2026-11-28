@@ -235,7 +235,7 @@ jobs:
       - name: Bake is current
         run: python3 tools/bake_kit.py --check
 
-      # The Popcorn Snare's wires-off model matches tools/snares_off.py (docs/ENGINE.md, "Snares on and off").
+      # The Popcorn Snare's and the piccolo's wires-off models match tools/snares_off.py (docs/ENGINE.md, "Snares on and off").
       - name: Derived snares-off model is current
         run: python3 tools/snares_off.py --check
 

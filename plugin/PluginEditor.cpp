@@ -1208,6 +1208,8 @@ const std::array<TuneRow::Spec, 5> kDrumTuneSpecs { {
 } };
 const TuneRow::Spec kSnaresSpec { "snares", true, "SNARES", TuneRow::Format::onOff, false, "OFF", "ON" };
 // the Snare's hoops (Kris, 2026-11-28, mockups 75-78): die-cast or maple wood, a wider switch for its words
+// the Snare's SIZE (Kris, 2026-11-28, mockup 91): STANDARD or PICCOLO in its Size row's place
+const TuneRow::Spec kSizeSwitchSpec { "size", true, "SIZE", TuneRow::Format::onOff, false, "STANDARD", "PICCOLO", "STANDARD", "PICCOLO", 150.0f };
 const TuneRow::Spec kHoopsSpec { "hoops", true, "HOOPS", TuneRow::Format::onOff, false, "DIE-CAST", "WOOD", "DIE-CAST", "WOOD", 150.0f };
 const TuneRow::Spec kWireSpec { "wire_tension", true, "WIRE TENSION", TuneRow::Format::plain, false, "TIGHT", "LOOSE" };
 const std::array<TuneRow::Spec, 2> kKitTuneSpecs { {
@@ -1351,6 +1353,8 @@ Content::Content (TympanisProcessor& p)
     addChildComponent (*wireRow);
     hoopsRow = std::make_unique<TuneRow> (assets, processor.params, kHoopsSpec);
     addChildComponent (*hoopsRow);
+    sizeSwitchRow = std::make_unique<TuneRow> (assets, processor.params, kSizeSwitchSpec);
+    addChildComponent (*sizeSwitchRow);
     for (size_t i = 0; i < kitTuneRows.size(); ++i)
     {
         kitTuneRows[i] = std::make_unique<TuneRow> (assets, processor.params, kKitTuneSpecs[i]);
@@ -1432,6 +1436,10 @@ void Content::showPage (int pg)
     snaresRow->setVisible (tuneP && kDrums[(size_t) drum].engineOff >= 0);
     wireRow->setVisible (tuneP && kDrums[(size_t) drum].engineOff >= 0);
     hoopsRow->setVisible (tuneP && juce::String (kDrums[(size_t) drum].key) == "snare1");
+    sizeSwitchRow->setVisible (tuneP && kDrums[(size_t) drum].enginePic >= 0);
+    for (size_t i = 0; i < drumTuneRows.size(); ++i)
+        if (juce::String (kDrumTuneSpecs[i].suffix) == "size" && kDrums[(size_t) drum].enginePic >= 0)
+            drumTuneRows[i]->setVisible (false);    // the Snare: its SIZE switch instead
     for (auto& r : kitTuneRows)
         r->setVisible (tuneP);
     resetDrumButton->setVisible (tuneP);
@@ -1505,13 +1513,16 @@ void Content::layoutTuningRows()
         {
             top += kDrumRowStep;
             hoopsRow->attach (paramId ("hoops"), top);
+            hoopsRow->setGreyed (piccoloChosen (drum));   // wood hoops are not for the piccolo
         }
         top += kDrumRowStep;
     }
     for (size_t i = 0; i < drumTuneRows.size(); ++i)
     {
         const auto& spec = kDrumTuneSpecs[i];
-        if (juce::String (spec.suffix) == "size")
+        if (juce::String (spec.suffix) == "size" && info.enginePic >= 0)
+            sizeSwitchRow->attach (paramId ("size"), top);   // the Snare: STANDARD / PICCOLO in Size's place
+        else if (juce::String (spec.suffix) == "size")
         {
             // the shell's depth, -4 .. +2" (the floor toms -6 .. 0); it plays on Toms 1-4 and the floor toms
             drumTuneRows[i]->attach (paramId (spec.suffix), top, sizeText (info.depthIn - depthDownIn (info)), sizeText (info.depthIn + depthUpIn (info)));
@@ -1526,14 +1537,25 @@ void Content::layoutTuningRows()
     }
 }
 
+bool Content::piccoloChosen (int d) const
+{
+    if (kDrums[(size_t) d].enginePic < 0)
+        return false;
+    auto* v = processor.params.getRawParameterValue (juce::String (kDrums[(size_t) d].key) + "_size");
+    return v != nullptr && v->load() > 0.5f;
+}
+
 bool Content::drumModified() const
 {
     if (kDrums[(size_t) drum].engineOff >= 0 && (snaresRow->changed() || wireRow->changed()))
         return true;
     if (juce::String (kDrums[(size_t) drum].key) == "snare1" && hoopsRow->changed())
         return true;
+    const bool sizeSwitch = kDrums[(size_t) drum].enginePic >= 0;
+    if (sizeSwitch && sizeSwitchRow->changed())
+        return true;
     for (size_t i = 0; i < drumTuneRows.size(); ++i)
-        if (drumTuneRows[i]->changed())
+        if (! (sizeSwitch && juce::String (kDrumTuneSpecs[i].suffix) == "size") && drumTuneRows[i]->changed())
             return true;
     for (auto& r : kitTuneRows)
         if (r->changed())
@@ -1554,8 +1576,12 @@ void Content::resetParams (bool wholeKit)
             }
         return;
     }
+    const bool sizeSwitch = kDrums[(size_t) drum].enginePic >= 0;
     for (size_t i = 0; i < drumTuneRows.size(); ++i)
-        drumTuneRows[i]->reset();
+        if (! (sizeSwitch && juce::String (kDrumTuneSpecs[i].suffix) == "size"))
+            drumTuneRows[i]->reset();
+    if (sizeSwitch)
+        sizeSwitchRow->reset();
     if (kDrums[(size_t) drum].engineOff >= 0)
     {
         snaresRow->reset();
@@ -1615,6 +1641,10 @@ void Content::refresh()
         if (kDrums[d].depth)
             if (auto* v = processor.params.getRawParameterValue (juce::String (kDrums[d].key) + "_size"))
                 depthOff[d] = (double) v->load() - kDrums[d].depthIn;
+    // the Snare at PICCOLO: its 3" shell (Kris, 2026-11-28), drawn with its own lugs (DrumModel.cpp)
+    for (size_t d = 0; d < kDrums.size(); ++d)
+        if (piccoloChosen ((int) d))
+            depthOff[d] = kDrums[d].depthPicIn - kDrums[d].depthIn;
     if (depthOff != shownDepthOff)
     {
         shownDepthOff = depthOff;
@@ -1636,11 +1666,13 @@ void Content::refresh()
         kitView->setSnaresOff (snaresOff);
         smallView->setSnaresOff (snaresOff);
     }
-    // the Snare's HOOPS switch: its hoops drawn wood or die-cast on every page
+    // the Snare's HOOPS switch: its hoops drawn wood or die-cast on every page; the piccolo's die-cast
     std::array<bool, kDrums.size()> wood {};
     for (size_t d = 0; d < kDrums.size(); ++d)
         if (auto* v = processor.params.getRawParameterValue (juce::String (kDrums[d].key) + "_hoops"))
-            wood[d] = v->load() > 0.5f;
+            wood[d] = v->load() > 0.5f && ! piccoloChosen ((int) d);
+    if (page == tuningPage && kDrums[(size_t) drum].enginePic >= 0)
+        hoopsRow->setGreyed (piccoloChosen (drum));
     if (wood != shownWoodHoops)
     {
         shownWoodHoops = wood;
@@ -2053,7 +2085,7 @@ void Content::paintCommon (juce::Graphics& g)
     {
         const bool tune = page == tuningPage;
         drawAt (g, assets.font (kHeaderSize, 3.45f), "DRUM", 199.5f, 348.0f + (tune ? (float) kTuneDrumDy : 0.0f), palette::label, Anchor::centre);
-        drawAt (g, assets.font (kRowSize, 2.4f), drumSpecLine (drum, kDrums[(size_t) drum].depth ? kDrums[(size_t) drum].depthIn + shownDepthOff[(size_t) drum] : -1.0),
+        drawAt (g, assets.font (kRowSize, 2.4f), drumSpecLine (drum, kDrums[(size_t) drum].depth || piccoloChosen (drum) ? kDrums[(size_t) drum].depthIn + shownDepthOff[(size_t) drum] : -1.0),
                 199.5f, tune ? kTuneSpecY : 452.0f, palette::secondary, Anchor::centre);
     }
     if (! logoPath.isEmpty())
