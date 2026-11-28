@@ -1277,10 +1277,12 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
                         const double f = std::max (40.0, s.zc * 0.5 * sr_);
                         s.fEst = f;
                         const double oct = std::log2 (f / dd.fMain);
-                        const double tilt = b2[0] * oct + s.onTilt;           // dB per octave of band, about 2 kHz
+                        // dB per octave of band above 2 kHz (the bands below stay: a low driver darkens
+                        // the rattle, it does not boom), at most 4 dB per octave either way
+                        const double tilt = std::clamp (b2[0] * oct + s.onTilt, -4.0, 4.0);
                         for (int j = 0; j < nb; ++j)
                         {
-                            const double bo = std::log2 (cen[(size_t) j] / 2000.0);
+                            const double bo = std::max (0.0, std::log2 (cen[(size_t) j] / 2000.0));
                             // the band nearest the driver's frequency and its 2nd and 3rd harmonics, up by bumpDb
                             double bump = 0;
                             for (int hN = 1; hN <= 3; ++hN)
