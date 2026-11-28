@@ -1211,6 +1211,89 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
                     std::sscanf (c, "%lf,%lf,%lf,%lf,%lf,%lf", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]);
                 return v;
             }();
+            // SCRATCH: TYMP_BUZZ2="tiltDbPerOct,bumpDb,randTiltDb,randLvlDb,flutter,flutterHz,levelDb,randRel"
+            static const std::array<double, 8> b2 = [] {
+                std::array<double, 8> v { 0, 0, 0, 0, 0, 25, 0, 0 };
+                if (const char* c = std::getenv ("TYMP_BUZZ2"))
+                    std::sscanf (c, "%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7]);
+                return v;
+            }();
+            static const bool tuned = std::getenv ("TYMP_BUZZ2") != nullptr;
+            if (bz[0] < 0.5 && tuned)
+            {
+                const DrumData& dd = data_->drums[(size_t) s.drum];
+                const int nb = s.wires.size();
+                if ((int) bandEnv_.size() < chunk_ * nb) bandEnv_.assign((size_t) (chunk_ * nb), 0.0);
+                if ((int) s.bandMul.size() != nb) s.bandMul.assign((size_t) nb, 1.0);
+                auto uni = [&s] { s.rng ^= s.rng << 13; s.rng ^= s.rng >> 17; s.rng ^= s.rng << 5; return (s.rng >> 8) * (1.0 / 16777216.0); };
+                const double kz = std::exp (-1 / (0.012 * sr_));              // the frequency estimate's smoothing
+                const double kam = std::exp (-2 * kPi * b2[5] / sr_);         // the flutter's band (one-pole twice)
+                const double lvl = std::pow (10.0, b2[6] / 20.0);
+                std::vector<double> cen ((size_t) nb);
+                for (int j = 0; j < nb; ++j) cen[(size_t) j] = std::sqrt (dd.bands[(size_t) j][0] * dd.bands[(size_t) j][1]);
+                for (int i = 0; i < n; ++i)
+                {
+                    mix_[(size_t) i] += head_[(size_t) i];
+                    ownOut[i] += head_[(size_t) i];
+                    const double h = head_[(size_t) i];
+                    s.zc = kz * s.zc + (1 - kz) * (((h > 0) != (s.lastH > 0)) ? 1.0 : 0.0);
+                    s.lastH = h;
+                    const double a = std::fabs (h) / s.href;
+                    const double rel = kr > 0 ? std::exp (-1 / (0.03 * s.onRel * sr_)) : kr;
+                    e = a > e ? ka * e + (1 - ka) * a : rel * e + (1 - rel) * a;
+                    double dv = std::pow (clampd ((e - thr) / (0.25 - thr), 0, 1), 0.7);
+                    if (dv > 0 && ! s.buzzing)
+                    {
+                        // a new buzz: its own tilt, level and release
+                        s.buzzing = true;
+                        s.onTilt = b2[2] * (uni() * 2 - 1);
+                        s.onLvl = std::pow (10.0, b2[3] * (uni() * 2 - 1) / 20.0);
+                        s.onRel = std::pow (2.0, b2[7] * (uni() * 2 - 1));
+                    }
+                    else if (dv <= 0 && e < 0.5 * thr)
+                        s.buzzing = false;
+                    // flutter: band-limited random level, depth b2[4]
+                    s.am = kam * s.am + (1 - kam) * (uni() * 2 - 1);
+                    s.am2 = kam * s.am2 + (1 - kam) * s.am;
+                    const double fl = std::max (0.0, 1 + b2[4] * s.am2 * std::sqrt (sr_ / (kPi * b2[5])) * 0.5);
+                    dv *= s.onLvl * fl * lvl;
+                    drive_[(size_t) i] = dv;
+                    mx = std::max (mx, dv);
+                    // the bands' levels, every 32 samples: tilt by the driver's frequency against the snare's own
+                    if ((i & 31) == 0)
+                    {
+                        const double f = std::max (40.0, s.zc * 0.5 * sr_);
+                        s.fEst = f;
+                        const double oct = std::log2 (f / dd.fMain);
+                        const double tilt = b2[0] * oct + s.onTilt;           // dB per octave of band, about 2 kHz
+                        for (int j = 0; j < nb; ++j)
+                        {
+                            const double bo = std::log2 (cen[(size_t) j] / 2000.0);
+                            // the band nearest the driver's frequency and its 2nd and 3rd harmonics, up by bumpDb
+                            double bump = 0;
+                            for (int hN = 1; hN <= 3; ++hN)
+                            {
+                                const double d = std::log2 (cen[(size_t) j] / (f * hN));
+                                bump += std::exp (-d * d / (2 * 0.33 * 0.33)) / hN;
+                            }
+                            s.bandMul[(size_t) j] = std::pow (10.0, (tilt * bo + b2[1] * bump) / 20.0);
+                        }
+                    }
+                    double* row = bandEnv_.data() + (size_t) i * (size_t) nb;
+                    for (int j = 0; j < nb; ++j) row[j] = dv * s.bandMul[(size_t) j];
+                }
+                s.env = e;
+                if (mx < 1e-6 || noiseless_) continue;
+                std::fill (wire_.begin(), wire_.begin() + n, 0.0);
+                s.wires.processEnv (wire_.data(), n, bandEnv_.data(), nb);
+                if (std::getenv ("TYMP_BUZZ_DEBUG")) std::fprintf (stderr, "snare %d f %.0f fMain %.0f\n", s.drum, s.fEst, dd.fMain);
+                for (int i = 0; i < n; ++i)
+                {
+                    mix_[(size_t) i] += wire_[(size_t) i];
+                    ownOut[i] += wire_[(size_t) i];
+                }
+                continue;
+            }
             if (bz[0] < 0.5)
             {
                 for (int i = 0; i < n; ++i)

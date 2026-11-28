@@ -290,6 +290,11 @@ private:
         std::array<double, 8> gEnv {}, gGain {}, gThr {};
         std::array<bool, 8> gIn {};
         uint32_t rng = 0x9E3779B9u;
+        // SCRATCH (TYMP_BUZZ2): A tuned: the driver's frequency (zero crossings of the head) tilts
+        // the wires' bands; each buzz draws its own tilt, level and release; a random flutter
+        double zc = 0, lastH = 0, fEst = 0, onTilt = 0, onLvl = 1, onRel = 1, am = 0, am2 = 0;
+        bool buzzing = false;
+        std::vector<double> bandMul;
         NoiseBank wires;                      // gain per band: band norm x wire-noise peak
     };
     void renderChunk(double* out, double* L, double* R, int n);
@@ -302,7 +307,7 @@ private:
     int chunk_ = kChunk;
     bool noiseless_ = false;
     std::vector<std::vector<double>> outs_;
-    std::vector<double> mix_, head_, drive_, wire_;
+    std::vector<double> mix_, head_, drive_, wire_, bandEnv_;
     std::vector<double> gainL_, gainR_, targetL_, targetR_;
     // the stereo image's far channel, per drum: the pan, its delay line, the high cut's state
     std::vector<double> panNow_, panTarget_, farLp_, far_;
