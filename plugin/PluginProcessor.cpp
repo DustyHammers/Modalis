@@ -91,9 +91,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout TympanisProcessor::createLay
         group->addChild(std::make_unique<P>(juce::ParameterID { pid(d, "size"), 1 }, name + " Size",
             juce::NormalisableRange<float>(dp - (float) depthDownIn(kDrums[d]), dp + (float) depthUpIn(kDrums[d]), 1.0f), dp, A().withLabel("in")));
         // Shell Resonance (Kris, 2026-11-28; mockup 69): the maple shell ringing in its own modes,
-        // 0 off .. 1 full; 0.5 (default) as heard in render 68 (Kit::setShellResonance, Shell.h)
+        // 0 off (the default: exactly as before) .. 1 full; 0.5 as heard in render 68
+        // (Kit::setShellResonance, Shell.h)
         group->addChild(std::make_unique<P>(juce::ParameterID { pid(d, "shell"), 1 }, name + " Shell Resonance",
-            juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.5f));
+            juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.0f));
         group->addChild(std::make_unique<P>(juce::ParameterID { pid(d, "level"), 1 }, name + " Level",
             levelRange(), 0.0f, A().withLabel("dB").withStringFromValueFunction(dbText)));
         group->addChild(std::make_unique<P>(juce::ParameterID { pid(d, "pan"), 1 }, name + " Pan",
@@ -159,10 +160,7 @@ TympanisProcessor::TympanisProcessor()
             kit.drum(d).setVelRangeDb(kVelRangeDb);
             kit.drum(d).setLayerBlend(true);    // smooth between velocity layers (Kris, 2026-11-27)
         }
-        for (const auto& t : kRowTrims)
-            for (const auto& r : kRows)
-                if (juce::String(r.id) == t.row)
-                    kit.drum(kDrums[(size_t) r.drum].engine).setArtTrim(r.art, std::pow(10.0, t.db / 20.0));
+        applyRowTrims(-1, 0.0);
         // Snare Wire Tension: the wires' share of each mode's damping, from the snares-off model
         for (const auto& info : kDrums)
             if (info.engineOff >= 0)
@@ -210,6 +208,15 @@ void TympanisProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     kit.snapGains();     // start at the set levels, no ramp from unity
 }
 
+// The rows' level trims (kRowTrims, and kShellTrims at this Shell Resonance), on the strikes
+// that follow: drum d's rows, or every row (d < 0) at shell.
+void TympanisProcessor::applyRowTrims(int d, double shell)
+{
+    for (const auto& r : kRows)
+        if (d < 0 || r.drum == d)
+            kit.drum(kDrums[(size_t) r.drum].engine).setArtTrim(r.art, std::pow(10.0, rowTrimDb(r.id, shell) / 20.0));
+}
+
 void TympanisProcessor::applyParameters()
 {
     const double main = dbGain(mainParam->load()) * kOutputGain;
@@ -252,10 +259,13 @@ void TympanisProcessor::applyParameters()
         // Snare Wire Tension: the wires-on model only (the wires-off one has no wires on it)
         if (p.wire != nullptr)
             if (const float v = p.wire->load(); changed(5, v)) kit.drum(kDrums[d].engine).setWireTension(v);
-        // Shell Resonance: both models of a snare
+        // Shell Resonance: both models of a snare; the hot rows' trims follow it (kShellTrims)
         if (const float v = p.shell->load(); changed(6, v))
+        {
             for (const int e : engines)
                 if (e >= 0) kit.setShellResonance(e, v);
+            applyRowTrims((int) d, v);
+        }
         // level, and pan as the player hears it: both channels at any pan, the far one 4 dB down at
         // hard pan, a little later and duller (Kit::setDrumImage; Kris, 2026-11-27, render 59 A)
         const double g = dbGain(p.level->load()) * main;

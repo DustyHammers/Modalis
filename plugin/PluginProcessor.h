@@ -156,6 +156,7 @@ private:
     std::atomic<float>* buzzParam = nullptr;
     std::atomic<float>* mainParam = nullptr;
     float lastBuzz = -1;
+    void applyRowTrims(int drum, double shell);
 
     std::atomic<int> midiChannel { tympanis::kDefaultMidiChannel };
     std::array<std::atomic<int>, tympanis::kDrums.size()> drumChannels {};

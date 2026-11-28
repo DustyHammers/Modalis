@@ -1,10 +1,11 @@
 // tympanis_hosttest — drives the plugin's processor the way a host does (no audio device).
 //
 //   tympanis_hosttest checks           run the processor checks (exit code 1 on failure)
-//   tympanis_hosttest bench [--seconds S] [--one-thread]
+//   tympanis_hosttest bench [--seconds S] [--one-thread] [--shell X]
 //                                      CPU use with every drum ringing: the one-thread table,
 //                                      then per block, paced, at 1-3 threads (S s per case, 4);
-//                                      --one-thread: the one-thread table only
+//                                      --one-thread: the one-thread table only;
+//                                      --shell X: every drum's Shell Resonance at X (default 0, off)
 //   tympanis_hosttest render SEQ OUT   play SEQ (JSON: sample_rate, duration, block,
 //                                      events [[time_s, row_id, velocity 1..127], ...])
 //                                      through processBlock and write a 24-bit stereo WAV
@@ -249,7 +250,7 @@ int runChecks()
               "Lug Detune leaves Kick 1 as it is (the bass drums don't get it)");
     }
     {
-        // Shell Resonance (Kris, 2026-11-28; render 68, mockup 69): every drum has it, 0 .. 1, 0.5 by default
+        // Shell Resonance (Kris, 2026-11-28; render 68, mockup 69): every drum has it, 0 .. 1, off by default
         Host h(44100, 256);
         bool all = true;
         for (const auto& info : kDrums)
@@ -257,9 +258,18 @@ int runChecks()
             auto* prm = h.p->params.getParameter(juce::String(info.key) + "_shell");
             all = all && prm != nullptr && std::abs(prm->getNormalisableRange().start) < 1e-6f
                   && std::abs(prm->getNormalisableRange().end - 1.0f) < 1e-6f
-                  && std::abs(prm->convertFrom0to1(prm->getDefaultValue()) - 0.5f) < 1e-6f;
+                  && std::abs(prm->convertFrom0to1(prm->getDefaultValue())) < 1e-6f;
         }
-        check(all, "Shell Resonance on all 15 drums, 0 .. 1, 0.5 by default");
+        check(all, "Shell Resonance on all 15 drums, 0 .. 1, off (0) by default");
+        bool asBefore = true;
+        for (const auto& row : kRows)
+        {
+            double before = 0;
+            for (const auto& t : kRowTrims)
+                if (std::string(t.row) == row.id) before = t.db;
+            asBefore = asBefore && rowTrimDb(row.id, 0.0) == before;
+        }
+        check(asBefore, "Shell Resonance off: every row's trim as before (kShellTrims add nothing)");
         auto hit = [](const char* key, float v) {
             Host hh(44100, 256);
             hh.set((juce::String(key) + "_shell").toRawUTF8(), v);
@@ -667,26 +677,31 @@ int runChecks()
               "tom 3 strike near the rim is brighter than at the centre (zero crossings " + juce::String(crossings(yr, 441, 22050)) + " vs " + juce::String(crossings(yc, 441, 22050)) + ")");
     }
     {
-        // tail: the kit falls silent. The shells off: 29 s after the hits. At the default Shell
-        // Resonance Floor Tom 2's tail rings longer (a head mode on one of its shell's; Kris,
-        // 2026-11-28, kept as heard in render 68): 39 s.
+        // tail: the kit falls silent, 29 s after the hits. With Shell Resonance at 0.5 Floor Tom 2's
+        // tail rings longer (a head mode on one of its shell's; Kris, 2026-11-28, kept as heard
+        // in render 68): 39 s.
         Host h(44100, 512);
-        for (const char* p : { "tom6_shell", "kick1_shell", "gong_shell" }) h.set(p, 0.0f);
         const auto y = h.play({ { 0, 41, 127 }, { 0, 36, 127 }, { 0, 64, 127 } }, 44100 * 30, 512);
-        check(peak(y, y.size() - 44100) < 2e-5, "silent 29 s after a hit, the shells off, below -94 dBFS (" + juce::String(20 * std::log10(peak(y, y.size() - 44100) + 1e-30), 1) + " dBFS)");
+        check(peak(y, y.size() - 44100) < 2e-5, "silent 29 s after a hit, below -94 dBFS (" + juce::String(20 * std::log10(peak(y, y.size() - 44100) + 1e-30), 1) + " dBFS)");
         Host hs(44100, 512);
+        for (const char* p : { "tom6_shell", "kick1_shell", "gong_shell" }) hs.set(p, 0.5f);
         const auto ys = hs.play({ { 0, 41, 127 }, { 0, 36, 127 }, { 0, 64, 127 } }, 44100 * 40, 512);
-        check(peak(ys, ys.size() - 44100) < 2e-5, "silent 39 s after a hit at the default Shell Resonance, below -94 dBFS (" + juce::String(20 * std::log10(peak(ys, ys.size() - 44100) + 1e-30), 1) + " dBFS)");
+        check(peak(ys, ys.size() - 44100) < 2e-5, "silent 39 s after a hit with Shell Resonance 0.5, below -94 dBFS (" + juce::String(20 * std::log10(peak(ys, ys.size() - 44100) + 1e-30), 1) + " dBFS)");
     }
     {
         // headroom (Kris, 2026-11-24): no row's full-velocity hit peaks above -3 dBFS at the
-        // default settings (4 hits a row, the model varies hit to hit; kRowTrims holds the 4 hot rows)
+        // default settings (4 hits a row, the model varies hit to hit; kRowTrims holds the 4 hot rows),
+        // nor with every drum's Shell Resonance at 0.5, as heard in render 68 (kShellTrims follow it;
+        // higher, as with Level up, the toms' heads can go over: Tom 1's to -1.4 dBFS at 1)
+        for (const float shellSet : { 0.0f, 0.5f })
+        {
         double worst = 0;
         juce::String worstRow;
         std::ostringstream over;   // the rows at -3 dBFS or over, with their peaks
         for (size_t r = 0; r < kRows.size(); ++r)
         {
             Host h(44100, 512);
+            if (shellSet > 0) h.set((juce::String(kDrums[(size_t) kRows[r].drum].key) + "_shell").toRawUTF8(), shellSet);
             std::vector<std::tuple<int64_t, int, int>> ev;
             for (int i = 0; i < 4; ++i) ev.push_back({ (int64_t) i * 44100, kRows[r].defaultNote, 127 });
             const auto y = h.play(ev, 4 * 44100, 512);
@@ -694,8 +709,10 @@ int runChecks()
             if (p > worst) { worst = p; worstRow = kRows[r].name; }
             if (p >= std::pow(10.0, -3.0 / 20.0)) over << " " << kRows[r].id << " " << juce::String(20 * std::log10(p), 1) << ";";
         }
-        check(worst < std::pow(10.0, -3.0 / 20.0), "headroom: every row's velocity-127 hit peaks below -3 dBFS (loudest "
+        check(worst < std::pow(10.0, -3.0 / 20.0), "headroom" + (shellSet > 0 ? ", Shell Resonance " + juce::String(shellSet, 1) : juce::String())
+              + ": every row's velocity-127 hit peaks below -3 dBFS (loudest "
               + worstRow + ", " + juce::String(20 * std::log10(worst), 1) + " dBFS)" + (over.str().empty() ? juce::String() : ", over:" + juce::String(over.str())));
+        }
         // the octobans 4 dB down at Level 0 (Kris, 2026-11-27): Level +4 dB plays them as before
         for (const char* key : { "octo1", "octo2", "octo3", "octo4" })
         {
@@ -886,16 +903,22 @@ double quantile(std::vector<float> v, double q)
     return v[(size_t) std::min<double>((double) v.size() - 1, q * (double) (v.size() - 1) + 0.5)];
 }
 
-int runBench(double pacedSeconds, bool oneThread)
+int runBench(double pacedSeconds, bool oneThread, float shell)
 {
+    auto shells = [shell](Host& h) {
+        if (shell > 0)
+            for (const auto& info : kDrums) h.set((juce::String(info.key) + "_shell").toRawUTF8(), shell);
+    };
     const auto benchStart = std::chrono::steady_clock::now();
     std::cout << "CPU on one thread: every 250 ms alternate halves of the rows are struck (all 15 drums ringing), snare buzz 0.5,\n"
                  "20 s rendered back to back\n";
+    if (shell > 0) std::printf("every drum's Shell Resonance at %.2f\n", shell);
     std::cout << "sample rate  block   x real time   % of one core\n";
     for (double sr : { 44100.0, 48000.0, 96000.0 })
         for (int blk : { 64, 256 })
         {
             Host h(sr, blk);
+            shells(h);
             const int64_t n = (int64_t) (sr * 20);
             const auto ev = benchHits(sr, n);
             const auto t0 = std::chrono::steady_clock::now();
@@ -921,6 +944,7 @@ int runBench(double pacedSeconds, bool oneThread)
             for (int threads : { 1, 2, 3 })
             {
                 Host h(sr, blk, threads, threads > 1 ? 400000 : 0);
+                shells(h);
                 auto& pool = h.p->renderPoolForTesting();
                 const int64_t lead = (int64_t) sr / blk * blk, n = lead + (int64_t) (sr * pacedSeconds) / blk * blk; // whole blocks
                 const auto ev = benchHits(sr, n);
@@ -1056,12 +1080,14 @@ int main(int argc, char** argv)
     {
         double seconds = 4.0;
         bool oneThread = false;
+        float shell = 0;
         for (int i = 2; i < argc; ++i)
         {
             if (std::string(argv[i]) == "--seconds" && i + 1 < argc) seconds = std::atof(argv[++i]);
             else if (std::string(argv[i]) == "--one-thread") oneThread = true;
+            else if (std::string(argv[i]) == "--shell" && i + 1 < argc) shell = (float) std::atof(argv[++i]);
         }
-        return runBench(seconds, oneThread);
+        return runBench(seconds, oneThread, shell);
     }
     if (mode == "render" && argc > 3)
     {
