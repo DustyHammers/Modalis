@@ -261,6 +261,7 @@ private:
     const KitData* data_ = nullptr;
     std::vector<Drum> drums_;
     std::vector<Sym> sym_;
+    std::vector<std::vector<std::array<double, 6>>> shellS_;   // SCRATCH: per drum, per shell mode {b0, a1, a2, g, s1, s2}
     double sr_ = 44100, buzz_ = 0.5;
     int chunk_ = kChunk;
     bool noiseless_ = false;

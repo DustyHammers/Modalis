@@ -1,9 +1,11 @@
 #include "Engine.h"
+#include "ShellScratch.h"
 
 #include "JobPool.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <stdexcept>
 
@@ -1005,6 +1007,51 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
         for (int k = 0; k < nRun; ++k) renderDrumJob(this, runOrder_[(size_t) k]);
     for (int k = 0; k < nQuiet; ++k) renderDrumJob(this, quiet_[(size_t) k]);
 
+    // SCRATCH: each drum's shell ringing, driven by its own sound (TYMP_SHELL: 0 .. 1, 1 = twice the
+    // prototype's "more"; the kicks: TYMP_SHELL_KICK_K their coupling instead of their own, TYMP_SHELL_KICK_DAMP faster)
+    {
+        static const double amt = std::getenv("TYMP_SHELL") ? std::atof(std::getenv("TYMP_SHELL")) * 2.0 : 0.0;
+        static const double kickK = std::getenv("TYMP_SHELL_KICK_K") ? std::atof(std::getenv("TYMP_SHELL_KICK_K")) : 0.0;
+        static const double kickDamp = std::getenv("TYMP_SHELL_KICK_DAMP") ? std::atof(std::getenv("TYMP_SHELL_KICK_DAMP")) : 1.0;
+        if (amt > 0)
+        {
+            const auto& tab = shellscratch::table();
+            if (shellS_.empty())
+            {
+                shellS_.resize(drums_.size());
+                for (size_t d = 0; d < drums_.size() && d < tab.size(); ++d)
+                {
+                    // the kicks' own calibration over the toms' typical (6), when a coupling is given
+                    const double kscale = (d <= 1 && kickK > 0) ? kickK / (d == 0 ? 14.031 : 8.886) : 1.0;
+                    for (const auto& m : tab[d])
+                    {
+                        const double Q = m.Q / ((d <= 1) ? kickDamp : 1.0);
+                        const double r = std::exp(-kPi * m.f / (Q * sr_)), w = 2 * kPi * m.f / sr_;
+                        shellS_[d].push_back({ (1 - r * r) / 2, -2 * r * std::cos(w), r * r, m.g * kscale, 0.0, 0.0 });
+                    }
+                }
+            }
+            for (size_t d = 0; d < shellS_.size(); ++d)
+            {
+                if (shellS_[d].empty()) continue;
+                double* o = outs_[d].data();
+                for (int i = 0; i < n; ++i)
+                {
+                    const double x = o[i];
+                    double y = 0;
+                    for (auto& m : shellS_[d])
+                    {
+                        // b = [b0, 0, -b0], a = [1, a1, a2] (unit gain at f), transposed direct form II
+                        const double v = m[0] * x + m[4];
+                        m[4] = -m[1] * v + m[5];
+                        m[5] = -m[0] * x - m[2] * v;
+                        y += m[3] * v;
+                    }
+                    o[i] = x + amt * y;
+                }
+            }
+        }
+    }
     std::fill(mix_.begin(), mix_.begin() + n, 0.0);
     for (size_t d = 0; d < drums_.size(); ++d)
     {
