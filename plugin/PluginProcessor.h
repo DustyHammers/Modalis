@@ -144,12 +144,13 @@ private:
         std::atomic<float>* decay = nullptr;
         std::atomic<float>* strike = nullptr;     // null for the bass drums
         std::atomic<float>* size = nullptr;
+        std::atomic<float>* shell = nullptr;       // Shell Resonance
         std::atomic<float>* level = nullptr;
         std::atomic<float>* pan = nullptr;
         std::atomic<float>* velSens = nullptr;     // read at each strike
         std::atomic<float>* snares = nullptr;      // the Snares On/Off switch, read at each strike; null without one
         std::atomic<float>* wire = nullptr;        // Snare Wire Tension; null without snares
-        float last[6] {};                          // tune, lug, decay, strike, size, wire tension as last applied
+        float last[7] {};                          // tune, lug, decay, strike, size, wire tension, shell as last applied
     };
     std::array<DrumParams, tympanis::kDrums.size()> drumParams {};
     std::atomic<float>* buzzParam = nullptr;

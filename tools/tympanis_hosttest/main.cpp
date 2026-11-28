@@ -23,6 +23,7 @@
 #include <chrono>
 #include <cmath>
 #include <iostream>
+#include <sstream>
 #include <fstream>
 #include <functional>
 #include <algorithm>
@@ -90,6 +91,14 @@ struct Host
     }
 };
 
+// A drum's index in kDrums by its key.
+int drumIndex(const char* key)
+{
+    for (size_t d = 0; d < kDrums.size(); ++d)
+        if (std::string(kDrums[d].key) == key) return (int) d;
+    return 0;
+}
+
 // A row's index in kRows by its ID.
 int rowIndex(const char* id)
 {
@@ -118,8 +127,8 @@ int runChecks()
     {
         Host h(44100, 256);
         check(h.p->isKitLoaded(), "baked kit loads" + (h.p->isKitLoaded() ? juce::String() : ": " + h.p->getLoadError()));
-        check(h.p->getParameters().size() == 124,
-              "124 host parameters (15 x tune, lug detune, decay, size, level, pan, velocity sensitivity; 13 x strike position; "
+        check(h.p->getParameters().size() == 139,
+              "139 host parameters (15 x tune, lug detune, decay, size, shell resonance, level, pan, velocity sensitivity; 13 x strike position; "
               "2 x snares on/off, wire tension; snare buzz; main volume): "
                   + juce::String(h.p->getParameters().size()));
         check(h.p->params.getParameter("kick1_strike_pos") == nullptr && h.p->params.getParameter("tom1_strike_pos") != nullptr,
@@ -238,6 +247,60 @@ int runChecks()
               "Lug Detune changes Tom 3 and the gong drum");
         check(hit("kick1_lug_detune", 1.0f, kickNote) == hit("kick1_lug_detune", 0.0f, kickNote),
               "Lug Detune leaves Kick 1 as it is (the bass drums don't get it)");
+    }
+    {
+        // Shell Resonance (Kris, 2026-11-28; render 68, mockup 69): every drum has it, 0 .. 1, 0.5 by default
+        Host h(44100, 256);
+        bool all = true;
+        for (const auto& info : kDrums)
+        {
+            auto* prm = h.p->params.getParameter(juce::String(info.key) + "_shell");
+            all = all && prm != nullptr && std::abs(prm->getNormalisableRange().start) < 1e-6f
+                  && std::abs(prm->getNormalisableRange().end - 1.0f) < 1e-6f
+                  && std::abs(prm->convertFrom0to1(prm->getDefaultValue()) - 0.5f) < 1e-6f;
+        }
+        check(all, "Shell Resonance on all 15 drums, 0 .. 1, 0.5 by default");
+        auto hit = [](const char* key, float v) {
+            Host hh(44100, 256);
+            hh.set((juce::String(key) + "_shell").toRawUTF8(), v);
+            return hh.play({ { 100, kRows[(size_t) rowIndex(key)].defaultNote, 120 } }, 44100, 256);
+        };
+        bool changes = true;
+        for (const char* key : { "kick1", "snare1", "snare4", "tom3", "tom5", "gong", "octo2" })
+            changes = changes && hit(key, 0.5f) != hit(key, 0.0f);
+        check(changes, "Shell Resonance changes the bass drums, the snares, the toms, the gong drum and the octobans");
+
+        // the engine: 0 is the drum alone, bit for bit; 0.5 puts the shell about 9 dB under a tom's
+        // full-velocity hit and far lower on a bass drum; the ring ends (exact zeros once the drum has)
+        const tympanis::KitData* kd = h.p->kitDataForTesting();
+        if (kd != nullptr)
+        {
+            auto render = [&](int e, double setting, bool call, int n) {
+                tympanis::Kit kit;
+                kit.init(kd, true, false);
+                kit.prepare(48000);
+                if (call) kit.setShellResonance(e, setting);
+                kit.strike(e, 1.0, tympanis::Art::Head);
+                std::vector<double> y((size_t) n);
+                kit.render(y.data(), n);
+                return y;
+            };
+            auto shellDb = [&](int e) {
+                const auto dry = render(e, 0.0, false, 144000), wet = render(e, 0.5, true, 144000);
+                double a = 0, b = 0;
+                for (size_t i = 0; i < dry.size(); ++i) { a += (wet[i] - dry[i]) * (wet[i] - dry[i]); b += dry[i] * dry[i]; }
+                return 10 * std::log10(a / b);
+            };
+            const int tom3 = kDrums[(size_t) drumIndex("tom3")].engine, kick1 = kDrums[(size_t) drumIndex("kick1")].engine;
+            check(render(tom3, 0.0, true, 48000) == render(tom3, 0.0, false, 48000), "Shell Resonance 0: Tom 3 bit for bit as without it");
+            const double t = shellDb(tom3), k = shellDb(kick1);
+            check(t > -10.5 && t < -7.5, "Shell Resonance 0.5: Tom 3's shell " + juce::String(t, 1) + " dB under the drum (about -9)");
+            check(k < -19.0, "Shell Resonance 0.5: Kick 1's shell " + juce::String(k, 1) + " dB under the drum (far less than a tom's)");
+            const auto longer = render(tom3, 1.0, true, 48000 * 40);
+            bool quiet = true;
+            for (size_t i = longer.size() - 4800; i < longer.size(); ++i) quiet = quiet && longer[i] == 0.0;
+            check(quiet, "Shell Resonance 1: Tom 3's shell stops ringing (exact zeros 40 s after the hit)");
+        }
     }
     {
         // the layer blend (Kris, 2026-11-27): the attack's high end moves smoothly with velocity on
@@ -604,16 +667,23 @@ int runChecks()
               "tom 3 strike near the rim is brighter than at the centre (zero crossings " + juce::String(crossings(yr, 441, 22050)) + " vs " + juce::String(crossings(yc, 441, 22050)) + ")");
     }
     {
-        // tail: the kit falls silent
+        // tail: the kit falls silent. The shells off: 29 s after the hits. At the default Shell
+        // Resonance Floor Tom 2's tail rings longer (a head mode on one of its shell's; Kris,
+        // 2026-11-28, kept as heard in render 68): 39 s.
         Host h(44100, 512);
+        for (const char* p : { "tom6_shell", "kick1_shell", "gong_shell" }) h.set(p, 0.0f);
         const auto y = h.play({ { 0, 41, 127 }, { 0, 36, 127 }, { 0, 64, 127 } }, 44100 * 30, 512);
-        check(peak(y, y.size() - 44100) < 2e-5, "silent 29 s after a hit, below -94 dBFS (" + juce::String(20 * std::log10(peak(y, y.size() - 44100) + 1e-30), 1) + " dBFS)");
+        check(peak(y, y.size() - 44100) < 2e-5, "silent 29 s after a hit, the shells off, below -94 dBFS (" + juce::String(20 * std::log10(peak(y, y.size() - 44100) + 1e-30), 1) + " dBFS)");
+        Host hs(44100, 512);
+        const auto ys = hs.play({ { 0, 41, 127 }, { 0, 36, 127 }, { 0, 64, 127 } }, 44100 * 40, 512);
+        check(peak(ys, ys.size() - 44100) < 2e-5, "silent 39 s after a hit at the default Shell Resonance, below -94 dBFS (" + juce::String(20 * std::log10(peak(ys, ys.size() - 44100) + 1e-30), 1) + " dBFS)");
     }
     {
         // headroom (Kris, 2026-11-24): no row's full-velocity hit peaks above -3 dBFS at the
         // default settings (4 hits a row, the model varies hit to hit; kRowTrims holds the 4 hot rows)
         double worst = 0;
         juce::String worstRow;
+        std::ostringstream over;   // the rows at -3 dBFS or over, with their peaks
         for (size_t r = 0; r < kRows.size(); ++r)
         {
             Host h(44100, 512);
@@ -622,9 +692,10 @@ int runChecks()
             const auto y = h.play(ev, 4 * 44100, 512);
             const double p = std::max(peak(y), peak(h.lastRight));
             if (p > worst) { worst = p; worstRow = kRows[r].name; }
+            if (p >= std::pow(10.0, -3.0 / 20.0)) over << " " << kRows[r].id << " " << juce::String(20 * std::log10(p), 1) << ";";
         }
         check(worst < std::pow(10.0, -3.0 / 20.0), "headroom: every row's velocity-127 hit peaks below -3 dBFS (loudest "
-              + worstRow + ", " + juce::String(20 * std::log10(worst), 1) + " dBFS)");
+              + worstRow + ", " + juce::String(20 * std::log10(worst), 1) + " dBFS)" + (over.str().empty() ? juce::String() : ", over:" + juce::String(over.str())));
         // the octobans 4 dB down at Level 0 (Kris, 2026-11-27): Level +4 dB plays them as before
         for (const char* key : { "octo1", "octo2", "octo3", "octo4" })
         {
@@ -745,7 +816,7 @@ int runChecks()
                   "a new editor opens at most 1104 x 736, at 3:2: " + juce::String(fe ? fe->getWidth() : 0) + " x " + juce::String(fe ? fe->getHeight() : 0));
         }
         ed.reset();
-        check(b.p->getParameters().size() == 124, "the editor adds no parameters (124)");
+        check(b.p->getParameters().size() == 139, "the editor adds no parameters (139)");
     }
     {
         // The drums through a pool (test-only thread count): the same bits as one thread, over a busy

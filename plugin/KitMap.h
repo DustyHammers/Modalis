@@ -150,11 +150,17 @@ struct RowTrim
     const char* row;   // a kRows id
     double db;
 };
-constexpr std::array<RowTrim, 8> kRowTrims { {
-    { "tom2_rim", -5.5 },   // -3.7 dBFS before, +2.3 with the 6 dB
-    { "tom3_rim", -8.0 },   // -1.4 dBFS before, +4.6 with the 6 dB
-    { "tom5_rim", -3.5 },   // -6.8 dBFS before, -0.7 with the 6 dB; -3.5 (was -2.5) with its pan at R 58 (2026-11-27)
-    { "tom6_rim", -3.5 },   // -5.6 dBFS before, +0.4 with the 6 dB
+constexpr std::array<RowTrim, 12> kRowTrims { {
+    // with Shell Resonance at its default 0.5 (Kris, 2026-11-28: the shell makes the drums louder,
+    // the hot rows come down): worst of 32 at 0.5, then the trim
+    { "tom1_rim", -3.0 },   // -0.6 dBFS (-2.0 with the shell off)
+    { "tom2", -1.5 },       // -2.0 dBFS (-4.4 off)
+    { "tom2_rim", -8.0 },   // -3.7 dBFS before, +2.3 with the 6 dB; -8.0 (was -5.5) with the shell, -0.7 dBFS
+    { "tom3_rim", -11.0 },  // -1.4 dBFS before, +4.6 with the 6 dB; -11.0 (was -8.0) with the shell, -0.6 dBFS
+    { "tom4_rim", -1.0 },   // -2.5 dBFS (-3.4 off)
+    { "tom5_rim", -6.5 },   // -6.8 dBFS before, -0.7 with the 6 dB; -3.5 with its pan at R 58 (2026-11-27); -6.5 with the shell, -0.4 dBFS
+    { "tom6", -2.0 },       // -1.8 dBFS (-4.7 off)
+    { "tom6_rim", -7.5 },   // -5.6 dBFS before, +0.4 with the 6 dB; -7.5 (was -3.5) with the shell, +0.4 dBFS
     { "octo1", -4.0 },      // the octobans (Kris, 2026-11-27)
     { "octo2", -4.0 },
     { "octo3", -4.0 },

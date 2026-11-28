@@ -1192,12 +1192,14 @@ private:
 namespace
 {
 // The TUNING page's rows: this drum's, then the whole kit's (Kris, 2026-11-24). Level, Pan and
-// Strike Position are on the DRUM page only (Kris, 2026-11-28).
-const std::array<TuneRow::Spec, 4> kDrumTuneSpecs { {
+// Strike Position are on the DRUM page only (Kris, 2026-11-28). Shell Resonance last, under Size
+// (Kris, 2026-11-28, mockup 69).
+const std::array<TuneRow::Spec, 5> kDrumTuneSpecs { {
     { "tune", true, "TUNE", TuneRow::Format::semitones, true, nullptr, nullptr },
     { "lug_detune", true, "LUG DETUNE", TuneRow::Format::plain, false, "EVEN", "UNEVEN" },
     { "decay", true, "DECAY", TuneRow::Format::times, false, "SHORT", "LONG" },
     { "size", true, "SIZE", TuneRow::Format::inches, false, nullptr, nullptr },
+    { "shell", true, "SHELL RESONANCE", TuneRow::Format::plain, false, "OFF", "FULL" },
 } };
 const TuneRow::Spec kSnaresSpec { "snares", true, "SNARES", TuneRow::Format::onOff, false, "OFF", "ON" };
 const TuneRow::Spec kWireSpec { "wire_tension", true, "WIRE TENSION", TuneRow::Format::plain, false, "TIGHT", "LOOSE" };

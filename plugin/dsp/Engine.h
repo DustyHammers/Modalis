@@ -240,7 +240,17 @@ public:
     // bit-identical to setDrumGains (g, g).
     static constexpr double kBleedDb = 4.0, kBleedItdMs = 0.4, kBleedShadowHz = 6000.0;
     void setDrumImage(int drum, double gain, double pan);
-    void snapGains() { gainL_ = targetL_; gainR_ = targetR_; panNow_ = panTarget_; }
+    void snapGains() { gainL_ = targetL_; gainR_ = targetR_; panNow_ = panTarget_; for (auto& s : shell_) s.amt = s.target; }
+
+    // Shell resonance (Kris, 2026-11-28; Shell.h): the drum's maple shell ringing in its own
+    // bending modes, driven by the drum's sound and added to it, before the mix (so the snare
+    // buzz hears it too). setting 0 .. 1: 0 off, 0.5 the shell 9 dB under a tom's or snare's
+    // full-velocity hit, 1 twice that bank (about 3 dB under). Changes ramp over a render call.
+    // depthIn: the shell's depth (Size), inches; 0 as drawn. A drum without a Shell.h entry has
+    // no shell. Not in the prototype: 0 (the default, tympanis_render's too) is bit-identical to
+    // no shell at all.
+    void setShellResonance(int drum, double setting);
+    void setShellDepth(int drum, double depthIn);
     // Writes n samples of the stereo mix to L and R.
     void renderStereo(double* L, double* R, int n);
 
@@ -271,6 +281,18 @@ private:
     std::vector<double> panNow_, panTarget_, farLp_, far_;
     std::vector<std::array<double, 512>> farLine_;
     std::vector<int> farPos_;
+    // the shell resonance, per drum: its modes' band-passes b = [b0, 0, -b0], a = [1, a1, a2] with
+    // their gains and transposed direct form II states (by mode, for SIMD across modes), the
+    // setting's bank gain now and set, the depth they were designed for
+    struct Shell
+    {
+        std::vector<double> b0, a1, a2, g, s1, s2;
+        double amt = 0, target = 0, depthIn = 0;
+        bool live = false;                // the bank may still be ringing
+    };
+    std::vector<Shell> shell_;
+    void designShell(int drum);
+    void runShell(int drum, double* o, int n, bool drumSilent);
     dhpool::JobPool* pool_ = nullptr;
     std::vector<int> runOrder_, quiet_;   // per chunk: the drums to share, heaviest first; the silent ones
     int jobN_ = 0;                        // the chunk's length, for the jobs

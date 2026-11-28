@@ -90,6 +90,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout TympanisProcessor::createLay
         const float dp = (float) kDrums[d].depthIn;
         group->addChild(std::make_unique<P>(juce::ParameterID { pid(d, "size"), 1 }, name + " Size",
             juce::NormalisableRange<float>(dp - (float) depthDownIn(kDrums[d]), dp + (float) depthUpIn(kDrums[d]), 1.0f), dp, A().withLabel("in")));
+        // Shell Resonance (Kris, 2026-11-28; mockup 69): the maple shell ringing in its own modes,
+        // 0 off .. 1 full; 0.5 (default) as heard in render 68 (Kit::setShellResonance, Shell.h)
+        group->addChild(std::make_unique<P>(juce::ParameterID { pid(d, "shell"), 1 }, name + " Shell Resonance",
+            juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.5f));
         group->addChild(std::make_unique<P>(juce::ParameterID { pid(d, "level"), 1 }, name + " Level",
             levelRange(), 0.0f, A().withLabel("dB").withStringFromValueFunction(dbText)));
         group->addChild(std::make_unique<P>(juce::ParameterID { pid(d, "pan"), 1 }, name + " Pan",
@@ -119,6 +123,7 @@ TympanisProcessor::TympanisProcessor()
         p.decay = params.getRawParameterValue(pid(d, "decay"));
         p.strike = kDrums[d].strikePos ? params.getRawParameterValue(pid(d, "strike_pos")) : nullptr;
         p.size = params.getRawParameterValue(pid(d, "size"));
+        p.shell = params.getRawParameterValue(pid(d, "shell"));
         p.level = params.getRawParameterValue(pid(d, "level"));
         p.pan = params.getRawParameterValue(pid(d, "pan"));
         p.velSens = params.getRawParameterValue(pid(d, "vel_sens"));
@@ -237,10 +242,20 @@ void TympanisProcessor::applyParameters()
         if (p.strike != nullptr)
             if (const float v = p.strike->load(); changed(3, v)) each([&](Drum& dr) { dr.setStrikePos(v); });
         // the head's size is the recorded one (Size no longer scales it); Size is the shell's depth
-        if (const float v = p.size->load(); changed(4, v) && kDrums[d].depth) each([&](Drum& dr) { dr.setDepth(kDrums[d].depthIn, v); });
+        // (the shell's own modes follow it: Kit::setShellDepth)
+        if (const float v = p.size->load(); changed(4, v) && kDrums[d].depth)
+        {
+            each([&](Drum& dr) { dr.setDepth(kDrums[d].depthIn, v); });
+            for (const int e : engines)
+                if (e >= 0) kit.setShellDepth(e, v);
+        }
         // Snare Wire Tension: the wires-on model only (the wires-off one has no wires on it)
         if (p.wire != nullptr)
             if (const float v = p.wire->load(); changed(5, v)) kit.drum(kDrums[d].engine).setWireTension(v);
+        // Shell Resonance: both models of a snare
+        if (const float v = p.shell->load(); changed(6, v))
+            for (const int e : engines)
+                if (e >= 0) kit.setShellResonance(e, v);
         // level, and pan as the player hears it: both channels at any pan, the far one 4 dB down at
         // hard pan, a little later and duller (Kit::setDrumImage; Kris, 2026-11-27, render 59 A)
         const double g = dbGain(p.level->load()) * main;

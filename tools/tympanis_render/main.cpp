@@ -11,6 +11,7 @@
 //   { "sample_rate": 44100, "duration": 4.0, "variation": true, "noiseless": false,
 //     "restrike_damp": true, "snare_buzz": 0.5, "layer_blend": false,
 //     "drums": { "snare1": { "tune_semi": 0, "lug_detune": 0, "vel_range_db": 24 }, ... },
+//              ("shell": 0 .. 1, the plugin's Shell Resonance; off unless given)
 //     "events": [ [time_s, "snare1", vel, "head"], ... ] }
 //
 // Events are rendered the way the prototype's Kit.sequence renders them: the kit is rendered up
@@ -123,6 +124,7 @@ int main(int argc, char** argv)
                     else if (name == "strike_pos") d.setStrikePos(x);
                     else if (name == "size_in") d.setSize(x);
                     else if (name == "tube_len") d.setTubeLen(x);
+                    else if (name == "shell") kit.setShellResonance(idx.at(key), x);   // the plugin's Shell Resonance (0 off)
                     else throw std::runtime_error("unknown drum parameter " + name);
                 }
             }
