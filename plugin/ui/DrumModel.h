@@ -138,12 +138,14 @@ struct DrumSpec
 };
 
 // A drum drawn by a camera: its lines (without the batter head's mesh), the hull of its body
-// (masks the side layer) and of its silhouette (hides what is behind it on the KIT page), and
+// (masks the side layer) and of its silhouette (the KIT page's clicks), what it hides on the KIT
+// page (its shell and its hoops, convex pieces: the outline as drawn, Kris 2026-11-28), and
 // the head mesh if the batter head faces the camera.
 struct DrumDrawing
 {
     std::vector<Segment> segments;
     std::vector<Pt> bodyHull, silhouette;
+    std::vector<std::vector<Pt>> hides;
     bool headVisible = false;
     HeadMesh head;
     double depth = 0; // the KIT page's drawing order: far first

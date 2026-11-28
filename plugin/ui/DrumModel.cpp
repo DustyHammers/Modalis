@@ -1353,6 +1353,28 @@ struct DrumBuilder
         if (s.kind == Kind::snare)
             snareParts();
         out.silhouette = s.kind == Kind::gong ? hull2 (rh + 0.5, hh + 0.2, r + 0.9, -d - 0.6) : hull (0.9, 0.6, -d - 0.6);
+        // What it hides on the KIT page: the shell and the hoops at its ends, not the whole
+        // silhouette (0.9" past the shell all along: a dark band beside the shell between the
+        // hoops, behind which the drum behind it went missing; Kris, 2026-11-28)
+        out.hides.clear();
+        if (s.kind == Kind::gong)
+            out.hides.push_back (out.silhouette);
+        else if (s.kind == Kind::kick)
+        {
+            // the wood hoops, 2" past each end, 0.6" thick (the claws over them)
+            out.hides.push_back (hull (0.0, 0.0, -d));
+            out.hides.push_back (hull2 (r + 0.62, 2.35, r + 0.62, 0.0));
+            out.hides.push_back (hull2 (r + 0.62, -d, r + 0.62, -d - 2.35));
+        }
+        else
+        {
+            // the die-cast hoops: their outer tier 0.64" out, from the top 0.58" above the shell's
+            // end to the ears' lower edge 0.42" below it (the octobans: the batter end only)
+            out.hides.push_back (hull (0.0, 0.0, -d));
+            out.hides.push_back (hull2 (r + 0.66, 0.62, r + 0.66, -0.46));
+            if (s.kind != Kind::octo)
+                out.hides.push_back (hull2 (r + 0.66, -d + 0.46, r + 0.66, -d - 0.62));
+        }
         out.depth = cam.depth (C - 0.5 * d * a);
         bounds();
         return std::move (out);
