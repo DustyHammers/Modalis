@@ -173,6 +173,14 @@ TympanisProcessor::TympanisProcessor()
         }
         kit.init(kitData.get());
         kit.setWireTone(true);   // the wires coloured by the drum that rattles them (render 99 E)
+        // the piccolo rings along with the kit at the Standard's level (Kris, 2026-11-29: it was
+        // 4 dB louder, its head and its darker wires)
+        for (const auto& info : kDrums)
+            if (info.enginePic >= 0)
+            {
+                kit.setSymRing(info.enginePic, Kit::kPiccoloSymRing);
+                kit.setSymRing(info.enginePicOff, Kit::kPiccoloSymRing);
+            }
         for (const auto& info : kDrums)                         // the bass drums: half the air on the wires
         {
             const juce::String k(info.key);

@@ -256,6 +256,12 @@ public:
     // (Kris, 2026-11-29: "switching the main snare wires off should bring the overall buzz down
     // automatically to something very low"). What rings dies away as it would.
     void setSymDrive(int drum, double g);
+    // A snare's whole ringing along with the kit x g (1 by default): its head's ring and its wires'
+    // buzz both g times as loud, the wires seated as before (the head's motion that seats them is
+    // measured against its href x g). The plugin brings the piccolo's down to the Standard's level
+    // (Kris, 2026-11-29).
+    void setSymRing(int drum, double g);
+    static constexpr double kPiccoloSymRing = 0.65;   // -3.7 dB
     static constexpr double kWiresOffSym = 0.1;   // the ring -20 dB, the wires far below
     // A snare's sympathetic head ring and wire buzz on or off (on by default, as in the prototype,
     // where every snare rings along). The plugin turns off the models of the Snare size not chosen
@@ -315,6 +321,7 @@ private:
         // the wires' tone (setWireTone): the air's low-pass, the driver's zero crossings, the bands' gains
         double air[4] {}, zc = 0, lastH = 0;
         double drive = 1;   // setSymDrive
+        double ring = 1;    // setSymRing
         std::vector<double> bandMul, bandCen;
         NoiseBank wires;                      // gain per band: band norm x wire-noise peak
     };
