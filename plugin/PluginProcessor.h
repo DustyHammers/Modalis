@@ -83,6 +83,8 @@ public:
     {
         std::int8_t row;   // index into kRows
         float velocity;    // 0..1, as the drum plays it (after its Velocity Sensitivity)
+        float rpos = -1;   // where it landed: radius / the head's (< 0: not known)
+        float angle = 0;   // and how far round from where it was aimed (rad)
     };
     static constexpr int hitFifoSize = 64;
     bool popHit(HitEvent& e) noexcept;
@@ -146,6 +148,7 @@ private:
         std::atomic<float>* decay = nullptr;
         std::atomic<float>* strike = nullptr;     // null for the bass drums
         std::atomic<float>* beater = nullptr;     // the bass drums' Beater Height; null for the others
+        std::atomic<float>* hitVar = nullptr;     // Hit Variation; null for the bass drums
         std::atomic<float>* size = nullptr;
         std::atomic<float>* shell = nullptr;       // Shell Resonance
         std::atomic<float>* level = nullptr;
@@ -155,7 +158,7 @@ private:
         std::atomic<float>* wire = nullptr;        // Snare Wire Tension; null without snares
         std::atomic<float>* hoops = nullptr;       // Snare Wood Hoops; the Snare only
         bool piccolo = false;                      // the Snare's Size at PICCOLO, as last applied
-        float last[10] {};                         // tune, lug, decay, strike, size, wire tension, shell, hoops, snares, beater height as last applied
+        float last[11] {};                         // tune, lug, decay, strike, size, wire tension, shell, hoops, snares, beater height, hit variation as last applied
     };
     std::array<DrumParams, tympanis::kDrums.size()> drumParams {};
     std::atomic<float>* buzzParam = nullptr;
@@ -172,7 +175,7 @@ private:
     std::array<std::atomic<int>, tympanis::kRows.size()> rowNotes {};
     std::atomic<int> learnRow { -1 };
 
-    void pushHit(int row, float velocity) noexcept;
+    void pushHit(int row, float velocity, float rpos = -1.0f, float angle = 0.0f) noexcept;
     juce::AbstractFifo hitFifo { hitFifoSize + 1 }; // room for hitFifoSize events
     std::array<HitEvent, hitFifoSize + 1> hitBuffer {};
 

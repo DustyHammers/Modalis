@@ -100,6 +100,15 @@ public:
     // default (1: the native strike radius; plugin only, the Beater Height, Kris 2026-11-29). No
     // effect on the other drums.
     void setKickStrike(double scale);
+    // Hit Variation (plugin; Kris, 2026-11-29): how far each hit lands from where it is aimed, 0 .. 1.
+    // 0.25 (the default): as before (the strike radius N(0, 0.015), the strike angle's wander by Lug
+    // Detune); 0: every hit on the spot; 1: the radius N(0, 0.3" / the head's radius), the angle
+    // N(0, 0.6 rad); linear between. Velocity and brightness variation stay. The bass drums' radius
+    // never moves (their beater). Where the last hit landed: lastStrikePos(), lastStrikeAngle() (rad
+    // from where it was aimed; drawn by a separate generator when it does not change the sound).
+    void setHitVariation(double x);
+    double lastStrikePos() const { return lastPos_; }
+    double lastStrikeAngle() const { return lastAngle_; }
     void setSize(double inches);
     void setTubeLen(double x);
     // Shell depth (plugin only, not in the prototype; Kris, 2026-11-25), inches: the recorded
@@ -171,6 +180,8 @@ private:
 
     // parameters
     double lugU_ = 0, lugBoost_ = 1, lugGlide_ = 1, lugWander_ = 0.15; // Lug Detune's character
+    double hitVar_ = 0.25, lastPos_ = 0.35, lastAngle_ = 0;            // Hit Variation, the last hit
+    uint32_t drawRng_ = 0x2545F491u;                                    // the drawn angle when it is not heard
     std::vector<double> lugShift_;                                      // per slot: the fundamental group's shift at u = 1
     double tune_ = 1, lug_ = 0, decay_ = 1, glideAmt_ = 1, clickMix_ = 1, noiseMix_ = 1, velRange_ = 30;
     std::array<double, kNumArts> artTrim_ { 1.0, 1.0, 1.0 };

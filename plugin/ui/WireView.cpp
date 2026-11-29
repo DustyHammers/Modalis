@@ -150,7 +150,7 @@ void WireView::setWoodHoops (const std::array<bool, wire::kDrumCount>& woodIn)
     repaint();
 }
 
-void WireView::strike (int d, float velocity, double rpos, double ageSeconds, bool beater)
+void WireView::strike (int d, float velocity, double rpos, double ageSeconds, bool beater, double angleDev)
 {
     if (mode == Mode::small)
         return;
@@ -171,7 +171,7 @@ void WireView::strike (int d, float velocity, double rpos, double ageSeconds, bo
     double near = 0.0;
     if (item >= 0 && (size_t) item < items.size())
         near = items[(size_t) item].drawing.head.nearAngle();
-    double angle = near + (random.nextDouble() - 0.5) * 1.2;
+    double angle = near + (std::isnan (angleDev) ? (random.nextDouble() - 0.5) * 1.2 : angleDev);
     if (beater)   // a kick: where its beater is, every hit (Kris, 2026-11-29)
         angle = item >= 0 && (size_t) item < items.size() ? items[(size_t) item].drawing.head.upAngle() : 0.0;
     const double now = juce::Time::getMillisecondCounterHiRes();

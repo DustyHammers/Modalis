@@ -1228,7 +1228,8 @@ Content::Content (TympanisProcessor& p)
           { "strike_pos", true, { 1349.0f, 642.0f }, "STRIKE POSITION", "CENTER", "RIM", false },
           // the bass drums in Strike Position's place (Kris, 2026-11-29)
           { "beater_height", true, { 1349.0f, 642.0f }, "BEATER HEIGHT", "-2\"", "0", false },
-          { "main_volume", false, { 1350.0f, 881.0f }, "MAIN VOLUME", "-", "+", false },
+          // HIT VARIATION in MAIN VOLUME's place (Kris, 2026-11-29; not on the bass drums)
+          { "hit_variation", true, { 1350.0f, 881.0f }, "HIT VARIATION", "-", "+", false },
       } }
 {
     setSize (kDesignWidth, kDesignHeight);
@@ -1432,8 +1433,11 @@ void Content::showPage (int pg)
     drumBox->setVisible (drumP || tuneP);
     drumBox->setBounds (tuneP ? kDrumBox.translated (0, kTuneDrumDy) : kDrumBox);
     for (size_t i = 0; i < knobs.size(); ++i)
-        knobs[i]->setVisible (drumP && (juce::String (knobSpecs[i].suffix) != "strike_pos" || kDrums[(size_t) drum].strikePos)
-                              && (juce::String (knobSpecs[i].suffix) != "beater_height" || ! kDrums[(size_t) drum].strikePos));
+    {
+        const juce::String sfx (knobSpecs[i].suffix);
+        const bool kickOnly = sfx == "beater_height", notKick = sfx == "strike_pos" || sfx == "hit_variation";
+        knobs[i]->setVisible (drumP && (! notKick || kDrums[(size_t) drum].strikePos) && (! kickOnly || ! kDrums[(size_t) drum].strikePos));
+    }
     for (size_t b = 0; b < noteBoxes.size(); ++b)
         noteBoxes[b]->setVisible (drumP && b < drumRows.size());
     for (size_t i = 0; i < drumTuneRows.size(); ++i)
@@ -1500,7 +1504,7 @@ void Content::attachDrum()
     {
         knobAttachments[i].reset();
         const auto& spec = knobSpecs[i];
-        if (spec.perDrum && juce::String (spec.suffix) == "strike_pos" && ! kDrums[(size_t) drum].strikePos)
+        if (spec.perDrum && (juce::String (spec.suffix) == "strike_pos" || juce::String (spec.suffix) == "hit_variation") && ! kDrums[(size_t) drum].strikePos)
             continue; // the bass drums have none
         if (spec.perDrum && juce::String (spec.suffix) == "beater_height" && kDrums[(size_t) drum].strikePos)
             continue; // the bass drums only
@@ -1605,7 +1609,7 @@ void Content::resetParams (bool wholeKit)
 }
 
 // ---------------------------------------------------------------------------------------------
-void Content::showHit (int row, float velocity, double ageSeconds)
+void Content::showHit (int row, float velocity, double ageSeconds, float landedR, float landedAngle)
 {
     const auto& nr = kRows[(size_t) row];
     const double now = juce::Time::getMillisecondCounterHiRes();
@@ -1620,7 +1624,9 @@ void Content::showHit (int row, float velocity, double ageSeconds)
     {
         if (kDrums[(size_t) nr.drum].strikePos)
         {
-            if (auto* s = processor.params.getRawParameterValue (juce::String (kDrums[(size_t) nr.drum].key) + "_strike_pos"))
+            if (landedR >= 0.0f)
+                rpos = landedR;   // where it landed (Hit Variation: Kris, 2026-11-29)
+            else if (auto* s = processor.params.getRawParameterValue (juce::String (kDrums[(size_t) nr.drum].key) + "_strike_pos"))
                 rpos = s->load();
         }
         else if (auto* b = processor.params.getRawParameterValue (juce::String (kDrums[(size_t) nr.drum].key) + "_beater_height"))
@@ -1636,11 +1642,13 @@ void Content::showHit (int row, float velocity, double ageSeconds)
         rpos = 0.9;
         v *= 0.5f;
     }
+    // round the head: where it landed from where it was aimed (near the drummer), when known
+    const double dev = landedR >= 0.0f ? (double) landedAngle : std::numeric_limits<double>::quiet_NaN();
     if (page == drumPage)
-        drumView->strike (nr.drum, v, rpos, ageSeconds, beater);
+        drumView->strike (nr.drum, v, rpos, ageSeconds, beater, dev);
     else if (page == kitPage)
     {
-        kitView->strike (nr.drum, v, rpos, ageSeconds, beater);
+        kitView->strike (nr.drum, v, rpos, ageSeconds, beater, dev);
         kitHitDrum = nr.drum; // refresh() selects it (Kris, 2026-11-26)
     }
 }
@@ -1651,7 +1659,7 @@ void Content::refresh()
     kitHitDrum = -1;
     while (processor.popHit (e))
         if (e.row >= 0 && (size_t) e.row < kRows.size())
-            showHit (e.row, e.velocity);
+            showHit (e.row, e.velocity, 0.0, e.rpos, e.angle);
     // the KIT page: a drum played becomes the selected drum (the last one this tick), so the DRUM
     // page shows it; not while a menu is open (selecting closes it)
     if (kitHitDrum >= 0 && popup == nullptr)
@@ -2169,6 +2177,8 @@ void Content::paintDrumPage (juce::Graphics& g)
                 text = prm->getCurrentValueAsText();
                 if (juce::String (spec.suffix) == "level" || juce::String (spec.suffix) == "main_volume")
                     text = levelText (prm->convertFrom0to1 (prm->getValue()));
+                else if (juce::String (spec.suffix) == "hit_variation")
+                    text = juce::String (juce::roundToInt (prm->getValue() * 100.0f)) + "%";
             }
         }
         drawAt (g, f, text, c.x, c.y - kKnobLabelAbove, palette::knobLabel, Anchor::centre);
