@@ -360,6 +360,27 @@ int runChecks()
             return hh.play({ { 100, kRows[(size_t) rowIndex("tom3")].defaultNote, 120 } }, 44100, 256);
         };
         check(tomBuzz(false) != tomBuzz(true), "the snare buzz: the chosen size's snare rings along with Tom 3");
+        // the piccolo rings along at the Standard's level (Kris, 2026-11-29; kPiccoloSymRing): the
+        // Snare alone, every other drum but the octobans hit in turn driving it, within 1.5 dB over all
+        auto alongDb = [](bool pic) {
+            Host hh(44100, 256);
+            for (const auto& d : kDrums)
+                if (juce::String(d.key) != "snare1") hh.set((juce::String(d.key) + "_level").toRawUTF8(), TympanisProcessor::kLevelMinDb);
+            hh.set("snare1_size", pic ? 1.0f : 0.0f);
+            std::vector<std::tuple<int64_t, int, int>> ev;
+            int64_t t = 100;
+            for (const char* r : { "kick1", "kick2", "tom1", "tom2", "tom3", "tom4", "tom5", "tom6", "gong", "snare4" })
+            {
+                ev.push_back({ t, kRows[(size_t) rowIndex(r)].defaultNote, 110 });
+                t += 44100;
+            }
+            const auto y = hh.play(ev, t + 22050, 256);
+            double e = 0;
+            for (const float v : y) e += (double) v * v;
+            return 10 * std::log10(e + 1e-30);
+        };
+        const double picDb = alongDb(true) - alongDb(false);
+        check(std::abs(picDb) < 1.5, "the piccolo rings along with the kit at the Standard's level (" + juce::String(picDb, 1) + " dB)");
         // a session from before the switch saved the Snare's depth in inches: it opens at Standard
         Host so(44100, 256);
         juce::MemoryBlock mb;

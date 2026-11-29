@@ -956,6 +956,12 @@ void Kit::setWireAir(int drum, double share)
     if (share != 1.0) airLess_.push_back({ drum, 1.0 - share });
 }
 
+void Kit::setSymRing(int drum, double g)
+{
+    for (auto& s : sym_)
+        if (s.drum == drum) s.ring = g;
+}
+
 void Kit::setSymDrive(int drum, double g)
 {
     for (auto& s : sym_)
@@ -1201,7 +1207,7 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
             const double tune = dr.tuneRatio();
             for (size_t j = 0; j < M; ++j)
             {
-                s.c[j] = buzz_ * s.drive * 0.00017 * s.w[j];
+                s.c[j] = buzz_ * s.drive * s.ring * 0.00017 * s.w[j];
                 s.p[j] = std::exp(C(-s.D[j] * dr.decayMul(s.F[j]), 2 * kPi * s.F[j] * tune) / sr_);
             }
             // driven head modes, SIMD across modes
@@ -1232,7 +1238,7 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
                 {
                     mix_[(size_t) i] += head_[(size_t) i];
                     ownOut[i] += head_[(size_t) i];           // the snare's own sympathetic ring (after its drive was taken)
-                    const double a = std::fabs(head_[(size_t) i]) / s.href;
+                    const double a = std::fabs(head_[(size_t) i]) / (s.href * s.ring);
                     e = a > e ? ka * e + (1 - ka) * a : kr * e + (1 - kr) * a;
                     const double dv = std::pow(clampd((e - thr) / (0.25 - thr), 0, 1), 0.7);
                     drive_[(size_t) i] = dv;
@@ -1250,7 +1256,7 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
                 const DrumData& dd = data_->drums[(size_t) s.drum];
                 const int nb = s.wires.size();
                 const double kl = std::exp(-2 * kPi * kWireAirHz / sr_), kz = std::exp(-1 / (0.012 * sr_));
-                const double air = kWireAirGain * buzz_ * s.drive * s.href, lvl = std::pow(10.0, kWireLevelDb / 20.0);
+                const double air = kWireAirGain * buzz_ * s.drive * (s.href * s.ring), lvl = std::pow(10.0, kWireLevelDb / 20.0);
                 for (int i = 0; i < n; ++i)
                 {
                     double x = s.active ? mix_[(size_t) i] - ownOut[i] : 0.0;   // the rest of the kit, as it drove the head
@@ -1263,7 +1269,7 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
                     const double h = head_[(size_t) i] + air * s.air[3];
                     s.zc = kz * s.zc + (1 - kz) * (((h > 0) != (s.lastH > 0)) ? 1.0 : 0.0);
                     s.lastH = h;
-                    const double a = std::fabs(h) / s.href;
+                    const double a = std::fabs(h) / (s.href * s.ring);
                     e = a > e ? ka * e + (1 - ka) * a : kr * e + (1 - kr) * a;
                     const double dv = lvl * std::pow(clampd((e - thr) / (0.25 - thr), 0, 1), 0.7);
                     mx = std::max(mx, dv);
@@ -1291,6 +1297,8 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
                 std::fill(wire_.begin(), wire_.begin() + n, 0.0);
                 s.wires.processEnv(wire_.data(), n, bandEnv_.data(), nb);
             }
+            if (s.ring != 1.0)   // setSymRing: the wires as loud as the ring
+                for (int i = 0; i < n; ++i) wire_[(size_t) i] *= s.ring;
             for (int i = 0; i < n; ++i)
             {
                 mix_[(size_t) i] += wire_[(size_t) i];
