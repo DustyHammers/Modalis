@@ -96,6 +96,10 @@ public:
     // make (modes, noise, contact transient).
     void setArtTrim(Art a, double gain) { artTrim_[(size_t) a] = gain; }
     void setStrikePos(double r);
+    // A bass drum's strike: its beater's place on the head, as a fraction of where it lands by
+    // default (1: the native strike radius; plugin only, the Beater Height, Kris 2026-11-29). No
+    // effect on the other drums.
+    void setKickStrike(double scale);
     void setSize(double inches);
     void setTubeLen(double x);
     // Shell depth (plugin only, not in the prototype; Kris, 2026-11-25), inches: the recorded

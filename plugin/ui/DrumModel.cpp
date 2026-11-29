@@ -497,6 +497,16 @@ struct DrumBuilder
     {
         C = s.C;
         basis (s.axis, a, u, v);
+        if (s.kind == Kind::kick && s.lugs > 0)
+        {
+            // a bass drum's lugs turned so its pedal clamps between two of them, straight below
+            // the centre (Kris, 2026-11-29: "evenly spaced between the pedal"): a lug gap (angle
+            // 2 pi k / lugs) straight down
+            const double td = std::atan2 (-v.z, -u.z);
+            const V3 u0 = u, v0 = v;
+            u = std::cos (td) * u0 + std::sin (td) * v0;
+            v = -std::sin (td) * u0 + std::cos (td) * v0;
+        }
         r = s.r;
         d = s.d;
         rh = s.headR > 0 ? s.headR : r;
@@ -1484,6 +1494,7 @@ struct DrumBuilder
         // the head's point nearest the camera: where a drummer's stick lands
         const V3 toCam = cam.pos - Ch;
         h.near = std::atan2 (dot (toCam, v), dot (toCam, u));
+        h.up = std::atan2 (v.z, u.z);   // straight up: a kick's beater
     }
 
     void bounds()
@@ -1574,6 +1585,14 @@ double pedalSwing (double t)
         return 0;
     const double k = 1 - t / 0.2;
     return k * k;
+}
+
+// The beater lands where its shaft (on the axle 7.3" up, 8.4" long less the drop) meets the head
+// at the hit (9 degrees past upright): 4.6" above a 22" head's centre at the default height.
+double beaterRadius (double headDiameterIn, double dropIn)
+{
+    const double r = 0.5 * headDiameterIn;
+    return std::clamp ((7.3 + (8.4 - dropIn) * std::cos (9.0 * kPi / 180) - r) / r, 0.0, 0.95);
 }
 
 void addKickPedal (DrumDrawing& out, const DrumSpec& kick, const Camera& cam, double sel, double swing, PedalParts parts)
@@ -1764,7 +1783,9 @@ void addKickPedal (DrumDrawing& out, const DrumSpec& kick, const Camera& cam, do
         path ({ hub + 0.55 * dir - 0.35 * X + 0.35 * face, hub + 0.55 * dir + 0.35 * X + 0.35 * face, hub + 1.35 * dir + 0.35 * X + 0.35 * face,
                 hub + 1.35 * dir - 0.35 * X + 0.35 * face },
               dark, 1, true);
-        const V3 tip = hub + 8.4 * dir;
+        // the beater's shaft 8.4" (at the default height), shorter as the beater is lowered (its
+        // Beater Height: Kris, 2026-11-29)
+        const V3 tip = hub + (8.4 - kick.beaterDrop) * dir;
         for (double o : { -0.08, 0.08 })
             seg (hub + 1.0 * dir + o * X, tip + o * X, alu);
         // the felt beater (as before): a cylinder, its face toward the drum, its back a chrome cup;

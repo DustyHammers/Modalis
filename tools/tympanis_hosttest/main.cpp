@@ -128,12 +128,36 @@ int runChecks()
     {
         Host h(44100, 256);
         check(h.p->isKitLoaded(), "baked kit loads" + (h.p->isKitLoaded() ? juce::String() : ": " + h.p->getLoadError()));
-        check(h.p->getParameters().size() == 140,
-              "140 host parameters (15 x tune, lug detune, decay, size (the Snare's Standard / Piccolo), shell resonance, level, pan, velocity sensitivity; 13 x strike position; "
+        check(h.p->getParameters().size() == 142,
+              "142 host parameters (15 x tune, lug detune, decay, size (the Snare's Standard / Piccolo), shell resonance, level, pan, velocity sensitivity; 13 x strike position; 2 x beater height; "
               "2 x snares on/off, wire tension; the Snare's wood hoops; snare buzz; main volume): "
                   + juce::String(h.p->getParameters().size()));
         check(h.p->params.getParameter("kick1_strike_pos") == nullptr && h.p->params.getParameter("tom1_strike_pos") != nullptr,
               "no strike position on the bass drums");
+        {
+            // Beater Height (Kris, 2026-11-29): the bass drums only, -2 .. 0" (today's height, the
+            // default); lowered, the beater lands nearer the centre: the kick's tone changes subtly
+            auto* bh = h.p->params.getParameter("kick1_beater_height");
+            check(bh != nullptr && h.p->params.getParameter("kick2_beater_height") != nullptr && h.p->params.getParameter("tom1_beater_height") == nullptr
+                      && std::abs(bh->convertFrom0to1(bh->getDefaultValue())) < 1e-6f && std::abs(bh->convertFrom0to1(0.0f) + 2.0f) < 1e-6f,
+                  "Beater Height on the bass drums only: -2 .. 0\" (default 0)");
+            auto kickAt = [](float height) {
+                Host hh(44100, 256);
+                hh.set("kick1_beater_height", height);
+                hh.set("snare_buzz", 0.0f);
+                return hh.play({ { 100, kRows[(size_t) rowIndex("kick1")].defaultNote, 110 } }, 44100, 256);
+            };
+            const auto y0 = kickAt(0.0f), y2 = kickAt(-2.0f);
+            Host plain(44100, 256);
+            plain.set("snare_buzz", 0.0f);
+            const auto yd = plain.play({ { 100, kRows[(size_t) rowIndex("kick1")].defaultNote, 110 } }, 44100, 256);
+            double e0 = 0, e2 = 0, ed = 0;
+            for (size_t i = 0; i < y0.size(); ++i) { e0 += (double) y0[i] * y0[i]; e2 += (double) y2[i] * y2[i]; ed += (double) (y2[i] - y0[i]) * (y2[i] - y0[i]); }
+            check(y0 == yd, "Beater Height at 0 plays the kick as before");
+            check(y2 != y0 && std::abs(10 * std::log10(e2 / e0)) < 3.0,
+                  "Beater Height 2\" lower changes Kick 1 subtly (level " + juce::String(10 * std::log10(e2 / e0), 2) + " dB, the difference "
+                      + juce::String(10 * std::log10(ed / e0), 1) + " dB under it)");
+        }
         check(h.p->getMidiChannel() == kDefaultMidiChannel, "default MIDI channel " + juce::String(kDefaultMidiChannel));
         {
             // Size is the shell's depth: -4 .. +2" in 1" steps (Kris, 2026-11-25)
@@ -987,7 +1011,7 @@ int runChecks()
                   "a new editor opens at most 1104 x 736, at 3:2: " + juce::String(fe ? fe->getWidth() : 0) + " x " + juce::String(fe ? fe->getHeight() : 0));
         }
         ed.reset();
-        check(b.p->getParameters().size() == 140, "the editor adds no parameters (140)");
+        check(b.p->getParameters().size() == 142, "the editor adds no parameters (142)");
     }
     {
         // The drums through a pool (test-only thread count): the same bits as one thread, over a busy

@@ -54,10 +54,15 @@ public:
     // A change redraws the still drawing (kit: the whole kit; drum, small: if the drum shown).
     void setSnaresOff (const std::array<bool, wire::kDrumCount>& offIn);
     void setWoodHoops (const std::array<bool, wire::kDrumCount>& woodIn);
+    // The kicks' Beater Height: each beater lowered this far (inches), KitMap.h index (the KIT page's
+    // pedals and the DRUM page's).
+    void setBeaterDrops (const std::array<double, wire::kDrumCount>& dropIn);
 
     // A strike on a drum: its head moves and flashes (drum: only if it is the drum shown; small:
     // never). rpos: 0 centre .. 1 edge. ageSeconds: how long ago it struck (tools).
-    void strike (int drum, float velocity, double rpos, double ageSeconds = 0.0);
+    // beater: a kick's pedal: the hit lands straight up the head at rpos (where its beater is), not
+    // near the drummer give or take 35 degrees
+    void strike (int drum, float velocity, double rpos, double ageSeconds = 0.0, bool beater = false);
 
     // kit: a click on a drum (KitMap.h index).
     std::function<void (int drum)> onDrumClicked;
@@ -86,6 +91,7 @@ private:
         // over the frame in their own box, at rest or swinging after a hit
         bool pedal = false;
         wire::DrumSpec pedalKick {};
+        wire::Camera pedalCam {};   // the KIT page's camera, or the DRUM page's
         juce::Rectangle<int> pedalBox;
         bool pedalKeepReady = false;
         std::vector<float> pedalKeep;
@@ -96,6 +102,7 @@ private:
         int item;
         double startMs;
         double vel, rpos, angle;
+        bool beater = false;
     };
 
     void timerCallback() override;
@@ -126,6 +133,7 @@ private:
     std::array<double, wire::kDrumCount> depthOff {};
     std::array<bool, wire::kDrumCount> snaresOff {};
     std::array<bool, wire::kDrumCount> woodHoops {};
+    std::array<double, wire::kDrumCount> beaterDrops {};
 
     float builtScale = 0.0f;
     bool needsBuild = true;
