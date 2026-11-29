@@ -557,7 +557,7 @@ void TympanisProcessor::getStateInformation(juce::MemoryBlock& destData)
     ui.setProperty("page", uiPage.load(), nullptr);
     ui.setProperty("drum", kDrums[(size_t) uiDrum.load()].key, nullptr);
     // "natural" is Antique Maple (the name before 2026-11-28); "brown_fade" Brown Fade
-    ui.setProperty("finish", uiFinish.load() == 2 ? "brown_fade" : uiFinish.load() == 1 ? "natural" : "green", nullptr);
+    ui.setProperty("finish", uiFinish.load() == 3 ? "violet_shade" : uiFinish.load() == 2 ? "brown_fade" : uiFinish.load() == 1 ? "natural" : "green", nullptr);
     ui.setProperty("width", editorWidth.load(), nullptr);
     ui.setProperty("height", editorHeight.load(), nullptr);
     root.appendChild(ui, nullptr);
@@ -610,7 +610,7 @@ void TympanisProcessor::setStateInformation(const void* data, int sizeInBytes)
             if (key == kDrums[d].key) setSelectedDrum((int) d);
         {
             const auto f = ui.getProperty("finish", "green").toString();
-            setDrumFinish(f == "brown_fade" ? 2 : f == "natural" ? 1 : 0);
+            setDrumFinish(f == "violet_shade" ? 3 : f == "brown_fade" ? 2 : f == "natural" ? 1 : 0);
         }
         const int w = (int) ui.getProperty("width", 0), h = (int) ui.getProperty("height", 0);
         if (w > 0 && h > 0) setEditorSize(w, h);

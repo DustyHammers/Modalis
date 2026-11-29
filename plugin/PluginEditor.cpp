@@ -1243,19 +1243,21 @@ Content::Content (TympanisProcessor& p)
     smallView->setBounds (WireView::area (WireView::Mode::small));
     kitView->onDrumClicked = [this] (int d) { selectDrum (d); };
 
-    // SETTINGS: the finishes, Tom 3 in each (Kris, 2026-11-28: the names, and Brown Fade)
-    const char* finishNames[] = { "BRITISH RACING GREEN", "ANTIQUE MAPLE", "BROWN FADE" };
+    // SETTINGS: the finishes, Tom 3 in each (Kris, 2026-11-28: the names, Brown Fade, Violet Shade)
+    const char* finishNames[] = { "BRITISH RACING GREEN", "ANTIQUE MAPLE", "BROWN FADE", "VIOLET SHADE" };
     int tom3 = 0;
     for (int d = 0; d < (int) kDrums.size(); ++d)
         if (juce::String (kDrums[(size_t) d].key) == "tom3")
             tom3 = d;
-    for (int i = 0; i < 3; ++i)
+    // four boxes 240 wide, 20 apart, across the band (Kris, 2026-11-28, mockup 101: Violet Shade;
+    // three were 250 wide, 270 apart)
+    for (int i = 0; i < 4; ++i)
     {
         finishButtons[(size_t) i] = std::make_unique<FinishButton> (assets, finishNames[i]);
-        finishButtons[(size_t) i]->setBounds (460 + i * 270, 150, 250, 214);
+        finishButtons[(size_t) i]->setBounds (460 + i * 260, 150, 240, 214);
         finishButtons[(size_t) i]->onClick = [this, i] { setFinish (i); };
         addChildComponent (*finishButtons[(size_t) i]);
-        const juce::Rectangle<int> fa (468 + i * 270, 156, 234, 160);
+        const juce::Rectangle<int> fa (466 + i * 260, 156, 228, 160);
         finishViews[(size_t) i] = std::make_unique<WireView> (assets, fa);
         finishViews[(size_t) i]->setBounds (fa);
         finishViews[(size_t) i]->setDrum (tom3);
@@ -1449,7 +1451,7 @@ void Content::showPage (int pg)
 
 void Content::setFinish (int f)
 {
-    f = juce::jlimit (0, 2, f);
+    f = juce::jlimit (0, 3, f);
     if (f == finish)
         return;
     finish = f;

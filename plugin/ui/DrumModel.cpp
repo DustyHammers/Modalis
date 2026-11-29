@@ -51,6 +51,27 @@ Palette fadeAt (double x)
         }
     return { b, b + (Rgb { 255, 250, 240 } - b) * 0.45, b * 0.5 };
 }
+// Violet Shade (Kris, 2026-11-28): a darker purple at the batter end fading to a lighter purple
+// at the bottom, as Brown Fade; the red-violet of mockup 101 A (deep plum to lilac).
+Palette violetAt (double x)
+{
+    struct Stop
+    {
+        double x;
+        Rgb c;
+    };
+    // from the light (bottom) end
+    static const Stop st[] = { { 0.0, { 236, 200, 252 } }, { 0.35, { 200, 142, 238 } }, { 0.65, { 132, 70, 184 } }, { 1.0, { 70, 22, 100 } } };
+    x = std::clamp (1 - x, 0.0, 1.0);
+    Rgb c = st[3].c;
+    for (int i = 0; i < 3; ++i)
+        if (x <= st[i + 1].x)
+        {
+            c = st[i].c + (st[i + 1].c - st[i].c) * ((x - st[i].x) / (st[i + 1].x - st[i].x));
+            break;
+        }
+    return { c, c + (Rgb { 250, 244, 255 } - c) * 0.45, c * 0.5 };
+}
 constexpr Rgb kChrome { 220, 216, 214 };   // hoops, lugs, claws
 constexpr Rgb kBrass { 214, 170, 84 };     // the air vents' grommets
 constexpr Rgb kRubber { 96, 92, 90 };      // the throw-off lever's grip
@@ -462,7 +483,7 @@ struct DrumBuilder
     // the Snare at PICCOLO (14" x 3": the only snare drawn under 4" deep; Kris, 2026-11-28, mockup
     // 91): single lugs, each taking both hoops' rods; die-cast hoops only
     bool piccolo = false;
-    Palette palAt (double x) const { return fin == Finish::fade ? fadeAt (x) : pal; }
+    Palette palAt (double x) const { return fin == Finish::fade ? fadeAt (x) : fin == Finish::violet ? violetAt (x) : pal; }
     V3 C, a, u, v;
     double r, d;
     // the gong drum: its head's radius and the height of its bearing edge above the shell's

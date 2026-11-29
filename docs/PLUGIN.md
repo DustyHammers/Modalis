@@ -78,7 +78,7 @@ The default notes follow **General MIDI** (Kris, 2026-11-24, for now): GM's note
 
 ## Editor
 
-Four pages in Cymbalis's look (docs/UI.md): DRUM, KIT, TUNING and SETTINGS. The page, the selected drum, the shells' finish (British Racing Green, Antique Maple or Brown Fade, chosen on SETTINGS: a look, not a sound) and the editor's size are saved with the session (not parameters).
+Four pages in Cymbalis's look (docs/UI.md): DRUM, KIT, TUNING and SETTINGS. The page, the selected drum, the shells' finish (British Racing Green, Antique Maple, Brown Fade or Violet Shade, chosen on SETTINGS: a look, not a sound) and the editor's size are saved with the session (not parameters).
 
 ## Output
 

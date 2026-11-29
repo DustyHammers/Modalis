@@ -29,6 +29,7 @@
 //   drum-snare1-channel2.png, settings-own-channel.png: the Snare on its own MIDI channel 2
 //   settings-natural.png    the same, Antique Maple chosen
 //   settings-fade.png, drum-tom3-fade.png, kit-fade.png, drum-kick1-fade.png: Brown Fade
+//   settings-violet.png, drum-tom3-violet.png, kit-violet.png, drum-kick1-violet.png: Violet Shade
 //   drum-tom3-natural.png, kit-natural.png, tuning-tom3-natural.png, drum-kick1-natural.png:
 //                           the pages in Antique Maple
 // and prints how long the wireframes took to draw: the still drawing, and one moving frame.
@@ -254,7 +255,7 @@ int main (int argc, char** argv)
     }
     {
         // SETTINGS: the three finishes (British Racing Green chosen), then Antique Maple chosen,
-        // then Brown Fade: the pages follow it
+        // then Brown Fade, then Violet Shade: the pages follow it
         auto e = open (Content::settingsPage, drumOf ("tom3"));
         save (*e, dir.getChildFile ("settings.png"));
         // the MIDI MAP: a grid note menu open (the Snare's rim shot), the PRESET list
@@ -278,6 +279,14 @@ int main (int argc, char** argv)
         const std::pair<int, const char*> fades[] = { { Content::settingsPage, "settings-fade.png" }, { Content::drumPage, "drum-tom3-fade.png" },
                                                       { Content::kitPage, "kit-fade.png" }, { Content::drumPage, "drum-kick1-fade.png" } };
         for (const auto& [page, name] : fades)
+        {
+            auto en = open (page, juce::String (name).contains ("kick1") ? 0 : drumOf ("tom3"));
+            save (*en, dir.getChildFile (name));
+        }
+        processor.setDrumFinish (3);
+        const std::pair<int, const char*> violets[] = { { Content::settingsPage, "settings-violet.png" }, { Content::drumPage, "drum-tom3-violet.png" },
+                                                        { Content::kitPage, "kit-violet.png" }, { Content::drumPage, "drum-kick1-violet.png" } };
+        for (const auto& [page, name] : violets)
         {
             auto en = open (page, juce::String (name).contains ("kick1") ? 0 : drumOf ("tom3"));
             save (*en, dir.getChildFile (name));
