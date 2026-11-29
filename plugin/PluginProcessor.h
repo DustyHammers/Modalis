@@ -154,6 +154,7 @@ private:
         std::atomic<float>* level = nullptr;
         std::atomic<float>* pan = nullptr;
         std::atomic<float>* velSens = nullptr;     // read at each strike
+        std::atomic<float>* rimByVel = nullptr;    // Rim Shots by Velocity, read at each strike; null without a rim shot
         std::atomic<float>* snares = nullptr;      // the Snares On/Off switch, read at each strike; null without one
         std::atomic<float>* wire = nullptr;        // Snare Wire Tension; null without snares
         std::atomic<float>* hoops = nullptr;       // Snare Wood Hoops; the Snare only

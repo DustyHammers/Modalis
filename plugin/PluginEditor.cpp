@@ -936,6 +936,48 @@ private:
 };
 
 // =====================================================================================
+// The DRUM page's small switch under VELOCITY SENSITIVITY (Kris, 2026-11-29): Rim Shots by
+// Velocity, its label and a slide; a click anywhere on it flips it.
+class MiniSwitch final : public juce::ToggleButton
+{
+public:
+    MiniSwitch (const Assets& a, const char* t) : assets (a), text (t)
+    {
+        setMouseCursor (juce::MouseCursor::PointingHandCursor);
+        setTitle (t);
+    }
+    void paintButton (juce::Graphics& g, bool over, bool) override
+    {
+        // the TUNING page's switch (SNARES), shorter: its track, the bronze fill to the thumb, OFF / ON under it
+        const auto f = assets.font (12.5f, 2.0f);
+        const float slideW = 44.0f, r = 7.0f, gap = 14.0f, cy = 14.0f;
+        const float labelW = inkBounds (f, text).getWidth();
+        const float x0 = ((float) getWidth() - (labelW + gap + slideW)) * 0.5f;
+        const bool on = getToggleState();
+        drawInkText (g, f, text, { x0, cy - inkBounds (f, "H").getHeight() * 0.5f + inkBounds (f, text).getY() - inkBounds (f, "H").getY() },
+                     on || over ? palette::label : palette::secondary);
+        const float sx = x0 + labelW + gap, ex = sx + slideW;
+        g.setColour (palette::rowOutline);
+        g.fillRoundedRectangle ({ sx, cy - 2.0f, slideW, 4.0f }, 2.0f);
+        const float tx = on ? ex : sx;
+        if (on)
+        {
+            g.setColour (palette::bronze);
+            g.fillRoundedRectangle ({ sx, cy - 2.0f, slideW, 4.0f }, 2.0f);
+        }
+        g.setColour (isMouseButtonDown() ? palette::label : palette::openOutline);
+        g.fillEllipse (tx - r, cy - r, 2 * r, 2 * r);
+        const auto ends = assets.font (10.5f, 1.6f);
+        drawAt (g, ends, "OFF", sx, cy + 12.0f, palette::secondary);
+        drawAt (g, ends, "ON", ex, cy + 12.0f, palette::secondary, Anchor::right);
+    }
+
+private:
+    const Assets& assets;
+    juce::String text;
+};
+
+// =====================================================================================
 // A TUNING page row: the label, the slider (a bronze fill, from its centre for Tune and Pan),
 // the value in its box (double-click to type one), the reset arrow; a bronze mark at the left
 // when the value is not the default.
@@ -1360,6 +1402,9 @@ Content::Content (TympanisProcessor& p)
     addChildComponent (*hoopsRow);
     sizeSwitchRow = std::make_unique<TuneRow> (assets, processor.params, kSizeSwitchSpec);
     addChildComponent (*sizeSwitchRow);
+    rimSwitch = std::make_unique<MiniSwitch> (assets, "RIM SHOT AT 120+");
+    rimSwitch->setBounds (337, 981, 300, 40);   // centred under VELOCITY SENSITIVITY (487)
+    addChildComponent (*rimSwitch);
     for (size_t i = 0; i < kitTuneRows.size(); ++i)
     {
         kitTuneRows[i] = std::make_unique<TuneRow> (assets, processor.params, kKitTuneSpecs[i]);
@@ -1446,6 +1491,7 @@ void Content::showPage (int pg)
     wireRow->setVisible (tuneP && kDrums[(size_t) drum].engineOff >= 0);
     hoopsRow->setVisible (tuneP && juce::String (kDrums[(size_t) drum].key) == "snare1");
     sizeSwitchRow->setVisible (tuneP && kDrums[(size_t) drum].enginePic >= 0);
+    rimSwitch->setVisible (drumP && rimRowOf (drum) >= 0);   // the drums with a rim shot
     for (size_t i = 0; i < drumTuneRows.size(); ++i)
         if (juce::String (kDrumTuneSpecs[i].suffix) == "size" && kDrums[(size_t) drum].enginePic >= 0)
             drumTuneRows[i]->setVisible (false);    // the Snare: its SIZE switch instead
@@ -1500,6 +1546,9 @@ void Content::selectDrum (int d, bool fromPlay)
 // The DRUM page's knobs to the selected drum's parameters.
 void Content::attachDrum()
 {
+    rimAttachment.reset();
+    if (rimRowOf (drum) >= 0)
+        rimAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.params, paramId ("rim_by_vel"), *rimSwitch);
     for (size_t i = 0; i < knobs.size(); ++i)
     {
         knobAttachments[i].reset();

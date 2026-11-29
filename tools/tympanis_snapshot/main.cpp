@@ -21,6 +21,7 @@
 //   tuning-snare1-off.png   the same with the switch off (the throw-off's lever down)
 //   tuning-snare4.png       TUNING page, the Popcorn Snare
 //   tuning-snare1-wood.png, drum-snare1-wood.png, kit-snare1-wood.png: the Snare's HOOPS on WOOD
+//   drum-snare1-rim-by-vel.png: the Snare's RIM SHOT AT 120+ switch on
 //   kit-toms-shallow.png    KIT page, Toms 1-4 at their shallowest (Size -4"): lower on the kicks
 //   drum-tom1-shallow.png   DRUM page, Tom 1 at 6" deep
 //   tuning-tom1-shallow.png TUNING page, the same
@@ -227,6 +228,14 @@ int main (int argc, char** argv)
     {
         auto e = open (Content::tuningPage, drumOf ("snare4"));
         save (*e, dir.getChildFile ("tuning-snare4.png"));
+    }
+    {
+        // Rim Shots by Velocity on: the small switch under VELOCITY SENSITIVITY lit
+        auto* rv = processor.params.getParameter ("snare1_rim_by_vel");
+        rv->setValueNotifyingHost (1.0f);
+        auto e = open (Content::drumPage, drumOf ("snare1"));
+        save (*e, dir.getChildFile ("drum-snare1-rim-by-vel.png"));
+        rv->setValueNotifyingHost (rv->getDefaultValue());
     }
     {
         // the Snare's HOOPS switch on WOOD: maple wood hoops on every page

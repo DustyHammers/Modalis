@@ -128,9 +128,9 @@ int runChecks()
     {
         Host h(44100, 256);
         check(h.p->isKitLoaded(), "baked kit loads" + (h.p->isKitLoaded() ? juce::String() : ": " + h.p->getLoadError()));
-        check(h.p->getParameters().size() == 155,
-              "155 host parameters (15 x tune, lug detune, decay, size (the Snare's Standard / Piccolo), shell resonance, level, pan, velocity sensitivity; 13 x strike position, hit variation; 2 x beater height; "
-              "2 x snares on/off, wire tension; the Snare's wood hoops; snare buzz; main volume): "
+        check(h.p->getParameters().size() == 163,
+              "163 host parameters (15 x tune, lug detune, decay, size (the Snare's Standard / Piccolo), shell resonance, level, pan, velocity sensitivity; 13 x strike position, hit variation; 2 x beater height; "
+              "2 x snares on/off, wire tension; 8 x rim shots by velocity; the Snare's wood hoops; snare buzz; main volume): "
                   + juce::String(h.p->getParameters().size()));
         check(h.p->params.getParameter("kick1_strike_pos") == nullptr && h.p->params.getParameter("tom1_strike_pos") != nullptr,
               "no strike position on the bass drums");
@@ -203,6 +203,42 @@ int runChecks()
             for (size_t i = 0; i < y0.size(); ++i) { e0 += (double) y0[i] * y0[i]; e1 += (double) y100[i] * y100[i]; }
             check(y0 != y100 && std::abs(10 * std::log10(e1 / e0)) < 1.0,
                   "Hit Variation changes the hits, not the level (" + juce::String(10 * std::log10(e1 / e0), 2) + " dB)");
+        }
+        {
+            // Rim Shots by Velocity (Kris, 2026-11-29): the drums with a rim shot (8), off by default;
+            // on, a head note at 120-127 plays the rim shot at that velocity, below 120 the head
+            int with = 0;
+            bool rightOnes = true, offByDefault = true;
+            for (size_t d = 0; d < kDrums.size(); ++d)
+            {
+                auto* prm = h.p->params.getParameter(juce::String(kDrums[d].key) + "_rim_by_vel");
+                with += prm != nullptr ? 1 : 0;
+                rightOnes = rightOnes && ((prm != nullptr) == (rimRowOf((int) d) >= 0));
+                offByDefault = offByDefault && (prm == nullptr || prm->getDefaultValue() < 0.5f);
+            }
+            check(with == 8 && rightOnes && offByDefault, "Rim Shots by Velocity on the 8 drums with a rim shot, off by default");
+            auto hit = [](const char* row, int vel, bool on, float velSens = 1.0f, int* gotRow = nullptr) {
+                Host hh(44100, 256);
+                hh.set("snare1_rim_by_vel", on ? 1.0f : 0.0f);
+                hh.set("snare1_vel_sens", velSens);
+                hh.p->clearHits();
+                auto y = hh.play({ { 100, kRows[(size_t) rowIndex(row)].defaultNote, vel } }, 22050, 256);
+                TympanisProcessor::HitEvent e {};
+                if (gotRow != nullptr) *gotRow = hh.p->popHit(e) ? e.row : -1;
+                return y;
+            };
+            int r127 = -1, r119 = -1, r120 = -1;
+            const auto on127 = hit("snare1", 127, true, 1.0f, &r127), rim127 = hit("snare1_rim", 127, false);
+            const auto on120 = hit("snare1", 120, true, 1.0f, &r120), rim120 = hit("snare1_rim", 120, false);
+            const auto on119 = hit("snare1", 119, true, 1.0f, &r119), head119 = hit("snare1", 119, false);
+            const auto off127 = hit("snare1", 127, false);
+            check(on127 == rim127 && on120 == rim120 && r127 == rowIndex("snare1_rim") && r120 == rowIndex("snare1_rim"),
+                  "Rim Shots by Velocity on: the Snare's head note at 120 and 127 plays its rim shot at that velocity (the RIM SHOT row lights)");
+            check(on119 == head119 && r119 == rowIndex("snare1") && off127 != rim127,
+                  "Rim Shots by Velocity: 119 plays the head; off, 127 plays the head");
+            // the cut-off reads the pad's velocity; Velocity Sensitivity shapes the rim shot as any hit
+            check(hit("snare1", 124, true, 0.5f) == hit("snare1_rim", 124, false, 0.5f),
+                  "Rim Shots by Velocity: the cut-off is the played velocity, before Velocity Sensitivity");
         }
         check(h.p->getMidiChannel() == kDefaultMidiChannel, "default MIDI channel " + juce::String(kDefaultMidiChannel));
         {
@@ -1078,7 +1114,7 @@ int runChecks()
                   "a new editor opens at most 1104 x 736, at 3:2: " + juce::String(fe ? fe->getWidth() : 0) + " x " + juce::String(fe ? fe->getHeight() : 0));
         }
         ed.reset();
-        check(b.p->getParameters().size() == 155, "the editor adds no parameters (155)");
+        check(b.p->getParameters().size() == 163, "the editor adds no parameters (163)");
     }
     {
         // The drums through a pool (test-only thread count): the same bits as one thread, over a busy

@@ -151,6 +151,18 @@ constexpr std::array<DrumPan, 15> kDefaultPans { {
     { "octo1", -0.74f }, { "octo2", -0.70f }, { "octo3", -0.66f }, { "octo4", -0.62f },
 } };
 
+// A drum's rim shot row, or -1 (the drums with one: the snares and the toms).
+inline int rimRowOf(int drum)
+{
+    for (size_t r = 0; r < kRows.size(); ++r)
+        if (kRows[r].drum == drum && kRows[r].art == Art::Rim) return (int) r;
+    return -1;
+}
+
+// Rim Shots by Velocity (Kris, 2026-11-29): with it on, a head note at velocity 120 .. 127 plays the
+// drum's rim shot instead, at the same velocity; below 120 the head as played.
+constexpr int kRimFromVelocity = 120;
+
 inline float defaultPan(const char* drum)
 {
     for (const auto& p : kDefaultPans)
