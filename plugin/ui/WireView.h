@@ -37,8 +37,9 @@ public:
 
     static juce::Rectangle<int> area (Mode mode);
 
-    // drum, small: the drum shown; kit: the selected drum (35 % brighter). KitMap.h index.
-    void setDrum (int drum);
+    // drum, small: the drum shown; kit: the selected drum (35 % brighter, unless highlight is false:
+    // a drum selected by playing it is not highlighted, Kris 2026-11-28). KitMap.h index.
+    void setDrum (int drum, bool highlight = true);
     int drum() const noexcept { return shownDrum; }
 
     // The shells' finish (the SETTINGS page); a change redraws the still drawing.
@@ -140,6 +141,7 @@ private:
 
     // kit: the selected drum, drawn 35 % brighter over the base
     int selItem = -1;
+    bool highlight = true;   // kit: the selected drum drawn brighter
     wire::DrumDrawing selDrawing;
     juce::Rectangle<int> selBox;
 

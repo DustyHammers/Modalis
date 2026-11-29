@@ -11,6 +11,8 @@
 //   kit-snare1-hit.png      KIT page, Tom 3 selected, the Snare 50 ms after a hit
 //   kit-pedals.png          KIT page at rest: the bass drum pedals
 //   kit-kick-hits.png       KIT page: Kick 1's pedal at its hit, Kick 2's 60 ms after its hit
+//   kit-kick1-played.png    KIT page: Kick 1 played (selected, not highlighted, its head lit)
+//   kit-kick1-clicked.png   KIT page: then Kick 1 clicked (highlighted)
 //   tuning-tom3.png         TUNING page, Tom 3
 //   tuning-kick1.png        TUNING page, Kick 1 (no Strike Position)
 //   tuning-snare1.png       TUNING page, the Snare: its SNARES switch on (Size greyed out)
@@ -147,6 +149,16 @@ int main (int argc, char** argv)
         // a kick's pedal: against the head at the hit, on its way back 60 ms later
         auto e = open (Content::kitPage, drumOf ("tom3"));
         save (*e, dir.getChildFile ("kit-pedals.png"));
+        {
+            // Kick 1 played on the KIT page: selected (the DRUM page shows it) but not highlighted,
+            // its head lit by the hit (Kris, 2026-11-28); then clicked: highlighted
+            auto k = open (Content::kitPage, drumOf ("tom3"));
+            k->content().selectDrum (drumOf ("kick1"), true);
+            k->content().showHit (rowOf ("kick1"), 1.0f, 0.0);
+            save (*k, dir.getChildFile ("kit-kick1-played.png"));
+            k->content().selectDrum (drumOf ("kick1"));
+            save (*k, dir.getChildFile ("kit-kick1-clicked.png"));
+        }
         e->content().showHit (rowOf ("kick1"), 1.0f, 0.0);
         e->content().showHit (rowOf ("kick2"), 1.0f, 0.06);
         save (*e, dir.getChildFile ("kit-kick-hits.png"));

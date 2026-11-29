@@ -41,7 +41,8 @@ public:
         settingsPage = 3
     };
     void showPage (int page);
-    void selectDrum (int drum);
+    // fromPlay: selected by playing it on the KIT page: not highlighted there (Kris, 2026-11-28)
+    void selectDrum (int drum, bool fromPlay = false);
     void setFinish (int finish); // 0 green, 1 natural maple
 
     // Called by the editor's timer: hits, notes learnt on the audio thread, the LEARN pulse.
