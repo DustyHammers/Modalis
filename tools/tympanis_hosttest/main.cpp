@@ -242,6 +242,26 @@ int runChecks()
         check(peak(y) < 1e-30, "a note on channel 1 plays nothing");
     }
     {
+        // the snare buzz's wire tone (Kris, 2026-11-28, render 99 E): the low drums rattle the wires
+        // too (Floor Tom 2 and Kick 1, under the snare head's modes); the snare alone heard (the
+        // others at -inf), its wire band against Tom 1's
+        auto wires = [](const char* row, float buzz) {
+            Host hh(44100, 256);
+            for (const auto& d : kDrums)
+                if (juce::String(d.key) != "snare1") hh.set((juce::String(d.key) + "_level").toRawUTF8(), TympanisProcessor::kLevelMinDb);
+            hh.set("snare_buzz", buzz);
+            const auto y = hh.play({ { 100, kRows[(size_t) rowIndex(row)].defaultNote, 120 } }, 44100, 256);
+            double e = 0;   // a 2nd-difference high-pass: the wires' band
+            for (size_t i = 2; i < y.size(); ++i) { const double d2 = (double) y[i] - 2.0 * y[i - 1] + y[i - 2]; e += d2 * d2; }
+            return 10 * std::log10(e + 1e-30);
+        };
+        // with the tone (Linux): Floor Tom 2 -7.2 dB, Kick 1 -8.8 (its air halved; -3.8 before that);
+        // the wire band alone measured 9 and 13 dB under Tom 1's before the tone (render 93 A)
+        const double t1 = wires("tom1", 0.5f), ft2 = wires("tom6", 0.5f) - t1, k1 = wires("kick1", 0.5f) - t1;
+        check(ft2 > -9.0, "Floor Tom 2 rattles the Snare's wires at the default buzz (wire band " + juce::String(ft2, 1) + " dB against Tom 1's)");
+        check(k1 > -11.0 && k1 < ft2, "Kick 1 rattles them too, less than Floor Tom 2 (half its air; wire band " + juce::String(k1, 1) + " dB against Tom 1's)");
+    }
+    {
         // The Snare's Size (Kris, 2026-11-28): STANDARD (default, as before) or PICCOLO, Snare 3 and its
         // derived wires-off model; one main snare or the other, never both
         Host hs(44100, 256);

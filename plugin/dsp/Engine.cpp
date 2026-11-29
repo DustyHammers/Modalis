@@ -926,16 +926,27 @@ void Kit::init(const KitData* data, bool restrikeDamp, bool variation, int chunk
         s.p.assign(s.F.size(), 0);
         s.yr.assign(s.F.size(), 0); s.yi = s.yr; s.pr = s.yr; s.pi = s.yr;
         s.wires.resize((int) d.bands.size(), 23 + (uint32_t) i);
+        s.bandMul.assign(d.bands.size(), 1.0);
+        for (const auto& b : d.bands) s.bandCen.push_back(std::sqrt(b[0] * b[1]));
         sym_.push_back(std::move(s));
     }
     outs_.assign(drums_.size(), std::vector<double>((size_t) chunk_, 0.0));
     runOrder_.assign(drums_.size(), 0);
     quiet_.assign(drums_.size(), 0);
     mix_.assign((size_t) chunk_, 0); head_.assign((size_t) chunk_, 0); drive_.assign((size_t) chunk_, 0); wire_.assign((size_t) chunk_, 0);
+    size_t nbMax = 0;
+    for (const auto& s : sym_) nbMax = std::max(nbMax, s.bandMul.size());
+    bandEnv_.assign((size_t) chunk_ * nbMax, 0.0);
     gainL_.assign(drums_.size(), 1.0); gainR_ = gainL_; targetL_ = gainL_; targetR_ = gainL_;
     panNow_.assign(drums_.size(), 0.0); panTarget_ = panNow_; farLp_ = panNow_;
     farLine_.assign(drums_.size(), {}); farPos_.assign(drums_.size(), 0);
     shell_.assign(drums_.size(), Shell {});
+}
+
+void Kit::setWireAir(int drum, double share)
+{
+    airLess_.erase(std::remove_if(airLess_.begin(), airLess_.end(), [drum](const auto& p) { return p.first == drum; }), airLess_.end());
+    if (share != 1.0) airLess_.push_back({ drum, 1.0 - share });
 }
 
 void Kit::setSymActive(int drum, bool on)
@@ -972,6 +983,8 @@ void Kit::reset()
         std::fill(s.y.begin(), s.y.end(), C(0));
         s.env = 0;
         s.wires.reset();
+        for (double& a : s.air) a = 0;
+        s.zc = 0; s.lastH = 0;
     }
     for (auto& s : shell_)
     {
@@ -1168,6 +1181,8 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
             {
                 for (size_t j = 0; j < M; ++j) s.y[j] *= std::exp(C(-s.D[j], 2 * kPi * s.F[j]) * ((double) n / sr_));
                 s.env *= std::exp(-n / (0.03 * sr_));
+                if (wireTone_)
+                    for (double& a : s.air) a *= std::exp(-2 * kPi * kWireAirHz * n / sr_);
                 continue;
             }
             const double tune = dr.tuneRatio();
@@ -1198,20 +1213,71 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
             for (size_t j = 0; j < M; ++j) s.y[j] = { yr[j], yi[j] };
             double e = s.env, mx = 0;
             double* ownOut = outs_[(size_t) s.drum].data();
-            for (int i = 0; i < n; ++i)
+            if (! wireTone_)
             {
-                mix_[(size_t) i] += head_[(size_t) i];
-                ownOut[i] += head_[(size_t) i];           // the snare's own sympathetic ring (after its drive was taken)
-                const double a = std::fabs(head_[(size_t) i]) / s.href;
-                e = a > e ? ka * e + (1 - ka) * a : kr * e + (1 - kr) * a;
-                const double dv = std::pow(clampd((e - thr) / (0.25 - thr), 0, 1), 0.7);
-                drive_[(size_t) i] = dv;
-                mx = std::max(mx, dv);
+                for (int i = 0; i < n; ++i)
+                {
+                    mix_[(size_t) i] += head_[(size_t) i];
+                    ownOut[i] += head_[(size_t) i];           // the snare's own sympathetic ring (after its drive was taken)
+                    const double a = std::fabs(head_[(size_t) i]) / s.href;
+                    e = a > e ? ka * e + (1 - ka) * a : kr * e + (1 - kr) * a;
+                    const double dv = std::pow(clampd((e - thr) / (0.25 - thr), 0, 1), 0.7);
+                    drive_[(size_t) i] = dv;
+                    mx = std::max(mx, dv);
+                }
+                s.env = e;
+                if (mx < 1e-6 || noiseless_) continue;
+                std::fill(wire_.begin(), wire_.begin() + n, 0.0);
+                s.wires.processCommon(wire_.data(), n, drive_.data());
             }
-            s.env = e;
-            if (mx < 1e-6 || noiseless_) continue;
-            std::fill(wire_.begin(), wire_.begin() + n, 0.0);
-            s.wires.processCommon(wire_.data(), n, drive_.data());
+            else
+            {
+                // the wires' tone (setWireTone): the air below the head's modes joins the motion
+                // that seats the wires; the driver's frequency sets the bands' gains every 32 samples
+                const DrumData& dd = data_->drums[(size_t) s.drum];
+                const int nb = s.wires.size();
+                const double kl = std::exp(-2 * kPi * kWireAirHz / sr_), kz = std::exp(-1 / (0.012 * sr_));
+                const double air = kWireAirGain * buzz_ * s.href, lvl = std::pow(10.0, kWireLevelDb / 20.0);
+                for (int i = 0; i < n; ++i)
+                {
+                    double x = s.active ? mix_[(size_t) i] - ownOut[i] : 0.0;   // the rest of the kit, as it drove the head
+                    if (s.active)
+                        for (const auto& [d, less] : airLess_) x -= less * outs_[(size_t) d][(size_t) i];   // the bass drums' share
+                    s.air[0] = kl * s.air[0] + (1 - kl) * x;
+                    for (int k = 1; k < 4; ++k) s.air[k] = kl * s.air[k] + (1 - kl) * s.air[k - 1];
+                    mix_[(size_t) i] += head_[(size_t) i];
+                    ownOut[i] += head_[(size_t) i];
+                    const double h = head_[(size_t) i] + air * s.air[3];
+                    s.zc = kz * s.zc + (1 - kz) * (((h > 0) != (s.lastH > 0)) ? 1.0 : 0.0);
+                    s.lastH = h;
+                    const double a = std::fabs(h) / s.href;
+                    e = a > e ? ka * e + (1 - ka) * a : kr * e + (1 - kr) * a;
+                    const double dv = lvl * std::pow(clampd((e - thr) / (0.25 - thr), 0, 1), 0.7);
+                    mx = std::max(mx, dv);
+                    if ((i & 31) == 0)
+                    {
+                        const double f = std::max(40.0, s.zc * 0.5 * sr_);
+                        const double tilt = clampd(kWireTiltDb * std::log2(f / dd.fMain), -4.0, 4.0);
+                        for (int j = 0; j < nb; ++j)
+                        {
+                            const double c = s.bandCen[(size_t) j];
+                            double bump = 0;
+                            for (int hN = 1; hN <= 3; ++hN)
+                            {
+                                const double o = std::log2(c / (f * hN));
+                                bump += std::exp(-o * o / (2 * 0.33 * 0.33)) / hN;
+                            }
+                            s.bandMul[(size_t) j] = std::pow(10.0, (tilt * std::max(0.0, std::log2(c / 2000.0)) + kWireBumpDb * bump) / 20.0);
+                        }
+                    }
+                    double* row = bandEnv_.data() + (size_t) i * (size_t) nb;
+                    for (int j = 0; j < nb; ++j) row[j] = dv * s.bandMul[(size_t) j];
+                }
+                s.env = e;
+                if (mx < 1e-6 || noiseless_) continue;
+                std::fill(wire_.begin(), wire_.begin() + n, 0.0);
+                s.wires.processEnv(wire_.data(), n, bandEnv_.data(), nb);
+            }
             for (int i = 0; i < n; ++i)
             {
                 mix_[(size_t) i] += wire_[(size_t) i];

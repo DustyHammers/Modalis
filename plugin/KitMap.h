@@ -163,7 +163,7 @@ constexpr std::array<RowTrim, 8> kRowTrims { {
     { "tom2_rim", -5.5 },   // -3.7 dBFS before, +2.3 with the 6 dB
     { "tom3_rim", -8.0 },   // -1.4 dBFS before, +4.6 with the 6 dB
     { "tom5_rim", -3.5 },   // -6.8 dBFS before, -0.7 with the 6 dB; -3.5 (was -2.5) with its pan at R 58 (2026-11-27)
-    { "tom6_rim", -3.5 },   // -5.6 dBFS before, +0.4 with the 6 dB
+    { "tom6_rim", -4.0 },   // -5.6 dBFS before, +0.4 with the 6 dB; -4.0 (was -3.5) with the louder snare buzz (2026-11-28, render 99 E)
     { "octo1", -4.0 },      // the octobans (Kris, 2026-11-27)
     { "octo2", -4.0 },
     { "octo3", -4.0 },
