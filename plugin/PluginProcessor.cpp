@@ -174,7 +174,15 @@ TympanisProcessor::TympanisProcessor()
         kit.init(kitData.get());
         kit.setWireTone(true);   // the wires coloured by the drum that rattles them (render 99 E)
         for (const auto& info : kDrums)                         // the bass drums: half the air on the wires
-            if (juce::String(info.key).startsWith("kick")) kit.setWireAir(info.engine, Kit::kWireAirKick);
+        {
+            const juce::String k(info.key);
+            if (k.startsWith("kick")) kit.setWireAir(info.engine, Kit::kWireAirKick);
+            // the floor toms and the gong drum: a little less (Kris, 2026-11-29: "10-15% less")
+            if (k == "tom5" || k == "tom6" || k == "gong")
+            {
+                kit.setWireAir(info.engine, Kit::kWireAirLow);
+            }
+        }
         for (int d = 0; d < kit.numDrums(); ++d)
         {
             kit.drum(d).setVelRangeDb(kVelRangeDb);
@@ -305,6 +313,12 @@ void TympanisProcessor::applyParameters()
                 kit.drum(kDrums[d].engine).setWireTension(v);
                 if (kDrums[d].enginePic >= 0) kit.drum(kDrums[d].enginePic).setWireTension(v);
             }
+        // the Snares switch: off, the snare rings along with the kit at kWiresOffSym (its ring and
+        // buzz very low; Kris, 2026-11-29), at both sizes
+        if (p.snares != nullptr)
+            if (const float v = p.snares->load(); changed(8, v))
+                for (const int e : engines)
+                    if (e >= 0) kit.setSymDrive(e, v > 0.5f ? 1.0 : Kit::kWiresOffSym);
         // Snare Wood Hoops: the Standard's two models (their cross sticks strike the wood from the
         // next hit); the piccolo has die-cast hoops
         if (p.hoops != nullptr)
