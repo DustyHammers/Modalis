@@ -11,6 +11,8 @@
 //   kit-snare1-hit.png      KIT page, Tom 3 selected, the Snare 50 ms after a hit
 //   kit-pedals.png          KIT page at rest: the bass drum pedals
 //   kit-kick-hits.png       KIT page: Kick 1's pedal at its hit, Kick 2's 60 ms after its hit
+//   kit-kick1-beater.png, kit-kick1-beater-low.png, drum-kick1-beater.png, drum-kick1-beater-low.png:
+//                           Kick 1 hit, its beater at the default height and lowered 2" (Beater Height)
 //   kit-kick1-played.png    KIT page: Kick 1 played (selected, not highlighted, its head lit)
 //   kit-kick1-clicked.png   KIT page: then Kick 1 clicked (highlighted)
 //   tuning-tom3.png         TUNING page, Tom 3
@@ -159,6 +161,25 @@ int main (int argc, char** argv)
             save (*k, dir.getChildFile ("kit-kick1-played.png"));
             k->content().selectDrum (drumOf ("kick1"));
             save (*k, dir.getChildFile ("kit-kick1-clicked.png"));
+        }
+        {
+            // the bass drums' Beater Height (Kris, 2026-11-29): Kick 1 hit at the default height
+            // and lowered 2" (its head lit where the beater lands); the DRUM page's knob
+            auto* bh = processor.params.getParameter ("kick1_beater_height");
+            for (const float drop : { 0.0f, 2.0f })
+            {
+                bh->setValueNotifyingHost (bh->convertTo0to1 (-drop));
+                auto k = open (Content::kitPage, drumOf ("tom3"));
+                save (*k, dir.getChildFile ("scratch.png"));   // built first: a hit lands on a built view
+                k->content().showHit (rowOf ("kick1"), 1.0f, 0.0);
+                save (*k, dir.getChildFile (drop == 0.0f ? "kit-kick1-beater.png" : "kit-kick1-beater-low.png"));
+                auto dk = open (Content::drumPage, drumOf ("kick1"));
+                save (*dk, dir.getChildFile ("scratch.png"));
+                dk->content().showHit (rowOf ("kick1"), 1.0f, 0.0);
+                save (*dk, dir.getChildFile (drop == 0.0f ? "drum-kick1-beater.png" : "drum-kick1-beater-low.png"));
+            }
+            bh->setValueNotifyingHost (bh->getDefaultValue());
+            dir.getChildFile ("scratch.png").deleteFile();
         }
         e->content().showHit (rowOf ("kick1"), 1.0f, 0.0);
         e->content().showHit (rowOf ("kick2"), 1.0f, 0.06);

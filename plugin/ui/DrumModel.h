@@ -105,6 +105,8 @@ public:
 
     // The angle (about the axis, from u) of the head's point nearest the camera.
     double nearAngle() const noexcept { return near; }
+    // The head's angle straight up (a kick's beater lands there).
+    double upAngle() const noexcept { return up; }
     // Screen bounds of the mesh at rest, design units.
     float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
     // On screen, the flex moves a point at most this far (design units) per unit of displacement.
@@ -118,7 +120,7 @@ private:
     bool clear = false;
     double bright = 1;
     int ringStep = 1, pointStep = 1;
-    double near = 0;
+    double near = 0, up = 1.5707963267948966;
     std::vector<V3> rest; // kRings x kPoints
     std::vector<Pt> restScreen;
 };
@@ -136,7 +138,13 @@ struct DrumSpec
     double headR = 0;
     bool snaresOff = false; // a snare: its throw-off's lever down (the SNARES switch off)
     bool woodHoops = false; // a snare: maple wood hoops (the Snare's HOOPS switch)
+    double beaterDrop = 0;  // a kick: its pedal's beater lowered this far (inches; its Beater Height)
 };
+
+// A kick's beater on its batter head: how far from the centre it lands (a fraction of the head's
+// radius), straight above it, with the beater lowered dropIn (Kris, 2026-11-29: it lands in one
+// place; its height is the Beater Height parameter).
+double beaterRadius (double headDiameterIn, double dropIn);
 
 // A drum drawn by a camera: its lines (without the batter head's mesh), the hull of its body
 // (masks the side layer) and of its silhouette (the KIT page's clicks), what it hides on the KIT

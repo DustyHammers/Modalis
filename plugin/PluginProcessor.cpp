@@ -90,6 +90,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout TympanisProcessor::createLay
         if (kDrums[d].strikePos)
             group->addChild(std::make_unique<P>(juce::ParameterID { pid(d, "strike_pos"), 1 }, name + " Strike Position",
                 juce::NormalisableRange<float>(0.0f, 0.95f, 0.005f), 0.35f));
+        else
+            // the bass drums: Beater Height (Kris, 2026-11-29), the beater lowered 0 .. 2" from
+            // where it is (the default); it lands straight above the head's centre
+            group->addChild(std::make_unique<P>(juce::ParameterID { pid(d, "beater_height"), 1 }, name + " Beater Height",
+                juce::NormalisableRange<float>(-2.0f, 0.0f, 0.25f), 0.0f, A().withLabel("in")));
         // Size: the shell's depth (Kris, 2026-11-25), -4 .. +2" in 1" steps (the floor toms -6 .. 0,
         // Kris 2026-11-28); it plays on Toms 1-4 and the floor toms
         // only (on the other drums it stays, greyed out in the editor, and changes nothing)
@@ -135,6 +140,7 @@ TympanisProcessor::TympanisProcessor()
         p.lug = params.getRawParameterValue(pid(d, "lug_detune"));
         p.decay = params.getRawParameterValue(pid(d, "decay"));
         p.strike = kDrums[d].strikePos ? params.getRawParameterValue(pid(d, "strike_pos")) : nullptr;
+        p.beater = kDrums[d].strikePos ? nullptr : params.getRawParameterValue(pid(d, "beater_height"));
         p.size = params.getRawParameterValue(pid(d, "size"));
         p.shell = params.getRawParameterValue(pid(d, "shell"));
         p.level = params.getRawParameterValue(pid(d, "level"));
@@ -285,6 +291,9 @@ void TympanisProcessor::applyParameters()
         if (const float v = p.decay->load(); changed(2, v)) each([&](Drum& dr) { dr.setDecay(v); });
         if (p.strike != nullptr)
             if (const float v = p.strike->load(); changed(3, v)) each([&](Drum& dr) { dr.setStrikePos(v); });
+        // a bass drum's Beater Height: lowered, the beater lands nearer the centre (Kris, 2026-11-29)
+        if (p.beater != nullptr)
+            if (const float v = p.beater->load(); changed(9, v)) each([&](Drum& dr) { dr.setKickStrike(kickStrikeScale(-v)); });
         // the head's size is the recorded one (Size no longer scales it); Size is the shell's depth
         // (the shell's own modes follow it: Kit::setShellDepth)
         if (const float v = p.size->load(); changed(4, v))

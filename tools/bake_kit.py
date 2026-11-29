@@ -123,20 +123,25 @@ def bake_drum(key, model):
             raise SystemExit(f'{model}: {a} click_gain != 0 is not supported by the C++ engine')
     K = len(d.mode_kind)
 
-    # strike-position gain grids, per articulation that uses one (head and rim; never side sticks
-    # or bass drums): _strike_gain uses the articulation's own amplitudes and decays
+    # strike-position gain grids, per articulation that uses one (head and rim; never side sticks):
+    # _strike_gain uses the articulation's own amplitudes and decays. The bass drums too, for the
+    # plugin's Beater Height (Kris, 2026-11-29): the prototype keeps their beater where it was
+    # sampled (_strike_gain returns 1), so their grid is _strike_gain's as for the other drums, the
+    # kick flag lifted while it is made; at r0 it is 1 (the prototype's and the port check's strike).
     gain_grid = {}
-    if not d.is_kick:
-        for art in arts:
-            if art == 'side': continue
-            d._use_art(art)
-            rows = []
-            for i in range(GRID_N):
-                d.strike_pos = i / 100
-                g = d._strike_gain()
-                rows.append(fl(np.broadcast_to(np.asarray(g, float), (K,))))
-            gain_grid[art] = rows
-        d.strike_pos = d.r0
+    kick = d.is_kick
+    d.is_kick = False
+    for art in arts:
+        if art == 'side': continue
+        d._use_art(art)
+        rows = []
+        for i in range(GRID_N):
+            d.strike_pos = i / 100
+            g = d._strike_gain()
+            rows.append(fl(np.broadcast_to(np.asarray(g, float), (K,))))
+        gain_grid[art] = rows
+    d.is_kick = kick
+    d.strike_pos = d.r0
     d._use_art('head')
     cache = {}
     shape_grid = [fl(shape2_fast(d, i / 100, cache)) for i in range(GRID_N)]

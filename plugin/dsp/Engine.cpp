@@ -205,6 +205,11 @@ void Drum::setStrikePos(double r)
     if (isKick_) return;
     strikePos_ = r < 0 ? d_->r0 : clampd(r, 0, 0.95);
 }
+void Drum::setKickStrike(double scale)
+{
+    if (! isKick_) return;
+    strikePos_ = clampd(d_->r0 * scale, 0, 0.95);
+}
 void Drum::setSize(double inches)
 {
     const double D0 = d_->nativeIn;
@@ -305,7 +310,9 @@ void Drum::gridRow(const std::vector<std::vector<double>>& grid, double r, std::
 void Drum::strikeGain(double r, Art art, std::vector<double>& g) const
 {
     const auto& grid = d_->strikeGainGrid[(size_t) art];
-    if (isKick_ || r == d_->r0 || grid.empty())
+    // the bass drums: their grid plays only through the plugin's Beater Height (setKickStrike;
+    // at r0, as the prototype, 1)
+    if (r == d_->r0 || grid.empty())
     {
         std::fill(g.begin(), g.end(), 1.0);
         return;

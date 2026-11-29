@@ -124,6 +124,18 @@ void WireView::setSnaresOff (const std::array<bool, wire::kDrumCount>& offIn)
     repaint();
 }
 
+// The kicks' Beater Height: the KIT page's pedals (a rebuild).
+void WireView::setBeaterDrops (const std::array<double, wire::kDrumCount>& dropIn)
+{
+    if (dropIn == beaterDrops)
+        return;
+    beaterDrops = dropIn;
+    if (mode == Mode::small)
+        return;
+    needsBuild = true;
+    repaint();
+}
+
 // The Snare's HOOPS switch: as the SNARES switches, a rebuild where the drum shown or the kit changes.
 void WireView::setWoodHoops (const std::array<bool, wire::kDrumCount>& woodIn)
 {
@@ -138,7 +150,7 @@ void WireView::setWoodHoops (const std::array<bool, wire::kDrumCount>& woodIn)
     repaint();
 }
 
-void WireView::strike (int d, float velocity, double rpos, double ageSeconds)
+void WireView::strike (int d, float velocity, double rpos, double ageSeconds, bool beater)
 {
     if (mode == Mode::small)
         return;
@@ -159,9 +171,11 @@ void WireView::strike (int d, float velocity, double rpos, double ageSeconds)
     double near = 0.0;
     if (item >= 0 && (size_t) item < items.size())
         near = items[(size_t) item].drawing.head.nearAngle();
-    const double angle = near + (random.nextDouble() - 0.5) * 1.2;
+    double angle = near + (random.nextDouble() - 0.5) * 1.2;
+    if (beater)   // a kick: where its beater is, every hit (Kris, 2026-11-29)
+        angle = item >= 0 && (size_t) item < items.size() ? items[(size_t) item].drawing.head.upAngle() : 0.0;
     const double now = juce::Time::getMillisecondCounterHiRes();
-    ActiveHit h { item, now - ageSeconds * 1000.0, (double) juce::jlimit (0.0f, 1.0f, velocity), juce::jlimit (0.0, 1.0, rpos), angle };
+    ActiveHit h { item, now - ageSeconds * 1000.0, (double) juce::jlimit (0.0f, 1.0f, velocity), juce::jlimit (0.0, 1.0, rpos), angle, beater };
     if (numHits < (int) hits.size())
         hits[(size_t) numHits++] = h;
     else
@@ -275,9 +289,12 @@ void WireView::build (float scale)
             if (layout[k].spec.kind == wire::Kind::kick)
             {
                 // its pedal: the fixed parts with the drum; the moving parts over the frame
-                wire::addKickPedal (it.drawing, layout[k].spec, cam, 0.0, 0.0, wire::PedalParts::fixed);
+                auto ks = layout[k].spec;
+                ks.beaterDrop = beaterDrops[(size_t) layout[k].drum];
+                wire::addKickPedal (it.drawing, ks, cam, 0.0, 0.0, wire::PedalParts::fixed);
                 it.pedal = true;
-                it.pedalKick = layout[k].spec;
+                it.pedalKick = ks;
+                it.pedalCam = cam;
             }
             it.drawing.depth += layout[k].depthBias;
             items.push_back (std::move (it));
@@ -300,6 +317,32 @@ void WireView::build (float scale)
         spec.snaresOff = snaresOff[(size_t) juce::jlimit (0, wire::kDrumCount - 1, shownDrum)];
         wire::setWoodHoops (spec, woodHoops[(size_t) juce::jlimit (0, wire::kDrumCount - 1, shownDrum)]);
         it.drawing = wire::drawDrum (spec, fr.cam, 0.0, finish);
+        if (big && spec.kind == wire::Kind::kick)
+        {
+            // a bass drum's pedal on the DRUM page too (Kris, 2026-11-29, mockups 106-107): the drum
+            // and its pedal framed together (the bass drum smaller than at the DRUM page's scale);
+            // the fixed parts with the drum, the moving parts with the frames, as on the KIT page
+            auto ks = spec;
+            ks.beaterDrop = beaterDrops[(size_t) juce::jlimit (0, wire::kDrumCount - 1, shownDrum)];
+            wire::DrumDrawing withPedal = it.drawing;
+            wire::addKickPedal (withPedal, ks, fr.cam, 0.0, 0.0);
+            const auto& D = it.drawing;
+            const double tw = withPedal.x1 - withPedal.x0, th = withPedal.y1 - withPedal.y0;
+            const double sc = std::min ({ 1.0, (kDrumMaxW + 120) / tw, 640.0 / th });
+            const double dcx = 0.5 * (D.x0 + D.x1), dcy = 0.5 * (D.y0 + D.y1);
+            const double tcx = 0.5 * (withPedal.x0 + withPedal.x1), tcy = 0.5 * (withPedal.y0 + withPedal.y1);
+            const wire::Pt c { (float) (kDrumCentre.x - (tcx - dcx) * sc), (float) (395.0 - (tcy - dcy) * sc) };
+            const auto f2 = wire::frameDrum (shownDrum, c, (D.x1 - D.x0) * sc, (D.y1 - D.y0) * sc,
+                                             depthOff[(size_t) juce::jlimit (0, wire::kDrumCount - 1, shownDrum)], wire::Scale::own);
+            auto s2 = f2.spec;
+            it.drawing = wire::drawDrum (s2, f2.cam, 0.0, finish);
+            ks = s2;
+            ks.beaterDrop = beaterDrops[(size_t) juce::jlimit (0, wire::kDrumCount - 1, shownDrum)];
+            wire::addKickPedal (it.drawing, ks, f2.cam, 0.0, 0.0, wire::PedalParts::fixed);
+            it.pedal = true;
+            it.pedalKick = ks;
+            it.pedalCam = f2.cam;
+        }
         items.push_back (std::move (it));
     }
 
@@ -320,7 +363,7 @@ void WireView::build (float scale)
             reach.x0 = reach.y0 = 1e9f;
             reach.x1 = reach.y1 = -1e9f;
             for (double s : { 0.0, 0.5, 1.0 })
-                wire::addKickPedal (reach, it.pedalKick, wire::kitCamera(), 1.0, s, wire::PedalParts::moving);
+                wire::addKickPedal (reach, it.pedalKick, it.pedalCam, 1.0, s, wire::PedalParts::moving);
             it.pedalBox = pixelBox (reach.x0, reach.y0, reach.x1, reach.y1, 10.0f);
             it.pedalKeepReady = false;
             it.pedalDrawn = 0.0;
@@ -374,7 +417,10 @@ void WireView::build (float scale)
                 if (items[j].kitIndex == k)
                 {
                     hits[(size_t) i].item = (int) j;
-                    hits[(size_t) i].angle += items[j].drawing.head.nearAngle();
+                    if (hits[(size_t) i].beater)
+                        hits[(size_t) i].angle = items[j].drawing.head.upAngle();
+                    else
+                        hits[(size_t) i].angle += items[j].drawing.head.nearAngle();
                 }
         }
     stillMs = juce::Time::getMillisecondCounterHiRes() - t0;
@@ -535,14 +581,19 @@ void WireView::drawFrame (double nowMs)
     if (mode == Mode::drum)
     {
         // one head, always drawn: over the still drawing in its box, and the rest of the last
-        // frame's box back to the still drawing
+        // frame's box back to the still drawing; a bass drum's pedal over it (Kris, 2026-11-29)
         for (int k = 0; k < numHits; ++k)
             mine[(size_t) k] = hits[(size_t) k];
+        const bool ped = ! items.empty() && items[0].pedal && ! items[0].pedalBox.isEmpty();
+        if (ped)
+            restore (items[0].pedalBox);
         const auto b = items.empty() ? juce::Rectangle<int>() : overlay (0, mine.data(), numHits, nowMs, true);
         for (const auto& old : drawnBoxes)
         {
             juce::RectangleList<int> rest (old);
             rest.subtract (b);
+            if (ped)
+                rest.subtract (items[0].pedalBox);
             for (const auto& r : rest)
                 restore (r);
         }
@@ -552,6 +603,12 @@ void WireView::drawFrame (double nowMs)
         drawnBoxes.clear();
         if (! b.isEmpty())
             drawnBoxes.push_back (b);
+        if (ped)
+        {
+            drawPedal (0, pedalSwingOf (0, nowMs));
+            dirty = dirty.getUnion (items[0].pedalBox);
+            drawnBoxes.push_back (items[0].pedalBox);
+        }
         if (! dirty.isEmpty())
             repaint ((dirty.toFloat() / builtScale).getSmallestIntegerContainer().expanded (1));
         frameMs = juce::Time::getMillisecondCounterHiRes() - t0;
@@ -613,7 +670,7 @@ void WireView::drawPedal (size_t i, double swing)
         it.pedalKeepReady = true;
     }
     wire::DrumDrawing parts;
-    wire::addKickPedal (parts, it.pedalKick, wire::kitCamera(), (int) i == selItem ? 1.0 : 0.0, swing, wire::PedalParts::moving);
+    wire::addKickPedal (parts, it.pedalKick, it.pedalCam, (int) i == selItem ? 1.0 : 0.0, swing, wire::PedalParts::moving);
     boxCanvas (b);
     canvas.draw (parts.segments, false);
     canvas.bloom();

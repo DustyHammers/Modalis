@@ -1226,6 +1226,8 @@ Content::Content (TympanisProcessor& p)
           { "level", true, { 787.0f, 881.0f }, "LEVEL", "-", "+", false },
           { "pan", true, { 1087.0f, 881.0f }, "PAN", "L", "R", true },
           { "strike_pos", true, { 1349.0f, 642.0f }, "STRIKE POSITION", "CENTER", "RIM", false },
+          // the bass drums in Strike Position's place (Kris, 2026-11-29)
+          { "beater_height", true, { 1349.0f, 642.0f }, "BEATER HEIGHT", "-2\"", "0", false },
           { "main_volume", false, { 1350.0f, 881.0f }, "MAIN VOLUME", "-", "+", false },
       } }
 {
@@ -1430,7 +1432,8 @@ void Content::showPage (int pg)
     drumBox->setVisible (drumP || tuneP);
     drumBox->setBounds (tuneP ? kDrumBox.translated (0, kTuneDrumDy) : kDrumBox);
     for (size_t i = 0; i < knobs.size(); ++i)
-        knobs[i]->setVisible (drumP && (juce::String (knobSpecs[i].suffix) != "strike_pos" || kDrums[(size_t) drum].strikePos));
+        knobs[i]->setVisible (drumP && (juce::String (knobSpecs[i].suffix) != "strike_pos" || kDrums[(size_t) drum].strikePos)
+                              && (juce::String (knobSpecs[i].suffix) != "beater_height" || ! kDrums[(size_t) drum].strikePos));
     for (size_t b = 0; b < noteBoxes.size(); ++b)
         noteBoxes[b]->setVisible (drumP && b < drumRows.size());
     for (size_t i = 0; i < drumTuneRows.size(); ++i)
@@ -1499,6 +1502,8 @@ void Content::attachDrum()
         const auto& spec = knobSpecs[i];
         if (spec.perDrum && juce::String (spec.suffix) == "strike_pos" && ! kDrums[(size_t) drum].strikePos)
             continue; // the bass drums have none
+        if (spec.perDrum && juce::String (spec.suffix) == "beater_height" && kDrums[(size_t) drum].strikePos)
+            continue; // the bass drums only
         const juce::String id = spec.perDrum ? paramId (spec.suffix) : juce::String (spec.suffix);
         knobAttachments[i] = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (processor.params, id, *knobs[i]);
         if (auto* prm = processor.params.getParameter (id))
@@ -1605,15 +1610,24 @@ void Content::showHit (int row, float velocity, double ageSeconds)
     const auto& nr = kRows[(size_t) row];
     const double now = juce::Time::getMillisecondCounterHiRes();
     litUntilMs[(size_t) row] = now + 250.0 + 250.0 * velocity - ageSeconds * 1000.0;
-    // where the stick lands: the head at its Strike Position (a bass drum's beater near the
-    // centre), a rim shot at the edge, a side stick at the edge and softer
+    // where the stick lands: the head at its Strike Position, a bass drum's beater where it is
+    // (straight above the centre, by its Beater Height: Kris, 2026-11-29), a rim shot at the edge,
+    // a side stick at the edge and softer
     double rpos = 0.3;
     float v = velocity;
+    bool beater = false;
     if (nr.art == Art::Head)
     {
         if (kDrums[(size_t) nr.drum].strikePos)
+        {
             if (auto* s = processor.params.getRawParameterValue (juce::String (kDrums[(size_t) nr.drum].key) + "_strike_pos"))
                 rpos = s->load();
+        }
+        else if (auto* b = processor.params.getRawParameterValue (juce::String (kDrums[(size_t) nr.drum].key) + "_beater_height"))
+        {
+            rpos = wire::beaterRadius (kDrums[(size_t) nr.drum].sizeIn, -b->load());
+            beater = true;
+        }
     }
     else if (nr.art == Art::Rim)
         rpos = 0.97;
@@ -1623,10 +1637,10 @@ void Content::showHit (int row, float velocity, double ageSeconds)
         v *= 0.5f;
     }
     if (page == drumPage)
-        drumView->strike (nr.drum, v, rpos, ageSeconds);
+        drumView->strike (nr.drum, v, rpos, ageSeconds, beater);
     else if (page == kitPage)
     {
-        kitView->strike (nr.drum, v, rpos, ageSeconds);
+        kitView->strike (nr.drum, v, rpos, ageSeconds, beater);
         kitHitDrum = nr.drum; // refresh() selects it (Kris, 2026-11-26)
     }
 }
@@ -1687,6 +1701,15 @@ void Content::refresh()
         drumView->setWoodHoops (wood);
         kitView->setWoodHoops (wood);
         smallView->setWoodHoops (wood);
+    }
+    {
+        // the bass drums' Beater Height: the KIT page's pedals follow it
+        std::array<double, kDrums.size()> drops {};
+        for (size_t d = 0; d < kDrums.size(); ++d)
+            if (auto* b = processor.params.getRawParameterValue (juce::String (kDrums[d].key) + "_beater_height"))
+                drops[d] = -b->load();
+        kitView->setBeaterDrops (drops);
+        drumView->setBeaterDrops (drops);
     }
 
     const double now = juce::Time::getMillisecondCounterHiRes();

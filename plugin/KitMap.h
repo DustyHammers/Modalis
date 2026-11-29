@@ -36,6 +36,16 @@ struct EngineDrum
     const char* key;     // bake key (resources/bake/<key>.bake.json)
     double sizeIn;       // the bake's native_in
 };
+// A bass drum's Beater Height (Kris, 2026-11-29): its beater lands 4.6" above a 22" head's centre
+// at the default height (the pedal as drawn: its axle 7.3" up, the shaft 8.4" long, the hit 9
+// degrees past upright); lowered dropIn, nearer the centre. The strike radius as a fraction of
+// the default's.
+inline double kickStrikeScale(double dropIn, double headDiameterIn = 22.0)
+{
+    const double up = 7.3 + 8.4 * 0.98768834059513777 - 0.5 * headDiameterIn;   // cos 9 degrees
+    return (up - dropIn) / up;
+}
+
 constexpr std::array<EngineDrum, 19> kEngineDrums { {
     { "kick1", 22 }, { "kick2", 22 }, { "snare1", 14 }, { "snare2", 14 }, { "snare4", 10 }, { "snare4_off", 10 },
     { "tom1", 10 }, { "tom2", 12 }, { "tom3", 13 }, { "tom4", 14 }, { "tom5", 16 }, { "tom6", 18 },
