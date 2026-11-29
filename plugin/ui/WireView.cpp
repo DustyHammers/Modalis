@@ -77,11 +77,13 @@ void WireView::setFinish (wire::Finish f)
     repaint();
 }
 
-void WireView::setDrum (int d)
+void WireView::setDrum (int d, bool hl)
 {
-    if (d == shownDrum)
+    if (d == shownDrum && (mode != Mode::kit || hl == highlight))
         return;
+    const bool sameDrum = d == shownDrum;
     shownDrum = d;
+    highlight = hl;
     if (mode == Mode::kit)
     {
         // only the selection's highlight changes
@@ -89,6 +91,8 @@ void WireView::setDrum (int d)
             applySelection();
         return;
     }
+    if (sameDrum)
+        return;
     numHits = 0; // another drum: the last one's hits go
     needsBuild = true;
     repaint();
@@ -390,7 +394,7 @@ void WireView::applySelection()
         }
     selItem = -1;
     selBox = {};
-    const int k = wire::kitItemForDrum (shownDrum);
+    const int k = highlight ? wire::kitItemForDrum (shownDrum) : -1;
     for (size_t i = 0; i < items.size(); ++i)
         if (k >= 0 && items[i].kitIndex == k)
             selItem = (int) i;

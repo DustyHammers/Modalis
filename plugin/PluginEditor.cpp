@@ -1461,15 +1461,21 @@ void Content::setFinish (int f)
         finishButtons[i]->setChosen ((int) i == f);
 }
 
-void Content::selectDrum (int d)
+void Content::selectDrum (int d, bool fromPlay)
 {
     d = juce::jlimit (0, (int) kDrums.size() - 1, d);
     if (d == drum)
+    {
+        if (! fromPlay)
+            kitView->setDrum (d, true);   // clicked: highlighted, even if playing it had selected it
         return;
+    }
     drum = d;
     processor.setSelectedDrum (d);
     drumView->setDrum (d);
-    kitView->setDrum (d);
+    // the KIT page highlights a drum clicked or chosen, not one played (Kris, 2026-11-28: the bass
+    // drums lit up as they were played); its head lights on the hit as before
+    kitView->setDrum (d, ! fromPlay);
     smallView->setDrum (d);
     drumBox->setText (drumTitle (d));
     drumRows.clear();
@@ -1633,7 +1639,7 @@ void Content::refresh()
     // the KIT page: a drum played becomes the selected drum (the last one this tick), so the DRUM
     // page shows it; not while a menu is open (selecting closes it)
     if (kitHitDrum >= 0 && popup == nullptr)
-        selectDrum (kitHitDrum);
+        selectDrum (kitHitDrum, true);
 
     // Size (the shell's depth) on Toms 1-4 and the floor toms: the drawings follow it
     std::array<double, kDrums.size()> depthOff {};
