@@ -173,6 +173,8 @@ TympanisProcessor::TympanisProcessor()
         }
         kit.init(kitData.get());
         kit.setWireTone(true);   // the wires coloured by the drum that rattles them (render 99 E)
+        for (const auto& info : kDrums)                         // the bass drums: half the air on the wires
+            if (juce::String(info.key).startsWith("kick")) kit.setWireAir(info.engine, Kit::kWireAirKick);
         for (int d = 0; d < kit.numDrums(); ++d)
         {
             kit.drum(d).setVelRangeDb(kVelRangeDb);

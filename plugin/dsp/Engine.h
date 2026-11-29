@@ -243,9 +243,12 @@ public:
     //    air: the kit low-passed (four one-poles at kWireAirHz) x kWireAirGain x the buzz joins the
     //    motion that seats the wires (the wires only: the head's ring is as before);
     //  - the wires kWireLevelDb up (the tone's level match).
+    // setWireAir: a drum's share in that air (1 by default); the plugin gives the bass drums
+    // kWireAirKick (Kris, 2026-11-28: they rattled the wires far too much, halved).
     static constexpr double kWireTiltDb = 3.0, kWireBumpDb = 3.0, kWireAirGain = 0.15, kWireAirHz = 150.0,
-                            kWireLevelDb = 1.0;
+                            kWireLevelDb = 1.0, kWireAirKick = 0.5;
     void setWireTone(bool on) { wireTone_ = on; }
+    void setWireAir(int drum, double share);
     // A snare's sympathetic head ring and wire buzz on or off (on by default, as in the prototype,
     // where every snare rings along). The plugin turns off the models of the Snare size not chosen
     // (Kris, 2026-11-28: STANDARD or PICCOLO), so only one main snare rings along. Off, nothing
@@ -318,6 +321,7 @@ private:
     std::vector<std::vector<double>> outs_;
     std::vector<double> mix_, head_, drive_, wire_, bandEnv_;
     bool wireTone_ = false;
+    std::vector<std::pair<int, double>> airLess_;   // drums with less than a full share in the air: (drum, 1 - share)
     std::vector<double> gainL_, gainR_, targetL_, targetR_;
     // the stereo image's far channel, per drum: the pan, its delay line, the high cut's state
     std::vector<double> panNow_, panTarget_, farLp_, far_;

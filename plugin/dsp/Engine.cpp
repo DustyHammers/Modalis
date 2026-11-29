@@ -943,6 +943,12 @@ void Kit::init(const KitData* data, bool restrikeDamp, bool variation, int chunk
     shell_.assign(drums_.size(), Shell {});
 }
 
+void Kit::setWireAir(int drum, double share)
+{
+    airLess_.erase(std::remove_if(airLess_.begin(), airLess_.end(), [drum](const auto& p) { return p.first == drum; }), airLess_.end());
+    if (share != 1.0) airLess_.push_back({ drum, 1.0 - share });
+}
+
 void Kit::setSymActive(int drum, bool on)
 {
     for (auto& s : sym_)
@@ -1234,7 +1240,9 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
                 const double air = kWireAirGain * buzz_ * s.href, lvl = std::pow(10.0, kWireLevelDb / 20.0);
                 for (int i = 0; i < n; ++i)
                 {
-                    const double x = s.active ? mix_[(size_t) i] - ownOut[i] : 0.0;   // the rest of the kit, as it drove the head
+                    double x = s.active ? mix_[(size_t) i] - ownOut[i] : 0.0;   // the rest of the kit, as it drove the head
+                    if (s.active)
+                        for (const auto& [d, less] : airLess_) x -= less * outs_[(size_t) d][(size_t) i];   // the bass drums' share
                     s.air[0] = kl * s.air[0] + (1 - kl) * x;
                     for (int k = 1; k < 4; ++k) s.air[k] = kl * s.air[k] + (1 - kl) * s.air[k - 1];
                     mix_[(size_t) i] += head_[(size_t) i];
