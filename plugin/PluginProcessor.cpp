@@ -327,9 +327,9 @@ void TympanisProcessor::applyParameters()
             if (e >= 0) kit.setDrumImage(e, g, p.pan->load());
     }
     const float b = buzzParam->load();
-    // Snare Buzz 0 .. 1 drives the engine's 0 .. 2: the default 0.5 is the engine's 1, as Kris chose
-    // it (2026-11-28, render 99 E at full: "these settings will be 50%")
-    if (! juce::exactlyEqual(b, lastBuzz)) { kit.setSnareBuzz(2.0 * b); lastBuzz = b; }
+    // Snare Buzz 0 .. 1 drives the engine's 0 .. 1.1: the default 0.5 is the engine's 0.55 (Kris,
+    // 2026-11-29, render 102 D: "too much at default", reined in from 2.0, render 99 E)
+    if (! juce::exactlyEqual(b, lastBuzz)) { kit.setSnareBuzz(kBuzzScale * b); lastBuzz = b; }
 }
 
 void TympanisProcessor::clearClashes(int keepRow)

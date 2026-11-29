@@ -115,6 +115,8 @@ public:
     static constexpr double kVelRangeDb = 24.0;
     // Level and Main Volume: -60 dB at the bottom of the range means off.
     static constexpr float kLevelMinDb = -60.0f, kLevelMaxDb = 6.0f;
+    // Snare Buzz 0 .. 1 x this: the engine's buzz (Kris, 2026-11-29, render 102 D)
+    static constexpr double kBuzzScale = 1.1;
 
     // Test only (tools/tympanis_hosttest): render the drums through a pool of `threads` threads,
     // the audio thread included, from the next prepareToPlay; timingSamples > 0 keeps the pool's

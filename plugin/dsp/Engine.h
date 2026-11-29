@@ -244,9 +244,10 @@ public:
     //    motion that seats the wires (the wires only: the head's ring is as before);
     //  - the wires kWireLevelDb up (the tone's level match).
     // setWireAir: a drum's share in that air (1 by default); the plugin gives the bass drums
-    // kWireAirKick (Kris, 2026-11-28: they rattled the wires far too much, halved).
+    // kWireAirKick (Kris, 2026-11-28: they rattled the wires far too much, halved; 2026-11-29,
+    // render 102 D: 0.2, "over emphasized on Kicks").
     static constexpr double kWireTiltDb = 3.0, kWireBumpDb = 3.0, kWireAirGain = 0.15, kWireAirHz = 150.0,
-                            kWireLevelDb = 1.0, kWireAirKick = 0.5;
+                            kWireLevelDb = 1.0, kWireAirKick = 0.2;
     void setWireTone(bool on) { wireTone_ = on; }
     void setWireAir(int drum, double share);
     // A snare's sympathetic head ring and wire buzz on or off (on by default, as in the prototype,

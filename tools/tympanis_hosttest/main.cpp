@@ -255,11 +255,12 @@ int runChecks()
             for (size_t i = 2; i < y.size(); ++i) { const double d2 = (double) y[i] - 2.0 * y[i - 1] + y[i - 2]; e += d2 * d2; }
             return 10 * std::log10(e + 1e-30);
         };
-        // with the tone (Linux): Floor Tom 2 -7.2 dB, Kick 1 -8.8 (its air halved; -3.8 before that);
+        // with the tone (Linux): Floor Tom 2 -7.8 dB, Kick 1 -16.8 at the buzz of render 102 D (2026-11-29;
+        // -7.2 and -8.8 at render 99 E's, -3.8 for Kick 1 before its air was halved);
         // the wire band alone measured 9 and 13 dB under Tom 1's before the tone (render 93 A)
         const double t1 = wires("tom1", 0.5f), ft2 = wires("tom6", 0.5f) - t1, k1 = wires("kick1", 0.5f) - t1;
         check(ft2 > -9.0, "Floor Tom 2 rattles the Snare's wires at the default buzz (wire band " + juce::String(ft2, 1) + " dB against Tom 1's)");
-        check(k1 > -11.0 && k1 < ft2, "Kick 1 rattles them too, less than Floor Tom 2 (half its air; wire band " + juce::String(k1, 1) + " dB against Tom 1's)");
+        check(k1 > -20.0 && k1 < ft2, "Kick 1 rattles them too, less than Floor Tom 2 (a fifth of its air; wire band " + juce::String(k1, 1) + " dB against Tom 1's)");
     }
     {
         // The Snare's Size (Kris, 2026-11-28): STANDARD (default, as before) or PICCOLO, Snare 3 and its
