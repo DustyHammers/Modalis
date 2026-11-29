@@ -128,8 +128,8 @@ int runChecks()
     {
         Host h(44100, 256);
         check(h.p->isKitLoaded(), "baked kit loads" + (h.p->isKitLoaded() ? juce::String() : ": " + h.p->getLoadError()));
-        check(h.p->getParameters().size() == 142,
-              "142 host parameters (15 x tune, lug detune, decay, size (the Snare's Standard / Piccolo), shell resonance, level, pan, velocity sensitivity; 13 x strike position; 2 x beater height; "
+        check(h.p->getParameters().size() == 155,
+              "155 host parameters (15 x tune, lug detune, decay, size (the Snare's Standard / Piccolo), shell resonance, level, pan, velocity sensitivity; 13 x strike position, hit variation; 2 x beater height; "
               "2 x snares on/off, wire tension; the Snare's wood hoops; snare buzz; main volume): "
                   + juce::String(h.p->getParameters().size()));
         check(h.p->params.getParameter("kick1_strike_pos") == nullptr && h.p->params.getParameter("tom1_strike_pos") != nullptr,
@@ -157,6 +157,52 @@ int runChecks()
             check(y2 != y0 && std::abs(10 * std::log10(e2 / e0)) < 3.0,
                   "Beater Height 2\" lower changes Kick 1 subtly (level " + juce::String(10 * std::log10(e2 / e0), 2) + " dB, the difference "
                       + juce::String(10 * std::log10(ed / e0), 1) + " dB under it)");
+        }
+        {
+            // Hit Variation (Kris, 2026-11-29): the snares and toms (not the bass drums), 0 .. 100 %,
+            // default 25 % (the hardwired spread it replaced); only where each hit lands: round the
+            // Strike Position toward the centre or rim, and round the head from the lugs
+            int with = 0;
+            for (const auto& d : kDrums)
+                if (h.p->params.getParameter(juce::String(d.key) + "_hit_variation") != nullptr) ++with;
+            auto* hv = h.p->params.getParameter("tom3_hit_variation");
+            check(with == 13 && h.p->params.getParameter("kick1_hit_variation") == nullptr && h.p->params.getParameter("kick2_hit_variation") == nullptr
+                      && hv != nullptr && std::abs(hv->convertFrom0to1(hv->getDefaultValue()) - 0.25f) < 1e-6f,
+                  "Hit Variation on the 13 snares and toms, not the bass drums (default 25%)");
+            // where 40 Tom 3 hits land (the editor's hit events carry it), Strike Position 0.35
+            auto landed = [](float v, double& sdR, double& maxAngle, std::vector<float>* out = nullptr) {
+                Host hh(44100, 256);
+                hh.set("tom3_hit_variation", v);
+                hh.set("tom3_lug_detune", 0.5f);
+                hh.p->clearHits();
+                std::vector<std::tuple<int64_t, int, int>> ev;
+                for (int i = 0; i < 40; ++i) ev.push_back({ 100 + i * 2000, kRows[(size_t) rowIndex("tom3")].defaultNote, 100 });
+                const auto y = hh.play(ev, 40 * 2000 + 2000, 256);
+                if (out != nullptr) *out = y;
+                TympanisProcessor::HitEvent e {};
+                double s = 0, s2 = 0;
+                int n = 0;
+                maxAngle = 0;
+                while (hh.p->popHit(e)) { s += e.rpos - 0.35; s2 += (double) (e.rpos - 0.35f) * (e.rpos - 0.35f); maxAngle = std::max(maxAngle, (double) std::abs(e.angle)); ++n; }
+                sdR = n > 1 ? std::sqrt(s2 / n) : -1.0;
+                return n;
+            };
+            double sd0, sd25, sd100, a0, a25, a100;
+            std::vector<float> y0, y100;
+            const int n0 = landed(0.0f, sd0, a0, &y0), n25 = landed(0.25f, sd25, a25), n100 = landed(1.0f, sd100, a100, &y100);
+            check(n0 == 40 && sd0 < 1e-6 && a0 < 1e-9, "Hit Variation 0%: every Tom 3 hit lands on its Strike Position, at the same angle");
+            // the same draws each run (one seed), so the spreads scale exactly: 25 % is N(0, 0.015) round
+            // the Strike Position as before; 100 % N(0, 0.3 / 6.5) on the 13" (about 0.3"), and round the
+            // head 0.6 rad (Lug Detune 0.5's own is 0.15 + 0.45 x 0.5)
+            check(n25 == 40 && sd25 > 0.008 && sd25 < 0.03 && a25 > 0.05 && a25 < 1.2,
+                  "Hit Variation 25%: as before (radius spread " + juce::String(sd25, 4) + " over 40 hits, N(0, 0.015); angle up to " + juce::String(a25, 2) + " rad)");
+            check(n100 == 40 && std::abs(sd100 / sd25 - (0.3 / 6.5) / 0.015) < 0.01 && std::abs(a100 / a25 - 0.6 / (0.15 + 0.45 * 0.5)) < 0.01,
+                  "Hit Variation 100%: radius spread " + juce::String(sd100 / sd25, 3) + "x 25%'s (0.3\" on the 13\": " + juce::String((0.3 / 6.5) / 0.015, 3)
+                      + "x), angle " + juce::String(a100 / a25, 3) + "x");
+            double e0 = 0, e1 = 0;
+            for (size_t i = 0; i < y0.size(); ++i) { e0 += (double) y0[i] * y0[i]; e1 += (double) y100[i] * y100[i]; }
+            check(y0 != y100 && std::abs(10 * std::log10(e1 / e0)) < 1.0,
+                  "Hit Variation changes the hits, not the level (" + juce::String(10 * std::log10(e1 / e0), 2) + " dB)");
         }
         check(h.p->getMidiChannel() == kDefaultMidiChannel, "default MIDI channel " + juce::String(kDefaultMidiChannel));
         {
@@ -1032,7 +1078,7 @@ int runChecks()
                   "a new editor opens at most 1104 x 736, at 3:2: " + juce::String(fe ? fe->getWidth() : 0) + " x " + juce::String(fe ? fe->getHeight() : 0));
         }
         ed.reset();
-        check(b.p->getParameters().size() == 142, "the editor adds no parameters (142)");
+        check(b.p->getParameters().size() == 155, "the editor adds no parameters (155)");
     }
     {
         // The drums through a pool (test-only thread count): the same bits as one thread, over a busy

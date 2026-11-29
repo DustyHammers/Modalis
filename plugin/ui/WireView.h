@@ -16,6 +16,7 @@
 #include "WireRaster.h"
 
 #include <array>
+#include <limits>
 #include <functional>
 #include <vector>
 
@@ -62,7 +63,10 @@ public:
     // never). rpos: 0 centre .. 1 edge. ageSeconds: how long ago it struck (tools).
     // beater: a kick's pedal: the hit lands straight up the head at rpos (where its beater is), not
     // near the drummer give or take 35 degrees
-    void strike (int drum, float velocity, double rpos, double ageSeconds = 0.0, bool beater = false);
+    // angleDev: how far round from the point nearest the drummer it landed (rad); NaN: give or take
+    // 35 degrees at random
+    void strike (int drum, float velocity, double rpos, double ageSeconds = 0.0, bool beater = false,
+                 double angleDev = std::numeric_limits<double>::quiet_NaN());
 
     // kit: a click on a drum (KitMap.h index).
     std::function<void (int drum)> onDrumClicked;

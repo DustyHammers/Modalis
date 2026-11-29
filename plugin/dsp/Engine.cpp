@@ -205,6 +205,10 @@ void Drum::setStrikePos(double r)
     if (isKick_) return;
     strikePos_ = r < 0 ? d_->r0 : clampd(r, 0, 0.95);
 }
+void Drum::setHitVariation(double x)
+{
+    hitVar_ = clampd(x, 0, 1);
+}
 void Drum::setKickStrike(double scale)
 {
     if (! isKick_) return;
@@ -410,11 +414,24 @@ void Drum::strike(double vel, Art art)
 
     // ---- hit-to-hit variation
     double tilt = 0, pos = strikePos_;
+    // Hit Variation: the radius's and the angle's spread (at 0.25 exactly as before)
+    const double hv = hitVar_;
+    const double rMax = 0.3 / (0.5 * sizeIn_), sdR = hv <= 0.25 ? 0.015 * (hv / 0.25) : 0.015 + (rMax - 0.015) * ((hv - 0.25) / 0.75);
+    const double wander = hv <= 0.25 ? lugWander_ * (hv / 0.25) : lugWander_ + (0.6 - lugWander_) * ((hv - 0.25) / 0.75);
     if (variation_)
     {
         vel = clampd(vel + 0.02 * vrng_.normal(), 0.0, 1.0);
         tilt = 0.4 * vrng_.normal();                     // dB per octave above 2x the main mode
-        if (! isKick_ && art == Art::Head) pos = clampd(strikePos_ + 0.015 * vrng_.normal(), 0.0, 0.95);
+        if (! isKick_ && art == Art::Head) pos = clampd(strikePos_ + sdR * vrng_.normal(), 0.0, 0.95);
+    }
+    lastPos_ = pos;
+    {
+        // the angle drawn when Lug Detune is off (it is not heard then): its own generator
+        drawRng_ ^= drawRng_ << 13; drawRng_ ^= drawRng_ >> 17; drawRng_ ^= drawRng_ << 5;
+        const double u1 = ((drawRng_ >> 8) + 0.5) / 16777216.0;
+        drawRng_ ^= drawRng_ << 13; drawRng_ ^= drawRng_ >> 17; drawRng_ ^= drawRng_ << 5;
+        const double u2 = ((drawRng_ >> 8) + 0.5) / 16777216.0;
+        lastAngle_ = (variation_ && ! isKick_) ? wander * std::sqrt(-2 * std::log(u1)) * std::cos(2 * kPi * u2) : 0.0;
     }
 
     // ---- layer interpolation
@@ -462,7 +479,9 @@ void Drum::strike(double vel, Art art)
     // new hit's mode amplitudes; with uneven lug tension the split pairs share them by strike angle
     if (lug_ > 0 && S > 0)
     {
-        const double th = d_->lug.theta + (variation_ ? lugWander_ * vrng_.normal() : 0.0);
+        const double dth = variation_ ? wander * vrng_.normal() : 0.0;
+        const double th = d_->lug.theta + dth;
+        if (! isKick_) lastAngle_ = dth;                             // heard: where it landed
         for (size_t s = 0; s < S; ++s)
         {
             const size_t k = (size_t) d_->lug.slots[s];

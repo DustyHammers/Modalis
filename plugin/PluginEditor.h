@@ -50,7 +50,9 @@ public:
 
     // For tools/tympanis_snapshot: a hit on a row as if it had just played (ageSeconds ago), and
     // the page's wireframe view (SETTINGS: the green one's).
-    void showHit (int row, float velocity, double ageSeconds = 0.0);
+    // rpos, angle: where it landed (radius / the head's, rad round from where it was aimed); rpos < 0:
+    // not known (the drum's Strike Position, any angle near the drummer)
+    void showHit (int row, float velocity, double ageSeconds = 0.0, float rpos = -1.0f, float angle = 0.0f);
     WireView* wireView (int page) const;
 
     void paint (juce::Graphics& g) override;
