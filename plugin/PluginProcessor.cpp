@@ -122,6 +122,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout TympanisProcessor::createLay
             levelRange(), 0.0f, A().withLabel("dB").withStringFromValueFunction(dbText)));
         group->addChild(std::make_unique<P>(juce::ParameterID { pid(d, "pan"), 1 }, name + " Pan",
             juce::NormalisableRange<float>(-1.0f, 1.0f, 0.01f), defaultPan(kDrums[d].key)));
+        // Rim Shots by Velocity (Kris, 2026-11-29): for a single-zone pad, the head's notes at
+        // velocity 120-127 play the drum's rim shot at that velocity; the drums with a rim shot only
+        if (rimRowOf((int) d) >= 0)
+            group->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { pid(d, "rim_by_vel"), 1 }, name + " Rim Shots by Velocity", false,
+                juce::AudioParameterBoolAttributes().withStringFromValueFunction([](bool on, int) { return juce::String(on ? "On" : "Off"); })));
         group->addChild(std::make_unique<P>(juce::ParameterID { pid(d, "vel_sens"), 1 }, name + " Velocity Sensitivity",
             juce::NormalisableRange<float>(0.0f, 1.0f, 0.01f), 1.0f,
             A().withStringFromValueFunction(percentText)
@@ -153,6 +158,7 @@ TympanisProcessor::TympanisProcessor()
         p.level = params.getRawParameterValue(pid(d, "level"));
         p.pan = params.getRawParameterValue(pid(d, "pan"));
         p.velSens = params.getRawParameterValue(pid(d, "vel_sens"));
+        p.rimByVel = rimRowOf((int) d) >= 0 ? params.getRawParameterValue(pid(d, "rim_by_vel")) : nullptr;
         p.snares = kDrums[d].engineOff >= 0 ? params.getRawParameterValue(pid(d, "snares")) : nullptr;
         p.wire = kDrums[d].engineOff >= 0 ? params.getRawParameterValue(pid(d, "wire_tension")) : nullptr;
         p.hoops = params.getRawParameterValue(pid(d, "hoops"));   // null but on the Snare
@@ -537,6 +543,10 @@ void TympanisProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
             {
                 const auto& dp = drumParams[(size_t) kRows[r].drum];
                 const auto& info = kDrums[(size_t) kRows[r].drum];
+                // Rim Shots by Velocity: a head note at 120-127 plays the rim shot, at that velocity
+                if (kRows[r].art == Art::Head && dp.rimByVel != nullptr && dp.rimByVel->load() >= 0.5f
+                    && msg.getVelocity() >= kRimFromVelocity)
+                    r = (size_t) rimRowOf(kRows[r].drum);
                 const float s = dp.velSens->load();
                 const float v = kVelocityFloor + s * (msg.getFloatVelocity() - kVelocityFloor);
                 // the Snares switch (and the Snare's Size) picks the model a new hit plays; what

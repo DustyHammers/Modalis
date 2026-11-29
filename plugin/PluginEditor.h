@@ -24,6 +24,7 @@ class NoteBox;
 class TabButton;
 class TuneRow;
 class FooterButton;
+class MiniSwitch;
 class FinishButton;
 class PresetBox;
 
@@ -143,6 +144,8 @@ private:
     std::vector<std::unique_ptr<TuneRow>> drumTuneRows;
     std::unique_ptr<TuneRow> snaresRow, wireRow; // the Snares switch and Wire Tension (snares only)
     std::unique_ptr<TuneRow> hoopsRow;           // the Snare's HOOPS switch (the Snare only)
+    std::unique_ptr<MiniSwitch> rimSwitch;      // Rim Shots by Velocity, under VELOCITY SENSITIVITY (the drums with a rim shot)
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> rimAttachment;
     std::unique_ptr<TuneRow> sizeSwitchRow;      // the Snare's SIZE switch, STANDARD / PICCOLO (enginePic)
     std::array<std::unique_ptr<TuneRow>, 2> kitTuneRows;
     std::unique_ptr<FooterButton> resetDrumButton, resetAllButton;
