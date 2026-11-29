@@ -900,6 +900,13 @@ int runChecks()
                 Host f(44100, 256);
                 f.p->setStateInformation(mf.getData(), (int) mf.getSize());
                 check(f.p->drumFinish() == 2, "state: Brown Fade restored");
+                // Violet Shade (Kris, 2026-11-28, mockup 101 A)
+                c.p->setDrumFinish(3);
+                juce::MemoryBlock mv;
+                c.p->getStateInformation(mv);
+                Host v(44100, 256);
+                v.p->setStateInformation(mv.getData(), (int) mv.getSize());
+                check(v.p->drumFinish() == 3, "state: Violet Shade restored");
             }
             // a session saved before the finish existed: green
             auto xml = juce::AudioProcessor::getXmlFromBinary(mc.getData(), (int) mc.getSize());
@@ -911,7 +918,7 @@ int runChecks()
             check(b.p->drumFinish() == 0, "state: a session with no finish saved opens green");
             d.p->setEditorPage(7);
             d.p->setDrumFinish(5);
-            check(d.p->editorPage() == 3 && d.p->drumFinish() == 2, "editor page and finish are clamped to 0-3 and 0-2");
+            check(d.p->editorPage() == 3 && d.p->drumFinish() == 3, "editor page and finish are clamped to 0-3 and 0-3");
             d.p->setDrumFinish(1);
             d.p->setEditorPage(3);
             std::unique_ptr<juce::AudioProcessorEditor> de(d.p->createEditor());

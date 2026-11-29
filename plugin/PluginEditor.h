@@ -118,8 +118,8 @@ private:
 
     // SETTINGS page: the two finishes, each a box with Tom 3 drawn in it; a click chooses
     int finish = 0;
-    std::array<std::unique_ptr<FinishButton>, 3> finishButtons;
-    std::array<std::unique_ptr<WireView>, 3> finishViews;
+    std::array<std::unique_ptr<FinishButton>, 4> finishButtons;
+    std::array<std::unique_ptr<WireView>, 4> finishViews;
     // SETTINGS page: the MIDI MAP: a note box per row in a grid (drums down, articulations
     // across), the PRESET box and SAVE AS... (Kris, 2026-11-26, mockups approved)
     std::vector<std::unique_ptr<NoteBox>> gridBoxes;

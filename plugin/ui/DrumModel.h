@@ -160,7 +160,8 @@ enum class Finish
 {
     green,
     natural,   // Antique Maple
-    fade       // Brown Fade
+    fade,      // Brown Fade
+    violet     // Violet Shade
 };
 
 // sel: 1 for the selected drum on the KIT page (35 % brighter), else 0. The shell is drawn as
