@@ -174,7 +174,15 @@ TympanisProcessor::TympanisProcessor()
         kit.init(kitData.get());
         kit.setWireTone(true);   // the wires coloured by the drum that rattles them (render 99 E)
         for (const auto& info : kDrums)                         // the bass drums: half the air on the wires
-            if (juce::String(info.key).startsWith("kick")) kit.setWireAir(info.engine, Kit::kWireAirKick);
+        {
+            const juce::String k(info.key);
+            if (k.startsWith("kick")) kit.setWireAir(info.engine, Kit::kWireAirKick);
+            // the floor toms and the gong drum: a little less (Kris, 2026-11-29: "10-15% less")
+            if (k == "tom5" || k == "tom6" || k == "gong")
+            {
+                kit.setWireAir(info.engine, Kit::kWireAirLow);
+            }
+        }
         for (int d = 0; d < kit.numDrums(); ++d)
         {
             kit.drum(d).setVelRangeDb(kVelRangeDb);
@@ -305,6 +313,12 @@ void TympanisProcessor::applyParameters()
                 kit.drum(kDrums[d].engine).setWireTension(v);
                 if (kDrums[d].enginePic >= 0) kit.drum(kDrums[d].enginePic).setWireTension(v);
             }
+        // the Snares switch: off, the snare rings along with the kit at kWiresOffSym (its ring and
+        // buzz very low; Kris, 2026-11-29), at both sizes
+        if (p.snares != nullptr)
+            if (const float v = p.snares->load(); changed(8, v))
+                for (const int e : engines)
+                    if (e >= 0) kit.setSymDrive(e, v > 0.5f ? 1.0 : Kit::kWiresOffSym);
         // Snare Wood Hoops: the Standard's two models (their cross sticks strike the wood from the
         // next hit); the piccolo has die-cast hoops
         if (p.hoops != nullptr)
@@ -327,9 +341,9 @@ void TympanisProcessor::applyParameters()
             if (e >= 0) kit.setDrumImage(e, g, p.pan->load());
     }
     const float b = buzzParam->load();
-    // Snare Buzz 0 .. 1 drives the engine's 0 .. 2: the default 0.5 is the engine's 1, as Kris chose
-    // it (2026-11-28, render 99 E at full: "these settings will be 50%")
-    if (! juce::exactlyEqual(b, lastBuzz)) { kit.setSnareBuzz(2.0 * b); lastBuzz = b; }
+    // Snare Buzz 0 .. 1 drives the engine's 0 .. 1.1: the default 0.5 is the engine's 0.55 (Kris,
+    // 2026-11-29, render 102 D: "too much at default", reined in from 2.0, render 99 E)
+    if (! juce::exactlyEqual(b, lastBuzz)) { kit.setSnareBuzz(kBuzzScale * b); lastBuzz = b; }
 }
 
 void TympanisProcessor::clearClashes(int keepRow)

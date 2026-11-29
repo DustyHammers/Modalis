@@ -244,11 +244,19 @@ public:
     //    motion that seats the wires (the wires only: the head's ring is as before);
     //  - the wires kWireLevelDb up (the tone's level match).
     // setWireAir: a drum's share in that air (1 by default); the plugin gives the bass drums
-    // kWireAirKick (Kris, 2026-11-28: they rattled the wires far too much, halved).
+    // kWireAirKick (Kris, 2026-11-28: they rattled the wires far too much, halved; 2026-11-29,
+    // render 102 D: 0.2, "over emphasized on Kicks"), the floor toms and the gong drum kWireAirLow
+    // (2026-11-29: "10-15% less"; their wire band 1.2-1.3 dB down).
     static constexpr double kWireTiltDb = 3.0, kWireBumpDb = 3.0, kWireAirGain = 0.15, kWireAirHz = 150.0,
-                            kWireLevelDb = 1.0, kWireAirKick = 0.5;
+                            kWireLevelDb = 1.0, kWireAirKick = 0.2, kWireAirLow = 0.9;
     void setWireTone(bool on) { wireTone_ = on; }
     void setWireAir(int drum, double share);
+    // A snare's sympathetic drive x g (1 by default): its head's ring along with the kit, and so its
+    // wires' buzz. The plugin sets kWiresOffSym on a snare's models while its Snares switch is off
+    // (Kris, 2026-11-29: "switching the main snare wires off should bring the overall buzz down
+    // automatically to something very low"). What rings dies away as it would.
+    void setSymDrive(int drum, double g);
+    static constexpr double kWiresOffSym = 0.1;   // the ring -20 dB, the wires far below
     // A snare's sympathetic head ring and wire buzz on or off (on by default, as in the prototype,
     // where every snare rings along). The plugin turns off the models of the Snare size not chosen
     // (Kris, 2026-11-28: STANDARD or PICCOLO), so only one main snare rings along. Off, nothing
@@ -306,6 +314,7 @@ private:
         bool active = true;
         // the wires' tone (setWireTone): the air's low-pass, the driver's zero crossings, the bands' gains
         double air[4] {}, zc = 0, lastH = 0;
+        double drive = 1;   // setSymDrive
         std::vector<double> bandMul, bandCen;
         NoiseBank wires;                      // gain per band: band norm x wire-noise peak
     };

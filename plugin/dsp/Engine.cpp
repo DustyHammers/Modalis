@@ -949,6 +949,12 @@ void Kit::setWireAir(int drum, double share)
     if (share != 1.0) airLess_.push_back({ drum, 1.0 - share });
 }
 
+void Kit::setSymDrive(int drum, double g)
+{
+    for (auto& s : sym_)
+        if (s.drum == drum) s.drive = g;
+}
+
 void Kit::setSymActive(int drum, bool on)
 {
     for (auto& s : sym_)
@@ -1188,7 +1194,7 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
             const double tune = dr.tuneRatio();
             for (size_t j = 0; j < M; ++j)
             {
-                s.c[j] = buzz_ * 0.00017 * s.w[j];
+                s.c[j] = buzz_ * s.drive * 0.00017 * s.w[j];
                 s.p[j] = std::exp(C(-s.D[j] * dr.decayMul(s.F[j]), 2 * kPi * s.F[j] * tune) / sr_);
             }
             // driven head modes, SIMD across modes
@@ -1237,7 +1243,7 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
                 const DrumData& dd = data_->drums[(size_t) s.drum];
                 const int nb = s.wires.size();
                 const double kl = std::exp(-2 * kPi * kWireAirHz / sr_), kz = std::exp(-1 / (0.012 * sr_));
-                const double air = kWireAirGain * buzz_ * s.href, lvl = std::pow(10.0, kWireLevelDb / 20.0);
+                const double air = kWireAirGain * buzz_ * s.drive * s.href, lvl = std::pow(10.0, kWireLevelDb / 20.0);
                 for (int i = 0; i < n; ++i)
                 {
                     double x = s.active ? mix_[(size_t) i] - ownOut[i] : 0.0;   // the rest of the kit, as it drove the head
