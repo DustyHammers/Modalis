@@ -948,22 +948,28 @@ public:
     }
     void paintButton (juce::Graphics& g, bool over, bool) override
     {
+        // the TUNING page's switch (SNARES), shorter: its track, the bronze fill to the thumb, OFF / ON under it
         const auto f = assets.font (12.5f, 2.0f);
-        const float pillW = 30.0f, pillH = 14.0f, gap = 12.0f;
+        const float slideW = 44.0f, r = 7.0f, gap = 14.0f, cy = 14.0f;
         const float labelW = inkBounds (f, text).getWidth();
-        const float x0 = ((float) getWidth() - (labelW + gap + pillW)) * 0.5f, cy = (float) getHeight() * 0.5f;
+        const float x0 = ((float) getWidth() - (labelW + gap + slideW)) * 0.5f;
         const bool on = getToggleState();
         drawInkText (g, f, text, { x0, cy - inkBounds (f, "H").getHeight() * 0.5f + inkBounds (f, text).getY() - inkBounds (f, "H").getY() },
-                     on ? palette::label : (over ? palette::label : palette::secondary));
-        const juce::Rectangle<float> pill (x0 + labelW + gap, cy - pillH * 0.5f, pillW, pillH);
-        g.setColour (on ? palette::bronze : palette::popup);
-        g.fillRoundedRectangle (pill, pillH * 0.5f);
-        g.setColour (on ? palette::bronze : (over ? palette::bronze : palette::rowOutline));
-        g.drawRoundedRectangle (pill.reduced (0.5f), pillH * 0.5f, 1.0f);
-        const float r = pillH * 0.5f - 2.0f;
-        const float tx = on ? pill.getRight() - pillH * 0.5f : pill.getX() + pillH * 0.5f;
-        g.setColour (on ? palette::label : palette::openOutline);
+                     on || over ? palette::label : palette::secondary);
+        const float sx = x0 + labelW + gap, ex = sx + slideW;
+        g.setColour (palette::rowOutline);
+        g.fillRoundedRectangle ({ sx, cy - 2.0f, slideW, 4.0f }, 2.0f);
+        const float tx = on ? ex : sx;
+        if (on)
+        {
+            g.setColour (palette::bronze);
+            g.fillRoundedRectangle ({ sx, cy - 2.0f, slideW, 4.0f }, 2.0f);
+        }
+        g.setColour (isMouseButtonDown() ? palette::label : palette::openOutline);
         g.fillEllipse (tx - r, cy - r, 2 * r, 2 * r);
+        const auto ends = assets.font (10.5f, 1.6f);
+        drawAt (g, ends, "OFF", sx, cy + 12.0f, palette::secondary);
+        drawAt (g, ends, "ON", ex, cy + 12.0f, palette::secondary, Anchor::right);
     }
 
 private:
@@ -1397,7 +1403,7 @@ Content::Content (TympanisProcessor& p)
     sizeSwitchRow = std::make_unique<TuneRow> (assets, processor.params, kSizeSwitchSpec);
     addChildComponent (*sizeSwitchRow);
     rimSwitch = std::make_unique<MiniSwitch> (assets, "RIM SHOT AT 120+");
-    rimSwitch->setBounds (337, 982, 300, 26);   // centred under VELOCITY SENSITIVITY (487)
+    rimSwitch->setBounds (337, 981, 300, 40);   // centred under VELOCITY SENSITIVITY (487)
     addChildComponent (*rimSwitch);
     for (size_t i = 0; i < kitTuneRows.size(); ++i)
     {
