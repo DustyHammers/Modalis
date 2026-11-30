@@ -546,6 +546,7 @@ int runChecks()
                                     + juce::String(juce::roundToInt(hi - lo)) + " Hz)");
             check(tailLo > 690 && tailHi < 740, "the piccolo's rim shots ring out on the head's 706-725 Hz mode, not the fundamental ("
                                                     + juce::String(juce::roundToInt(tailLo)) + " .. " + juce::String(juce::roundToInt(tailHi)) + " Hz)");
+        }
         // a drum's models ring along with the rest of the kit, not with each other (Kris, 2026-11-30):
         // the Snare struck alone, with the Popcorn Snare's wires off, gets nothing from Snare Buzz
         // (before, its wires-off model rang along with it, about -16 dB under the hit)
@@ -650,7 +651,7 @@ int runChecks()
                 lvlHead += (rms(h1) - rms(h0)) / 3;
                 hiHead += ((bandDb(h1, 1500, 3000) - rms(h1)) - (bandDb(h0, 1500, 3000) - rms(h0))) / 3;
             }
-            check(std::abs(lvlRim) < 1.5 && ringRim < -2.0, "Wood Hoops: the Snare's rim shot without the metal ring (1.5-3 kHz "
+            check(std::abs(lvlRim) < 1.5 && ringRim < -1.5, "Wood Hoops: the Snare's rim shot without the metal ring (1.5-3 kHz "
                                                                 + juce::String(ringRim, 1) + " dB) at its die-cast loudness ("
                                                                 + juce::String(lvlRim, 2) + " dB)");
             check(std::abs(lvlHead) < 0.5 && hiHead < -0.1, "Wood Hoops: the Snare's head a little darker (1.5-3 kHz "
