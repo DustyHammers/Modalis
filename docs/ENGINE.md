@@ -145,7 +145,13 @@ With `Drum::setLayerBlend(true)` (plugin only; the plugin sets it on every drum,
 - **The click**: its contact modes 0.6x the frequency and dying 0.5x as fast (`kWoodClickF`, `kWoodClickDecay`), those over 2.5 kHz x 0.6 (`kWoodBright`: the metal's ring off), the contact pulses 1.8x later and longer (`kWoodContact`), the noise burst's decay x 0.5.
 - **The knock**: the hoop's own modes, 240, 395, 610, 880 and 1270 Hz dying in about 40-110 ms (`kWoodKnockF`, `kWoodKnockD`, gains 0.30 .. 0.10), at 3x (`kWoodKnock`) the full-velocity click's mode amplitudes times the hit's gain, so it follows velocity as the head does.
 - **Level**: Kris chose D loudness-matched, so the whole wood cross stick is `woodHoopsTrimDb()` down: the wires-on model -3.0 dB, the wires-off -3.4. Over velocities 0.3 .. 1 it is then within 0.4 dB (rms) of the die-cast one.
-- Head and rim strikes are untouched; off is bit-identical to before. The build renders render 79 D (with the trim) within 5e-7.
+- Off is bit-identical to before. The build renders render 79 D (with the trim) within 5e-7.
+
+**The rim shot and the head** (Kris, 2026-11-30, after research; renders 84-87, B chosen; `Drum::kWoodTone`). On a real snare wood hoops change the rim shot most (deeper, "a thicker clonk" with less metallic ring: the stick meets a softer, far more damped hoop, maple's loss factor about 100 x a metal's) and warm the head a little (the head's edge more controlled). The models were fitted on metal hoops, so:
+
+- **The rim shot**: its rim-only partials (slots no head layer plays at more than 1/10 of the rim shot's amplitude, found in `Drum::init`) from 1.2 kHz, the metal hoop's ring (the Snare's strongest rim shot partial, 1.83 kHz, and its neighbours to 3.4 kHz, ringing 35-80 ms) x 0.3 (-10.5 dB) and dying twice as fast; the rim-only body partials (150-800 Hz: 216, 406, 440, 522, 692 Hz) x 1.12; the contact modes x 0.4, 0.7 x as high, dying twice as fast, those over 2.5 kHz a further x 0.5; the contact pulses 1.8 x longer; the noise burst dying twice as fast; and the cross stick's wood knock (its five modes, 240-1270 Hz, starting at zero so they add no click) at 1 x the full-velocity contact modes. Then -1.27 dB (wires-on model) / -1.38 dB (wires-off), level-matched to die-cast (rms over velocities 0.3 .. 1, within about 1 dB, 2 dB at a few). On the Snare: 1.5-3 kHz about 3.5 dB and above 3 kHz about 2.5-4 dB under die-cast, the body kept.
+- **The head**: its partials from 1.2 kHz die 1.4 x as fast, and from 1.5 kHz they come down to -1.5 dB at 3 kHz and above. Subtle (the head's top end is mostly the wires, which the hoop does not change): under 0.5 dB in band energy with the wires on, up to about 0.75 dB above 3 kHz with them off.
+- The piccolo keeps die-cast hoops; the Popcorn Snare has no Wood Hoops. Tried: A (gentler) and C (stronger), renders 84 and 86.
 
 ## Stray rings (plugin)
 
