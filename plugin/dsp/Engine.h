@@ -84,6 +84,20 @@ public:
     static constexpr double kWoodKnockD[5] = { 62, 78, 98, 130, 170 };        // decay rates, 1/s (40-110 ms)
     static constexpr double kWoodKnockA[5] = { 0.30, 0.26, 0.20, 0.14, 0.10 };
     void setWoodHoops(bool on) { wood_ = on; }
+    // The wood hoops' rim shot and head (Kris, 2026-11-30; prototype, renders A / B / C). The rim
+    // shot: its rim-only partials from 1.2 kHz (the metal hoop's ring) hoopA as loud and hoopD times
+    // as fast to die, its rim-only body partials (150-800 Hz) bodyA, its contact modes clickA as
+    // loud, clickF as high, clickD times as fast to die (over 2.5 kHz x bright), the contact pulses
+    // contact times longer, and the wood hoop's knock (the cross stick's) at knock times the
+    // full-velocity contact modes. The head: its partials from 1.2 kHz headD times as fast to die,
+    // and headHiDb from 3 kHz (from 0 at 1.5 kHz). Each level-matched to die-cast (rimTrimDb, headTrimDb).
+    struct WoodTone
+    {
+        double hoopA, hoopD, bodyA, clickA, clickF, clickD, bright, contact, knock, headD, headHiDb, rimTrimDb, headTrimDb;
+    };
+    static const WoodTone kWoodTones[3];
+    void setWoodVariant(int v) { woodVariant_ = v < 0 ? 0 : (v > 2 ? 2 : v); useWoodTest_ = false; }   // prototype: A, B, C
+    void setWoodTest(const WoodTone& t) { woodTest_ = t; useWoodTest_ = true; }                        // prototype: tuning
     // The level match per engine drum: the Snare's wires-on model -3.0 dB, its wires-off model
     // -3.4 (their wood cross sticks' rms over velocities 0.3 .. 1, variation off); 0 for any other.
     double woodHoopsTrimDb() const;
@@ -173,6 +187,12 @@ private:
     const KitData* kit_ = nullptr;
     double sr_ = 44100;
     bool restrike_ = true, variation_ = true, noiseless_ = false, layerBlend_ = false, wood_ = false;
+    int woodVariant_ = 1;
+    bool useWoodTest_ = false;
+    WoodTone woodTest_ {};
+    std::vector<signed char> woodKind_;   // per slot: 1 the hoop's rim-only partials, 2 rim-only body, 0 else (made on first use)
+    void makeWoodKinds();
+    double woodRimTrimDb(const WoodTone& wt) const;
     bool isKick_ = false, isOctoban_ = false;
     int K_ = 0;
     Art art_ = Art::Head;

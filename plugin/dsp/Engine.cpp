@@ -443,8 +443,14 @@ void Drum::strike(double vel, Art art)
     const Layer& B = L[(size_t) i2];
     // a cross stick on the wood hoops: its level matched to the die-cast one (setWoodHoops)
     const bool wood = wood_ && art == Art::Side;
+    // the rim shot and the head on the wood hoops (kWoodTones; die-cast: as before)
+    const bool woodRim = wood_ && art == Art::Rim;
+    const bool woodHead = wood_ && art == Art::Head;
+    const WoodTone& wt = useWoodTest_ ? woodTest_ : kWoodTones[(size_t) woodVariant_];
+    if ((woodRim || woodHead) && woodKind_.size() != K) makeWoodKinds();
     const double gain = artTrim_[(size_t) art] * std::pow(10.0, -velRange_ * std::pow(1 - vel, 1.3) / 20.0)
-                        * (wood ? std::pow(10.0, woodHoopsTrimDb() / 20.0) : 1.0);
+                        * (wood ? std::pow(10.0, woodHoopsTrimDb() / 20.0) : 1.0)
+                        * (woodRim ? std::pow(10.0, woodRimTrimDb(wt) / 20.0) : woodHead ? std::pow(10.0, wt.headTrimDb / 20.0) : 1.0);
 
     std::vector<double>& sg = scratchB_;
     if (art != Art::Side) strikeGain(pos, art, sg);
@@ -475,6 +481,10 @@ void Drum::strike(double vel, Art art)
         if (tilt != 0)
             a *= std::pow(10.0, tilt * std::log2(std::max(A.freq[k] / (2 * d_->fMain), 1.0)) / 20.0);
         amp[k] = gain * a * sg[k];
+        if (woodRim)
+            amp[k] *= woodKind_[k] == 1 ? wt.hoopA : (woodKind_[k] == 2 ? wt.bodyA : 1.0);
+        else if (woodHead && A.freq[k] > 1500)
+            amp[k] *= std::pow(10.0, wt.headHiDb * std::min((A.freq[k] - 1500) / 1500.0, 1.0) / 20.0);
     }
     // new hit's mode amplitudes; with uneven lug tension the split pairs share them by strike angle
     if (lug_ > 0 && S > 0)
@@ -499,6 +509,8 @@ void Drum::strike(double vel, Art art)
         F_[k] = (1 - fr) * A.freq[k] + fr * B.freq[k];
         D_[k] = (1 - fr) * A.decay[k] + fr * B.decay[k];
         gw_[k] = hasGw_ ? (1 - fr) * A.glideW[k] + fr * B.glideW[k] : 1.0;
+        if (woodRim && woodKind_[k] == 1) D_[k] *= wt.hoopD;
+        else if (woodHead && F_[k] > 1200) D_[k] *= wt.headD;
     }
     bankActive_ = true;
     updateDecayCache();
@@ -540,15 +552,23 @@ void Drum::strike(double vel, Art art)
                 for (int q = 0; q < tr.nm; ++q)
                 {
                     const auto& m = ly->trModes[(size_t) q];
+                    if (woodRim)
+                    {
+                        tr.f[q] = m[0] * wt.clickF;
+                        tr.d[q] = m[1] * wt.clickD;
+                        tr.c[q] = cpol(g * m[2] * wt.clickA * (m[0] > 2500 ? wt.bright : 1.0), m[3]);
+                        continue;
+                    }
                     tr.f[q] = wood ? m[0] * kWoodClickF : m[0];
                     tr.d[q] = wood ? m[1] * kWoodClickDecay : m[1];
                     tr.c[q] = cpol(g * m[2] * (wood && m[0] > 2500 ? kWoodBright : 1.0), m[3]);
                 }
-                if (wood)
+                if (wood || woodRim)
                 {
                     // the wood hoop's knock, at the full-velocity click's level times this hit's gain
                     double sumFull = 0;
                     for (const auto& m0 : L[0].trModes) sumFull += std::abs(m0[2]);
+                    const double kk = woodRim ? wt.knock : kWoodKnock;
                     Transient& kn = newTransient();
                     kn.nm = 5;
                     kn.pos = 0;
@@ -558,15 +578,17 @@ void Drum::strike(double vel, Art art)
                     {
                         kn.f[q] = kWoodKnockF[q];
                         kn.d[q] = kWoodKnockD[q];
-                        kn.c[q] = cpol(g * kWoodKnock * sumFull * kWoodKnockA[q], -0.5 * kPi + 0.7 * q);
+                        // (the rim shot's start at zero, no click; the cross stick's as chosen)
+                        kn.c[q] = cpol(g * kk * sumFull * kWoodKnockA[q], woodRim ? -0.5 * kPi : -0.5 * kPi + 0.7 * q);
                     }
                 }
             }
             for (const auto& p : ly->trPulses)
             {
                 Pulse& pu = newPulse();
-                pu.tc = wood ? p[0] * kWoodContact : p[0];
-                pu.fp = wood ? p[1] / kWoodContact : p[1];
+                const double ct = wood ? kWoodContact : (woodRim ? wt.contact : 1.0);
+                pu.tc = (wood || woodRim) ? p[0] * ct : p[0];
+                pu.fp = (wood || woodRim) ? p[1] / ct : p[1];
                 pu.a = g * p[2];
                 pu.pos = 0;
             }
@@ -579,12 +601,48 @@ void Drum::strike(double vel, Art art)
             {
                 bu.pk[j] = gain * clickMix_ * std::exp((1 - fr) * std::log(A.trBurst[j][0] + 1e-12) + fr * std::log(B.trBurst[j][0] + 1e-12));
                 bu.tp[j] = (1 - fr) * A.trBurst[j][1] + fr * B.trBurst[j][1];
-                bu.dd[j] = ((1 - fr) * A.trBurst[j][2] + fr * B.trBurst[j][2]) * (wood ? kWoodClickDecay : 1.0);
+                bu.dd[j] = ((1 - fr) * A.trBurst[j][2] + fr * B.trBurst[j][2]) * (wood ? kWoodClickDecay : (woodRim ? wt.clickD : 1.0));
                 bu.decaying[j] = false;
                 bu.e[j] = 0;
             }
         }
     }
+}
+
+// A / B / C: gentle, medium, strong (the trims level-match each to die-cast)
+const Drum::WoodTone Drum::kWoodTones[3] = {
+    //  hoopA hoopD bodyA clickA clickF clickD bright contact knock headD headHiDb rimTrim headTrim
+    { 0.50, 1.5, 1.00, 0.60, 0.85, 1.5, 0.70, 1.3, 0.6, 1.25, -1.0, 0.0, 0.0 },
+    { 0.30, 2.0, 1.12, 0.40, 0.70, 2.0, 0.50, 1.8, 1.0, 1.40, -1.5, 0.0, 0.0 },
+    { 0.15, 2.5, 1.25, 0.25, 0.60, 2.5, 0.35, 2.2, 1.5, 1.60, -2.5, 0.0, 0.0 },
+};
+
+// The rim shot's own partials: a slot the head never plays (at most 1/10 of the rim shot's
+// amplitude in every head layer) is the hoop's from 1.2 kHz, the body's from 150 to 800 Hz.
+void Drum::makeWoodKinds()
+{
+    woodKind_.assign((size_t) K_, 0);
+    const auto& H = d_->arts[(size_t) Art::Head];
+    const auto& R = d_->arts[(size_t) Art::Rim];
+    if (H.empty() || R.empty()) return;
+    for (size_t k = 0; k < (size_t) K_; ++k)
+    {
+        double h = 0, r = 0;
+        for (const auto& l : H) h = std::max(h, std::abs(l.amp[k]));
+        for (const auto& l : R) r = std::max(r, std::abs(l.amp[k]));
+        if (r <= 0 || h > 0.1 * r) continue;
+        const double f = R[0].freq[k];
+        woodKind_[k] = f >= 1200 ? 1 : (f >= 150 && f <= 800 ? 2 : 0);
+    }
+}
+
+// The wood rim shot's level match (rms over velocities 0.3 .. 1, variation off): the Snare's
+// wires-on model and its wires-off model (snare2) per variant.
+double Drum::woodRimTrimDb(const WoodTone& wt) const
+{
+    if (useWoodTest_) return wt.rimTrimDb;
+    static constexpr double on[3] = { -0.27, -1.27, -3.12 }, off[3] = { -0.17, -1.38, -3.89 };
+    return d_->key == "snare2" ? off[woodVariant_] : on[woodVariant_];
 }
 
 double Drum::woodHoopsTrimDb() const

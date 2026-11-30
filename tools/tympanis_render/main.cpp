@@ -114,6 +114,13 @@ int main(int argc, char** argv)
                 Drum& d = kit.drum(idx.at(key));
                 for (const auto& [name, v] : p.object())
                 {
+                    if (name == "wood_test")   // prototype: the 13 WoodTone numbers
+                    {
+                        double w[13] {};
+                        for (size_t q = 0; q < 13; ++q) w[q] = v.array().at(q).number();
+                        d.setWoodTest({ w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10], w[11], w[12] });
+                        continue;
+                    }
                     const double x = v.number();
                     if (name == "tune_semi") d.setTune(x);
                     else if (name == "lug_detune") d.setLugDetune(x);
@@ -127,6 +134,7 @@ int main(int argc, char** argv)
                     else if (name == "tube_len") d.setTubeLen(x);
                     else if (name == "shell") kit.setShellResonance(idx.at(key), x);   // the plugin's Shell Resonance (0 off)
                     else if (name == "wood_hoops") d.setWoodHoops(x > 0.5);            // the plugin's Snare Wood Hoops
+                    else if (name == "wood_variant") d.setWoodVariant((int) x);        // prototype: the wood rim shot and head, A 0 / B 1 / C 2
                     else throw std::runtime_error("unknown drum parameter " + name);
                 }
             }
