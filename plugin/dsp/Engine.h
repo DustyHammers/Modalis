@@ -78,12 +78,25 @@ public:
     // burst's decay x kWoodClickDecay, and a low knock (the hoop's own modes, kWoodKnockF Hz) at
     // kWoodKnock times the full-velocity click's mode amplitudes. The whole strike is then
     // woodHoopsTrimDb() down, so it is about as loud as the die-cast one at any velocity (it was
-    // chosen loudness-matched). Head and rim strikes are as before; off is bit-identical to before.
+    // chosen loudness-matched). The rim shot and the head: kWoodTone below. Off is bit-identical to before.
     static constexpr double kWoodClickF = 0.6, kWoodClickDecay = 0.5, kWoodContact = 1.8, kWoodKnock = 3.0, kWoodBright = 0.6;
     static constexpr double kWoodKnockF[5] = { 240, 395, 610, 880, 1270 };    // Hz
     static constexpr double kWoodKnockD[5] = { 62, 78, 98, 130, 170 };        // decay rates, 1/s (40-110 ms)
     static constexpr double kWoodKnockA[5] = { 0.30, 0.26, 0.20, 0.14, 0.10 };
     void setWoodHoops(bool on) { wood_ = on; }
+    // The wood hoops' rim shot and head (Kris, 2026-11-30, render 85 B; plugin only). The rim shot:
+    // its rim-only partials from 1.2 kHz (the metal hoop's ring) hoopA as loud and hoopD times as
+    // fast to die, its rim-only body partials (150-800 Hz) bodyA, its contact modes clickA as loud,
+    // clickF as high, clickD times as fast to die (over 2.5 kHz x bright), the contact pulses
+    // contact times longer, and the wood hoop's knock (the cross stick's modes, starting at zero)
+    // at knock times the full-velocity contact modes; level-matched to die-cast (woodRimTrimDb).
+    // The head: its partials from 1.2 kHz headD times as fast to die, and headHiDb from 3 kHz
+    // (from 0 at 1.5 kHz). The cross stick is as above (render 79 D).
+    struct WoodTone
+    {
+        double hoopA, hoopD, bodyA, clickA, clickF, clickD, bright, contact, knock, headD, headHiDb;
+    };
+    static constexpr WoodTone kWoodTone { 0.30, 2.0, 1.12, 0.40, 0.70, 2.0, 0.50, 1.8, 1.0, 1.40, -1.5 };
     // The level match per engine drum: the Snare's wires-on model -3.0 dB, its wires-off model
     // -3.4 (their wood cross sticks' rms over velocities 0.3 .. 1, variation off); 0 for any other.
     double woodHoopsTrimDb() const;
@@ -173,6 +186,9 @@ private:
     const KitData* kit_ = nullptr;
     double sr_ = 44100;
     bool restrike_ = true, variation_ = true, noiseless_ = false, layerBlend_ = false, wood_ = false;
+    std::vector<signed char> woodKind_;   // per slot: 1 the hoop's rim-only partials, 2 rim-only body, 0 else (Drum::init)
+    void makeWoodKinds();
+    double woodRimTrimDb() const;
     bool isKick_ = false, isOctoban_ = false;
     int K_ = 0;
     Art art_ = Art::Head;
