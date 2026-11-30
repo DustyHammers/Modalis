@@ -442,6 +442,25 @@ int runChecks()
             return hh.play({ { 100, kRows[(size_t) rowIndex("tom3")].defaultNote, 120 } }, 44100, 256);
         };
         check(tomBuzz(false) != tomBuzz(true), "the snare buzz: the chosen size's snare rings along with Tom 3");
+        // a drum's models ring along with the rest of the kit, not with each other (Kris, 2026-11-30):
+        // the Snare struck alone, with the Popcorn Snare's wires off, gets nothing from Snare Buzz
+        // (before, its wires-off model rang along with it, about -16 dB under the hit)
+        for (const bool wiresOn : { true, false })
+        {
+            auto alone = [wiresOn](float buzz) {
+                Host hh(44100, 256);
+                hh.set("snare_buzz", buzz);
+                hh.set("snare4_snares", 0.0f);
+                hh.set("snare1_snares", wiresOn ? 1.0f : 0.0f);
+                return hh.play({ { 100, kRows[(size_t) rowIndex("snare1")].defaultNote, 120 } }, 44100, 256);
+            };
+            const auto a0 = alone(0.0f), a1 = alone(1.0f);
+            double e0 = 0, ed = 0;
+            for (size_t i = 0; i < a0.size(); ++i) { e0 += (double) a0[i] * a0[i]; ed += (double) (a1[i] - a0[i]) * (a1[i] - a0[i]); }
+            const double rel = 10 * std::log10(ed / e0 + 1e-30);
+            check(rel < -45.0, juce::String("the Snare struck alone (wires ") + (wiresOn ? "on" : "off")
+                                   + ") does not ring along with itself (Snare Buzz full adds " + juce::String(rel, 1) + " dB)");
+        }
         // the piccolo rings along at the Standard's level (Kris, 2026-11-29; kPiccoloSymRing): the
         // Snare alone, every other drum but the octobans hit in turn driving it, within 1.5 dB over all
         auto alongDb = [](bool pic) {
