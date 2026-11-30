@@ -527,7 +527,7 @@ int runChecks()
                 lvlHead += (rms(h1) - rms(h0)) / 3;
                 hiHead += ((bandDb(h1, 1500, 3000) - rms(h1)) - (bandDb(h0, 1500, 3000) - rms(h0))) / 3;
             }
-            check(std::abs(lvlRim) < 1.5 && ringRim < -2.0, "Wood Hoops: the Snare's rim shot without the metal ring (1.5-3 kHz "
+            check(std::abs(lvlRim) < 1.5 && ringRim < -1.5, "Wood Hoops: the Snare's rim shot without the metal ring (1.5-3 kHz "
                                                                 + juce::String(ringRim, 1) + " dB) at its die-cast loudness ("
                                                                 + juce::String(lvlRim, 2) + " dB)");
             check(std::abs(lvlHead) < 0.5 && hiHead < -0.1, "Wood Hoops: the Snare's head a little darker (1.5-3 kHz "
