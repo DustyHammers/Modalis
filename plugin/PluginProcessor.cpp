@@ -200,6 +200,36 @@ TympanisProcessor::TympanisProcessor()
                 kit.setSymRing(info.enginePic, Kit::kPiccoloSymRing);
                 kit.setSymRing(info.enginePicOff, Kit::kPiccoloSymRing);
             }
+        // stray long rings evened out (Kris, 2026-11-30; the models as recorded, the plugin's playing):
+        for (const auto& info : kDrums)
+        {
+            // the Popcorn Snare (render 99 B): its partials near 1046 Hz rang 1-2.3 s, a clear high
+            // note once the wires backed off; at most 0.35 s, head and rim shot
+            if (juce::String(info.key) == "snare4")
+                for (const Art a : { Art::Head, Art::Rim })
+                    kit.drum(info.engine).addRingCap(a, 990.0, 1100.0, 0.35);
+            // the piccolo's wires-on model (renders 100 A, 101 A1, 102), as its wires-off model:
+            //  - no tension glide (an 11 % bend on the hardest hits, heard once loose wires let the
+            //    fundamental ring) and its fundamental's cluster evened, to 1.10 x f_main (the modes
+            //    just above outlasted it: the pitch rose 1.7 semitones);
+            //  - every hit rings out on its 706-725 Hz mode: the hard heads' 874 / 955 Hz and the rim
+            //    shot's 900-1200 Hz at most 0.35 s, the rim shot's fundamental (which the wires damp
+            //    on a head hit) at most 0.4 s;
+            //  - its second rim shot layer, recorded an octave's tilt brighter than the rest, evened
+            //    to its neighbours' balance (400-800 Hz +7.5 dB, 800-1300 Hz -5 dB; the same level)
+            if (info.enginePic >= 0)
+            {
+                Drum& pd = kit.drum(info.enginePic);
+                pd.setGlideAmt(0.0);
+                pd.setEvenFundamental(true, 1.10);
+                for (const Art a : { Art::Head, Art::Rim })
+                    pd.addRingCap(a, 840.0, 1000.0, 0.35);
+                pd.addRingCap(Art::Rim, 900.0, 1200.0, 0.35);
+                pd.addRingCap(Art::Rim, 200.0, 290.0, 0.4);
+                pd.addLayerGain(Art::Rim, 1, 400.0, 800.0, 7.5);
+                pd.addLayerGain(Art::Rim, 1, 800.0, 1300.0, -5.0);
+            }
+        }
         for (const auto& info : kDrums)                         // the bass drums: half the air on the wires
         {
             const juce::String k(info.key);
