@@ -118,9 +118,10 @@ public:
     // was fitted at one strainer setting, the tightest; the wires damp its modes, most of all the
     // low ones. setWireShares gives each slot the wires' share of its decay rate (wireShares()
     // below, from the drum's snares-off model); setWireTension(t), 0 tight (as recorded) .. 1
-    // loose, keeps wireDampingKept(t) of that damping (1 at 0: bit-identical) and softens and
-    // lengthens the wire noise: its start x (1 - 0.25 t), its decay rates x (1 - 0.6 t), from the
-    // next hit.
+    // loose, keeps wireDampingKept(t) of that damping (1 at 0: bit-identical) and backs the wires
+    // off the head: the wire noise kWireLooseDb (setWireLooseDb) x t^1.5 dB down and its decay rates
+    // x (1 - kWireLooseDecay x t), from the next hit (Kris, 2026-11-30, render 93 b; before:
+    // x (1 - 0.25 t) and x (1 - 0.6 t)).
     void setWireShares(const std::vector<double>& share);
     void setWireTension(double t);
     // A ring cap: from the next strike of articulation art, the partials from lo to hi Hz ring for at
@@ -138,6 +139,20 @@ public:
     // whose balance stands apart from its neighbours' (Kris, 2026-11-30: the piccolo's second rim
     // shot layer, an octave's tilt up). None by default.
     void addLayerGain(Art art, int layer, double lo, double hi, double db) { layerGains_.push_back({ art, layer, lo, hi, std::pow(10.0, db / 20.0) }); }
+    // The wires' ring x s: their noise bands' decay rates / s (1 by default: as fitted). The plugin
+    // gives the snares' wires-on models kWireSustain (Kris, 2026-11-30, render 89 A: with a snare
+    // no longer ringing along with itself, its wires' tail was a little weak; x 1.15 is about the
+    // tail it had).
+    void setWireSustain(double s) { wireSus_ = s > 0.1 ? s : 0.1; }
+    static constexpr double kWireSustain = 1.15;
+    // Wire Tension's loose end backs the wires off the head (Kris, 2026-11-30, render 93 b): their
+    // noise kWireLooseDb x t^1.5 dB down and its decay rates x (1 - kWireLooseDecay x t), so the
+    // drum moves toward its wires-off sound as it opens up (before: x (1 - 0.25 t), x (1 - 0.6 t),
+    // a long steady sizzle at loose).
+    static constexpr double kWireLooseDb = 5.5, kWireLooseDecay = 0.4;
+    // the loose end's dB per drum (kWireLooseDb by default): the plugin takes each snare the same
+    // share of the way toward its own wires-off sound as the Snare (render 93 b)
+    void setWireLooseDb(double db) { looseDb_ = db; }
     static double wireDampingKept(double t);
 
     double tuneRatio() const { return tune_; }
@@ -205,7 +220,7 @@ private:
     double depthDecay(double f) const;
     std::vector<double> tubefac_;
     std::vector<double> wireShare_, wireFac_; // wire tension: per slot, the share; the decay-rate factor (1: as recorded)
-    double wireT_ = 0;
+    double wireT_ = 0, wireSus_ = 1, looseDb_ = kWireLooseDb;
     struct RingCap { Art art; double lo, hi, dmin; };
     std::vector<RingCap> ringCaps_;
     bool evenFund_ = false;
@@ -305,6 +320,12 @@ public:
     // drives it from the next chunk on and what rings dies away as it would (no click). No effect
     // on a drum with no sympathetic bank.
     void setSymActive(int drum, bool on);
+    // The other engine drums of the same drum (the Snare's wires-off model and its piccolo's pair;
+    // none by default, as in the prototype, where each snare is a drum of its own): their sound does
+    // not drive this one's ring and buzz. A snare's own hit already has its wires in it (Kris,
+    // 2026-11-30: the Snare struck alone was ringing along with itself through its twin, about
+    // -16 dB under the hit).
+    void setSymTwins(int drum, const std::vector<int>& twins);
     void setNoiseless(bool b);
 
     // The pool the drums render through (borrowed: the caller owns it, prepares it off the audio
@@ -358,6 +379,7 @@ private:
         double air[4] {}, zc = 0, lastH = 0;
         double drive = 1;   // setSymDrive
         double ring = 1;    // setSymRing
+        std::vector<int> twins;   // setSymTwins
         std::vector<double> bandMul, bandCen;
         NoiseBank wires;                      // gain per band: band norm x wire-noise peak
     };
