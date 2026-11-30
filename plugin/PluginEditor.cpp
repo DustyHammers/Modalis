@@ -11,6 +11,12 @@ namespace
 // Font sizes and letter spacing (Cymbalis's).
 constexpr float kHeaderSize = 17.1f;
 constexpr float kRowSize = 15.6f;
+// DRUM page (mockup, Kris 2026-11-30): the drum's tuning in the left column, compact rows 50 apart
+constexpr int kDpX = 61, kDpWidth = 470, kDpFirstRow = 500, kDpRowStep = 50;
+// SETTINGS (mockup, Kris 2026-11-30): a VELOCITY section under MIDI MAP, a row per drum (VELOCITY
+// SENSITIVITY, RIM SHOT AT 120+); the page scrolls below the MIDI CHANNEL box
+constexpr int kVelBandY = 974, kVelRowY = 1066, kVelSliderX = 700, kVelSliderW = 380, kVelRimX = 1300;
+constexpr int kSettingsTop = 84, kSettingsHeight = 1546;
 constexpr float kBoxValueSpacing = 3.2f;
 constexpr float kBoxValueLeft = 12.0f;
 constexpr float kNoteValueSpacing = 1.0f;
@@ -950,8 +956,8 @@ public:
     {
         // the TUNING page's switch (SNARES), shorter: its track, the bronze fill to the thumb, OFF / ON under it
         const auto f = assets.font (12.5f, 2.0f);
-        const float slideW = 44.0f, r = 7.0f, gap = 14.0f, cy = 14.0f;
-        const float labelW = inkBounds (f, text).getWidth();
+        const float slideW = 44.0f, r = 7.0f, gap = text.isEmpty() ? 0.0f : 14.0f, cy = text.isEmpty() ? (float) getHeight() * 0.5f : 14.0f;
+        const float labelW = text.isEmpty() ? 0.0f : inkBounds (f, text).getWidth();
         const float x0 = ((float) getWidth() - (labelW + gap + slideW)) * 0.5f;
         const bool on = getToggleState();
         drawInkText (g, f, text, { x0, cy - inkBounds (f, "H").getHeight() * 0.5f + inkBounds (f, text).getY() - inkBounds (f, "H").getY() },
@@ -967,6 +973,8 @@ public:
         }
         g.setColour (isMouseButtonDown() ? palette::label : palette::openOutline);
         g.fillEllipse (tx - r, cy - r, 2 * r, 2 * r);
+        if (text.isEmpty())
+            return;   // the SETTINGS grid's: the slide alone
         const auto ends = assets.font (10.5f, 1.6f);
         drawAt (g, ends, "OFF", sx, cy + 12.0f, palette::secondary);
         drawAt (g, ends, "ON", ex, cy + 12.0f, palette::secondary, Anchor::right);
@@ -975,6 +983,53 @@ public:
 private:
     const Assets& assets;
     juce::String text;
+};
+
+// =====================================================================================
+// A drum's VELOCITY SENSITIVITY in the SETTINGS grid (mockup, Kris 2026-11-30): a short slider as
+// the TUNING page's, its value in % at the right.
+class GridSlider final : public juce::Component
+{
+public:
+    GridSlider (const Assets& a, juce::AudioProcessorValueTreeState& st, const juce::String& id) : assets (a)
+    {
+        slider.setSliderStyle (juce::Slider::LinearHorizontal);
+        slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+        slider.setLookAndFeel (&look);
+        slider.setScrollWheelEnabled (false);   // the wheel scrolls the page
+        slider.onValueChange = [this] { repaint(); };
+        addAndMakeVisible (slider);
+        attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (st, id, slider);
+        if (auto* p = st.getParameter (id))
+            slider.setDoubleClickReturnValue (true, p->convertFrom0to1 (p->getDefaultValue()));
+    }
+    ~GridSlider() override { slider.setLookAndFeel (nullptr); }
+    void resized() override { slider.setBounds (0, 0, getWidth() - 60, getHeight()); }
+    void paint (juce::Graphics& g) override
+    {
+        drawAt (g, assets.font (kRowSize, 2.0f), juce::String (juce::roundToInt (slider.getValue() * 100.0)) + "%",
+                (float) getWidth(), (float) getHeight() * 0.5f - 6.0f, palette::label, Anchor::right);
+    }
+
+private:
+    struct Look final : public juce::LookAndFeel_V4
+    {
+        int getSliderThumbRadius (juce::Slider&) override { return 7; }
+        void drawLinearSlider (juce::Graphics& g, int x, int, int width, int height, float pos, float, float, const juce::Slider::SliderStyle,
+                               juce::Slider& s) override
+        {
+            const float cy = (float) height * 0.5f;
+            g.setColour (palette::rowOutline);
+            g.fillRoundedRectangle ({ (float) x, cy - 2.0f, (float) width, 4.0f }, 2.0f);
+            g.setColour (palette::bronze);
+            g.fillRoundedRectangle (juce::Rectangle<float>::leftTopRightBottom ((float) x, cy - 2.0f, pos, cy + 2.0f), 2.0f);
+            g.setColour (s.isMouseButtonDown() ? palette::label : palette::openOutline);
+            g.fillEllipse (pos - 7.0f, cy - 7.0f, 14.0f, 14.0f);
+        }
+    } look;
+    const Assets& assets;
+    juce::Slider slider;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
 };
 
 // =====================================================================================
@@ -1020,8 +1075,30 @@ public:
     }
 
     // The parameter (per drum: that drum's) and the row's top, design units.
+    // The DRUM page's compact form (mockup, Kris 2026-11-30): the label and value above a track from x,
+    // `width` wide (a switch its own width); no box or reset arrow (double-click the slider to reset).
+    void attachCompact (const juce::String& id, int x, int top, int width, const juce::String& leftEnd = {}, const juce::String& rightEnd = {})
+    {
+        compactX = x;
+        compactW = width;
+        paramId = id;
+        rowTop = top;
+        ends[0] = leftEnd.isNotEmpty() ? leftEnd : juce::String (spec.leftEnd != nullptr ? spec.leftEnd : "");
+        ends[1] = rightEnd.isNotEmpty() ? rightEnd : juce::String (spec.rightEnd != nullptr ? spec.rightEnd : "");
+        setBounds (x - 20, top - 4, width + 30, 44);
+        const float sx0 = (float) x, sx1 = spec.format == Format::onOff ? sx0 + spec.switchWidth : (float) (x + width);
+        slider.setBounds (juce::roundToInt (sx0 - kThumbRadius) - getX(), top + 16 - getY(), juce::roundToInt (sx1 - sx0 + 2 * kThumbRadius), 16);
+        attachment.reset();
+        attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (state, paramId, slider);
+        if (auto* p = param())
+            slider.setDoubleClickReturnValue (true, p->convertFrom0to1 (p->getDefaultValue()));
+        cancelEdit();
+        repaint();
+    }
+
     void attach (const juce::String& id, int top, const juce::String& leftEnd = {}, const juce::String& rightEnd = {})
     {
+        compactW = 0;
         paramId = id;
         rowTop = top;
         ends[0] = leftEnd.isNotEmpty() ? leftEnd : juce::String (spec.leftEnd != nullptr ? spec.leftEnd : "");
@@ -1089,6 +1166,18 @@ public:
         g.addTransform (juce::AffineTransform::translation ((float) -getX(), (float) -getY()));
         const float y = (float) rowTop;
         const bool isChanged = changed();
+        if (compactW > 0)
+        {
+            if (isChanged)
+            {
+                g.setColour (palette::bronze);
+                g.fillRect (juce::Rectangle<float> ((float) compactX - 14.0f, y - 2.0f, 3.0f, 34.0f));
+            }
+            const auto f = assets.font (13.0f, 2.4f);
+            drawAt (g, f, spec.label, (float) compactX, y, palette::label);
+            drawAt (g, assets.font (13.0f, 1.2f), valueText(), (float) (compactX + compactW), y, palette::label, Anchor::right);
+            return;
+        }
         if (isChanged)
         {
             g.setColour (palette::bronze);
@@ -1120,12 +1209,12 @@ public:
     void mouseUp (const juce::MouseEvent& e) override
     {
         const auto p = e.position + getPosition().toFloat();
-        if (e.mouseWasClicked() && resetArea().contains (p))
+        if (compactW == 0 && e.mouseWasClicked() && resetArea().contains (p))
             reset();
     }
     void mouseDoubleClick (const juce::MouseEvent& e) override
     {
-        if (kNumberBox.translated (0, rowTop).toFloat().contains (e.position + getPosition().toFloat()))
+        if (compactW == 0 && kNumberBox.translated (0, rowTop).toFloat().contains (e.position + getPosition().toFloat()))
             startEdit();
     }
     void mouseMove (const juce::MouseEvent& e) override
@@ -1234,6 +1323,7 @@ private:
     juce::String ends[2];
     int rowTop = 0;
     bool greyed = false;
+    int compactX = 0, compactW = 0;   // the DRUM page's compact form (0: the TUNING page's)
 };
 
 namespace
@@ -1265,8 +1355,8 @@ Content::Content (TympanisProcessor& p)
     : processor (p),
       knobSpecs { {
           { "vel_sens", true, { 487.0f, 881.0f }, "VELOCITY SENSITIVITY", "-", "+", false },
-          { "level", true, { 787.0f, 881.0f }, "LEVEL", "-", "+", false },
-          { "pan", true, { 1087.0f, 881.0f }, "PAN", "L", "R", true },
+          { "level", true, { 637.0f, 881.0f }, "LEVEL", "-", "+", false },
+          { "pan", true, { 937.0f, 881.0f }, "PAN", "L", "R", true },
           { "strike_pos", true, { 1349.0f, 642.0f }, "STRIKE POSITION", "CENTER", "RIM", false },
           // the bass drums in Strike Position's place (Kris, 2026-11-29)
           { "beater_height", true, { 1349.0f, 642.0f }, "BEATER HEIGHT", "-2\"", "0", false },
@@ -1308,6 +1398,8 @@ Content::Content (TympanisProcessor& p)
         finishViews[(size_t) i]->setDrum (tom3);
         finishViews[(size_t) i]->setFinish ((wire::Finish) i);
         addChildComponent (*finishViews[(size_t) i]);
+        settingsItems.push_back ({ finishButtons[(size_t) i].get(), finishButtons[(size_t) i]->getBounds() });
+        settingsItems.push_back ({ finishViews[(size_t) i].get(), fa });
     }
 
     // SETTINGS: the MIDI MAP grid, the PRESET box and SAVE AS...
@@ -1317,24 +1409,50 @@ Content::Content (TympanisProcessor& p)
         box->setBounds (gridCell ((int) r));
         box->onClick = [this, r] { openGridMenu ((int) r); };
         addChildComponent (*box);
+        settingsItems.push_back ({ box.get(), box->getBounds() });
         gridBoxes.push_back (std::move (box));
     }
     shownGridNotes.assign (kRows.size(), -2);
+    for (size_t d = 0; d < kDrums.size(); ++d)
+    {
+        const juce::String key (kDrums[d].key);
+        auto v = std::make_unique<GridSlider> (assets, processor.params, key + "_vel_sens");
+        addChildComponent (*v);
+        settingsItems.push_back ({ v.get(), { kVelSliderX, velRowY ((int) d) + 1, kVelSliderW, 26 } });
+        gridVel.push_back (std::move (v));
+        std::unique_ptr<MiniSwitch> sw;
+        if (rimRowOf ((int) d) >= 0)
+        {
+            sw = std::make_unique<MiniSwitch> (assets, "");
+            addChildComponent (*sw);
+            settingsItems.push_back ({ sw.get(), { kVelRimX - 40, velRowY ((int) d) + 1, 80, 26 } });
+            gridRimAttachments.push_back (std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.params, key + "_rim_by_vel", *sw));
+        }
+        gridRim.push_back (std::move (sw));
+    }
     presetBox = std::make_unique<PresetBox> (assets);
     presetBox->setBounds (1124, 396, 224, 26);
+    settingsItems.push_back ({ presetBox.get(), presetBox->getBounds() });
     presetBox->onClick = [this] { openPresetMenu(); };
     addChildComponent (*presetBox);
     saveAsButton = std::make_unique<FooterButton> (assets, "SAVE AS...");
     saveAsButton->setBounds (1358, 396, 132, 26);
+    settingsItems.push_back ({ saveAsButton.get(), saveAsButton->getBounds() });
     saveAsButton->onClick = [this] { saveMapAs(); };
     addChildComponent (*saveAsButton);
 
     // the tabs, 30 units apart, KIT first (Kris, 2026-11-27); tabs[] stays indexed by page
     const char* tabNames[] = { "DRUM", "KIT", "TUNING", "SETTINGS" };
-    const size_t tabOrder[] = { kitPage, drumPage, tuningPage, settingsPage };
+    const size_t tabOrder[] = { kitPage, drumPage, settingsPage, tuningPage };
     float x = kTabLeft;
     for (size_t i : tabOrder)
     {
+        if (i == tuningPage)
+        {
+            tabs[i] = std::make_unique<TabButton> (assets, tabNames[i]);   // mockup: no TUNING tab
+            addChildComponent (*tabs[i]);
+            continue;
+        }
         tabs[i] = std::make_unique<TabButton> (assets, tabNames[i]);
         const float w = tabs[i]->inkWidth();
         tabs[i]->setBounds (juce::roundToInt (x), juce::roundToInt (kTabTop) - 6, juce::roundToInt (w) + 2, 36);
@@ -1411,6 +1529,14 @@ Content::Content (TympanisProcessor& p)
         kitTuneRows[i]->attach (kKitTuneSpecs[i].suffix, kKitFirstRow + (int) i * kTuneRowStep);
         addChildComponent (*kitTuneRows[i]);
     }
+    tuneButton = std::make_unique<FooterButton> (assets, "TUNING  >");
+    tuneButton->setBounds (61, 266, 276, 38);
+    tuneButton->onClick = [this] { showPage (tuningPage); };
+    addChildComponent (*tuneButton);
+    backButton = std::make_unique<FooterButton> (assets, "<  DRUM");
+    backButton->setBounds (61, 266, 276, 38);
+    backButton->onClick = [this] { showPage (drumPage); };
+    addChildComponent (*backButton);
     resetDrumButton = std::make_unique<FooterButton> (assets, "RESET DRUM");
     resetDrumButton->setBounds (1124, kButtonsY, 160, 34);
     resetDrumButton->onClick = [this] { resetParams (false); };
@@ -1457,21 +1583,13 @@ void Content::showPage (int pg)
     page = juce::jlimit (0, 3, pg);
     processor.setEditorPage (page);
     for (size_t i = 0; i < tabs.size(); ++i)
-        tabs[i]->setActive ((int) i == page);
+        tabs[i]->setActive ((int) i == page || ((int) i == drumPage && page == tuningPage));   // TUNING is the DRUM tab's
     const bool drumP = page == drumPage, kitP = page == kitPage, tuneP = page == tuningPage;
     drumView->setVisible (drumP);
     kitView->setVisible (kitP);
     smallView->setVisible (tuneP);
     const bool setP = page == settingsPage;
-    for (size_t i = 0; i < finishViews.size(); ++i)
-    {
-        finishButtons[i]->setVisible (setP);
-        finishViews[i]->setVisible (setP);
-    }
-    for (auto& b : gridBoxes)
-        b->setVisible (setP);
-    presetBox->setVisible (setP);
-    saveAsButton->setVisible (setP);
+    layoutSettings();
     // the MIDI CHANNEL box: the drum's own on the DRUM page, every drum's on SETTINGS; none elsewhere
     channelBox->setVisible (drumP || setP);
     shownChannel = -1;
@@ -1481,7 +1599,7 @@ void Content::showPage (int pg)
     {
         const juce::String sfx (knobSpecs[i].suffix);
         const bool kickOnly = sfx == "beater_height", notKick = sfx == "strike_pos" || sfx == "hit_variation";
-        knobs[i]->setVisible (drumP && (! notKick || kDrums[(size_t) drum].strikePos) && (! kickOnly || ! kDrums[(size_t) drum].strikePos));
+        knobs[i]->setVisible (drumP && sfx != "vel_sens" && (! notKick || kDrums[(size_t) drum].strikePos) && (! kickOnly || ! kDrums[(size_t) drum].strikePos));
     }
     for (size_t b = 0; b < noteBoxes.size(); ++b)
         noteBoxes[b]->setVisible (drumP && b < drumRows.size());
@@ -1491,7 +1609,12 @@ void Content::showPage (int pg)
     wireRow->setVisible (tuneP && kDrums[(size_t) drum].engineOff >= 0);
     hoopsRow->setVisible (tuneP && juce::String (kDrums[(size_t) drum].key) == "snare1");
     sizeSwitchRow->setVisible (tuneP && kDrums[(size_t) drum].enginePic >= 0);
-    rimSwitch->setVisible (drumP && rimRowOf (drum) >= 0);   // the drums with a rim shot
+    // TUNING through the DRUM page (mockup, Kris 2026-11-30): its button there, DRUM's on TUNING
+    tuneButton->setVisible (drumP);
+    backButton->setVisible (tuneP);
+    layoutTuningRows();
+    rimSwitch->setVisible (false);   // mockup: on SETTINGS now
+    layoutSettings();
     for (size_t i = 0; i < drumTuneRows.size(); ++i)
         if (juce::String (kDrumTuneSpecs[i].suffix) == "size" && kDrums[(size_t) drum].enginePic >= 0)
             drumTuneRows[i]->setVisible (false);    // the Snare: its SIZE switch instead
@@ -1567,39 +1690,48 @@ void Content::attachDrum()
 // The TUNING page's drum rows, 56 apart from y 160.
 void Content::layoutTuningRows()
 {
-    int top = kTuneFirstRow;
+    // the DRUM page (mockup, Kris 2026-11-30): the same rows, compact, in the left column under the spec line
+    const bool dp = false;   // (the compact DRUM-page column, mockup 2026-11-30, not used here)
+    int top = dp ? kDpFirstRow : kTuneFirstRow;
+    const int step = dp ? kDpRowStep : kDrumRowStep;
+    const auto place = [dp] (TuneRow& row, const juce::String& id, int t, const juce::String& l = {}, const juce::String& r = {}) {
+        if (dp)
+            row.attachCompact (id, kDpX, t, kDpWidth, l, r);
+        else
+            row.attach (id, t, l, r);
+    };
     const auto& info = kDrums[(size_t) drum];
     // the Snares On/Off switch and Wire Tension first, on the drums that have them (Kris, 2026-11-26)
     if (info.engineOff >= 0)
     {
-        snaresRow->attach (paramId ("snares"), top);
-        top += kDrumRowStep;
-        wireRow->attach (paramId ("wire_tension"), top);
+        place (*snaresRow, paramId ("snares"), top);
+        top += step;
+        place (*wireRow, paramId ("wire_tension"), top);
         if (juce::String (info.key) == "snare1")
         {
-            top += kDrumRowStep;
-            hoopsRow->attach (paramId ("hoops"), top);
+            top += step;
+            place (*hoopsRow, paramId ("hoops"), top);
             hoopsRow->setGreyed (piccoloChosen (drum));   // wood hoops are not for the piccolo
         }
-        top += kDrumRowStep;
+        top += step;
     }
     for (size_t i = 0; i < drumTuneRows.size(); ++i)
     {
         const auto& spec = kDrumTuneSpecs[i];
         if (juce::String (spec.suffix) == "size" && info.enginePic >= 0)
-            sizeSwitchRow->attach (paramId ("size"), top);   // the Snare: STANDARD / PICCOLO in Size's place
+            place (*sizeSwitchRow, paramId ("size"), top);   // the Snare: STANDARD / PICCOLO in Size's place
         else if (juce::String (spec.suffix) == "size")
         {
             // the shell's depth, -4 .. +2" (the floor toms -6 .. 0); it plays on Toms 1-4 and the floor toms
-            drumTuneRows[i]->attach (paramId (spec.suffix), top, sizeText (info.depthIn - depthDownIn (info)), sizeText (info.depthIn + depthUpIn (info)));
+            place (*drumTuneRows[i], paramId (spec.suffix), top, sizeText (info.depthIn - depthDownIn (info)), sizeText (info.depthIn + depthUpIn (info)));
             drumTuneRows[i]->setGreyed (! info.depth);
         }
         else
-            drumTuneRows[i]->attach (paramId (spec.suffix), top);
+            place (*drumTuneRows[i], paramId (spec.suffix), top);
         // Lug Detune does nothing on the bass drums (Kris, 2026-11-27): greyed out there
         if (juce::String (spec.suffix) == "lug_detune")
             drumTuneRows[i]->setGreyed (juce::String (info.key).startsWith ("kick"));
-        top += kDrumRowStep;
+        top += step;
     }
 }
 
@@ -2004,6 +2136,54 @@ void Content::paint (juce::Graphics& g)
 // the grid's labels (the note boxes are components).
 void Content::paintSettingsPage (juce::Graphics& g)
 {
+    {
+        juce::Graphics::ScopedSaveState s (g);
+        g.reduceClipRegion (430, kSettingsTop, kDesignWidth - 430, kDesignHeight - kSettingsTop);
+        g.addTransform (juce::AffineTransform::translation (0.0f, (float) -settingsScroll));
+        paintSettingsContent (g);
+    }
+    // the scroll bar: the page's whole height against the part shown
+    const float top = 100.0f, len = (float) kDesignHeight - 14.0f - top;
+    const float shown = (float) (kDesignHeight - kSettingsTop) / (float) (kSettingsHeight - kSettingsTop);
+    const float thumb = len * shown, at = top + (len - thumb) * (float) settingsScroll / (float) maxSettingsScroll();
+    g.setColour (palette::rowOutline);
+    g.fillRoundedRectangle ({ 1516.0f, top, 4.0f, len }, 2.0f);
+    g.setColour (palette::bronze);
+    g.fillRoundedRectangle ({ 1515.0f, at, 6.0f, thumb }, 3.0f);
+}
+
+int Content::maxSettingsScroll() const { return kSettingsHeight - kDesignHeight; }
+int Content::velRowY (int d) { return kVelRowY + d * 30; }
+
+void Content::setSettingsScroll (int y)
+{
+    settingsScroll = juce::jlimit (0, maxSettingsScroll(), y);
+    layoutSettings();
+    repaint();
+}
+
+// The SETTINGS page's components at their place on the scrolled page; one cut by the top or bottom is hidden.
+void Content::layoutSettings()
+{
+    const bool setP = page == settingsPage;
+    for (auto& [c, r] : settingsItems)
+    {
+        const auto b = r.translated (0, -settingsScroll);
+        c->setBounds (b);
+        c->setVisible (setP && b.getY() >= kSettingsTop && b.getBottom() <= kDesignHeight);
+    }
+}
+
+void Content::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
+{
+    if (page == settingsPage)
+        setSettingsScroll (settingsScroll - juce::roundToInt (w.deltaY * 240.0f));
+    else
+        juce::Component::mouseWheelMove (e, w);
+}
+
+void Content::paintSettingsContent (juce::Graphics& g)
+{
     const auto band = [this, &g] (int y, const juce::String& title, const juce::String& note) {
         g.setColour (palette::popup);
         g.fillRect (440, y, 1060, 34);
@@ -2021,6 +2201,27 @@ void Content::paintSettingsPage (juce::Graphics& g)
     };
     band (100, "DRUM FINISH", {});   // no note under DRUM FINISH (Kris, 2026-11-28)
     band (392, "MIDI MAP", ownChannelsText());
+    band (kVelBandY, "VELOCITY", {});
+    {
+        const auto hf = assets.font (kRowSize, 3.0f);
+        drawAt (g, hf, "DRUM", 460.0f, (float) kVelBandY + 64.0f, palette::label);
+        drawAt (g, hf, "VELOCITY SENSITIVITY", (float) (kVelSliderX + (kVelSliderW - 60) / 2), (float) kVelBandY + 64.0f, palette::label, Anchor::centre);
+        drawAt (g, hf, "RIM SHOT AT 120+", (float) kVelRimX, (float) kVelBandY + 64.0f, palette::label, Anchor::centre);
+        g.setColour (palette::divider);
+        g.fillRect (452, kVelBandY + 90, 1036, 1);
+        for (size_t d = 0; d < kDrums.size(); ++d)
+        {
+            const int y = velRowY ((int) d);
+            drawAt (g, assets.font (kRowSize, 2.6f), juce::String (kDrums[d].name).toUpperCase(), 460.0f, (float) y + 8.0f, palette::secondary);
+            if (rimRowOf ((int) d) < 0)
+                drawAt (g, hf, kEmDash, (float) kVelRimX, (float) y + 13.0f, palette::secondary.withAlpha (0.4f), Anchor::centre);
+            if (d + 1 < kDrums.size())
+            {
+                g.setColour (palette::divider.withAlpha (0.5f));
+                g.fillRect (452, y + 29, 1036, 1);
+            }
+        }
+    }
     drawAt (g, assets.font (kRowSize, 3.0f), "PRESET", 1040.0f, 403.0f, palette::secondary);
     const auto hf = assets.font (kRowSize, 3.0f);
     drawAt (g, hf, "DRUM", 460.0f, 456.0f, palette::label);

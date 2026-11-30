@@ -288,6 +288,17 @@ int main (int argc, char** argv)
         // then Brown Fade, then Violet Shade: the pages follow it
         auto e = open (Content::settingsPage, drumOf ("tom3"));
         save (*e, dir.getChildFile ("settings.png"));
+        // scrolled to the VELOCITY section (the Snare's and Tom 3's RIM SHOT AT 120+ on, Tom 3 at 70 %)
+        processor.params.getParameter ("snare1_rim_by_vel")->setValueNotifyingHost (1.0f);
+        processor.params.getParameter ("tom3_rim_by_vel")->setValueNotifyingHost (1.0f);
+        processor.params.getParameter ("tom3_vel_sens")->setValueNotifyingHost (0.7f);
+        e->content().setSettingsScroll (100000);
+        save (*e, dir.getChildFile ("settings-velocity.png"));
+        e->content().setSettingsScroll (260);
+        save (*e, dir.getChildFile ("settings-scroll-mid.png"));
+        e->content().setSettingsScroll (0);
+        for (auto* id : { "snare1_rim_by_vel", "tom3_rim_by_vel", "tom3_vel_sens" })
+            processor.params.getParameter (id)->setValueNotifyingHost (processor.params.getParameter (id)->getDefaultValue());
         // the MIDI MAP: a grid note menu open (the Snare's rim shot), the PRESET list
         for (int r = 0; r < (int) tympanis::kRows.size(); ++r)
             if (juce::String (tympanis::kRows[(size_t) r].id) == "snare1_rim")

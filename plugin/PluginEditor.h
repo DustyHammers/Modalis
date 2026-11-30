@@ -25,6 +25,7 @@ class TabButton;
 class TuneRow;
 class FooterButton;
 class MiniSwitch;
+class GridSlider;
 class FinishButton;
 class PresetBox;
 
@@ -58,6 +59,8 @@ public:
 
     void paint (juce::Graphics& g) override;
     void mouseDown (const juce::MouseEvent& e) override;
+    void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override;
+    void setSettingsScroll (int y);   // the SETTINGS page scrolled down by y
 
 private:
     struct KnobSpec
@@ -97,6 +100,12 @@ private:
     void paintKitPage (juce::Graphics& g);
     void paintTuningPage (juce::Graphics& g);
     void paintSettingsPage (juce::Graphics& g);
+    void paintSettingsContent (juce::Graphics& g);
+    void layoutSettings();
+    int maxSettingsScroll() const;
+    static int velRowY (int d);
+    std::vector<std::pair<juce::Component*, juce::Rectangle<int>>> settingsItems;   // SETTINGS components at their page places
+    int settingsScroll = 0;
     juce::Rectangle<int> rowLabelArea (int box) const;
 
     TympanisProcessor& processor;
@@ -126,6 +135,9 @@ private:
     // SETTINGS page: the MIDI MAP: a note box per row in a grid (drums down, articulations
     // across), the PRESET box and SAVE AS... (Kris, 2026-11-26, mockups approved)
     std::vector<std::unique_ptr<NoteBox>> gridBoxes;
+    std::vector<std::unique_ptr<GridSlider>> gridVel;          // each drum's VELOCITY SENSITIVITY (SETTINGS grid)
+    std::vector<std::unique_ptr<MiniSwitch>> gridRim;          // each drum's RIM AT 120+, null without a rim shot
+    std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> gridRimAttachments;
     std::vector<int> shownGridNotes;
     std::unique_ptr<PresetBox> presetBox;
     std::unique_ptr<FooterButton> saveAsButton;
@@ -144,6 +156,7 @@ private:
     std::vector<std::unique_ptr<TuneRow>> drumTuneRows;
     std::unique_ptr<TuneRow> snaresRow, wireRow; // the Snares switch and Wire Tension (snares only)
     std::unique_ptr<TuneRow> hoopsRow;           // the Snare's HOOPS switch (the Snare only)
+    std::unique_ptr<FooterButton> tuneButton, backButton;   // TUNING from the DRUM page and back (mockup)
     std::unique_ptr<MiniSwitch> rimSwitch;      // Rim Shots by Velocity, under VELOCITY SENSITIVITY (the drums with a rim shot)
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> rimAttachment;
     std::unique_ptr<TuneRow> sizeSwitchRow;      // the Snare's SIZE switch, STANDARD / PICCOLO (enginePic)
