@@ -459,10 +459,19 @@ void Drum::strike(double vel, Art art)
     // each mode's start: the prototype's (log amplitude, the nearer layer's phase) or, with the
     // layer blend on, the straight blend of the two layers' start states
     std::vector<double>& ph = scratchPh_;
+    // a layer's band gain (addLayerGain): its slot amplitude before the blend
+    const auto lg = [&](int layer, const Layer& ly, size_t k) {
+        double g = 1;
+        for (const auto& q : layerGains_)
+            if (q.art == art && q.layer == layer && ly.freq[k] >= q.lo && ly.freq[k] < q.hi) g *= q.g;
+        return g;
+    };
+    const bool anyLg = ! layerGains_.empty();
     if (layerBlend_)
         for (size_t k = 0; k < K; ++k)
         {
-            const C z0 = (1 - fr) * cpol(A.amp[k], A.phase[k]) + fr * cpol(B.amp[k], B.phase[k]);
+            const double ga = anyLg ? lg(i, A, k) : 1.0, gb = anyLg ? lg(i2, B, k) : 1.0;
+            const C z0 = (1 - fr) * cpol(A.amp[k] * ga, A.phase[k]) + fr * cpol(B.amp[k] * gb, B.phase[k]);
             amp[k] = std::abs(z0);
             ph[k] = amp[k] > 0 ? std::arg(z0) : A.phase[k];
         }
@@ -471,7 +480,8 @@ void Drum::strike(double vel, Art art)
         const std::vector<double>& near = fr < 0.5 ? A.phase : B.phase;
         for (size_t k = 0; k < K; ++k)
         {
-            amp[k] = std::exp((1 - fr) * std::log(A.amp[k] + 1e-9) + fr * std::log(B.amp[k] + 1e-9));
+            const double ga = anyLg ? lg(i, A, k) : 1.0, gb = anyLg ? lg(i2, B, k) : 1.0;
+            amp[k] = std::exp((1 - fr) * std::log(A.amp[k] * ga + 1e-9) + fr * std::log(B.amp[k] * gb + 1e-9));
             ph[k] = near[k];
         }
     }
@@ -512,6 +522,30 @@ void Drum::strike(double vel, Art art)
         if (woodRim && woodKind_[k] == 1) D_[k] *= wt.hoopD;
         else if (woodHead && F_[k] > 1200) D_[k] *= wt.headD;
     }
+    // ring caps (addRingCap): the stray long rings of this articulation shortened
+    for (const auto& rc : ringCaps_)
+        if (rc.art == art)
+            for (size_t k = 0; k < K; ++k)
+                if (F_[k] >= rc.lo && F_[k] <= rc.hi)
+                {
+                    // held at any Wire Tension: the decay rate as rung (x the wires' factor) at least dmin
+                    const double wf = k < wireFac_.size() ? wireFac_[k] : 1.0;
+                    if (D_[k] * wf < rc.dmin) D_[k] = rc.dmin / std::max(wf, 1e-6);
+                }
+    if (evenFund_)
+    {
+        const double lo = 0.82 * d_->fMain, hi = evenHi_ * d_->fMain;
+        size_t km = K;
+        for (size_t k = 0; k < K; ++k)
+            if (F_[k] > lo && F_[k] < hi && (km == K || amp[k] > amp[km])) km = k;
+        if (km < K)
+        {
+            const auto wf = [&](size_t k) { return k < wireFac_.size() ? wireFac_[k] : 1.0; };
+            const double dm = D_[km] * wf(km);
+            for (size_t k = 0; k < K; ++k)
+                if (F_[k] > lo && F_[k] < hi && D_[k] * wf(k) < dm) D_[k] = dm / std::max(wf(k), 1e-6);
+        }
+    }
     bankActive_ = true;
     updateDecayCache();
     magDirty_ = polesDirty_ = true;
@@ -528,9 +562,12 @@ void Drum::strike(double vel, Art art)
     // ---- noise layer
     for (size_t j = 0; j < env_.size(); ++j)
     {
+        // Wire Tension: looser, the wires softer (backed off the head) and a little longer
+        const double looseL = wireT_ > 0 ? std::pow(10.0, -looseDb_ * std::pow(wireT_, 1.5) / 20.0) : 1.0;
+        const double looseD = 1 - kWireLooseDecay * wireT_;
         env_[j] += gain * std::exp((1 - fr) * std::log(A.noisePeak[j] + 1e-12) + fr * std::log(B.noisePeak[j] + 1e-12)) * noiseMix_
-                   * (1 - 0.25 * wireT_);
-        nd_[j] = ((1 - fr) * A.noiseDecay[j] + fr * B.noiseDecay[j]) * (1 - 0.6 * wireT_);
+                   * looseL;
+        nd_[j] = ((1 - fr) * A.noiseDecay[j] + fr * B.noiseDecay[j]) * looseD / wireSus_;
     }
     noiseActive_ = true;
 
@@ -1035,6 +1072,12 @@ void Kit::setSymDrive(int drum, double g)
         if (s.drum == drum) s.drive = g;
 }
 
+void Kit::setSymTwins(int drum, const std::vector<int>& twins)
+{
+    for (auto& s : sym_)
+        if (s.drum == drum) s.twins = twins;
+}
+
 void Kit::setSymActive(int drum, bool on)
 {
     for (auto& s : sym_)
@@ -1258,9 +1301,15 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
             Drum& dr = drums_[(size_t) s.drum];
             const double* own = outs_[(size_t) s.drum].data();
             const size_t M = s.F.size();
+            // what drives it: the kit less this drum (its own models, setSymTwins)
+            const auto others = [&](int i, const double* self) {
+                double x = mix_[(size_t) i] - self[i];
+                for (const int t : s.twins) x -= outs_[(size_t) t][(size_t) i];
+                return x;
+            };
             bool any = false;
             if (s.active)
-                for (int i = 0; i < n && ! any; ++i) any = (mix_[(size_t) i] - own[i]) != 0.0;
+                for (int i = 0; i < n && ! any; ++i) any = others(i, own) != 0.0;
             else // turned off: undriven, its ring dies away as it would (no click)
                 for (size_t j = 0; j < M && ! any; ++j) any = std::norm(s.y[j]) > 1e-24;
             if (! any)
@@ -1284,7 +1333,7 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
             const int Mi = (int) M;
             for (int i = 0; i < n; ++i)
             {
-                const double x = s.active ? mix_[(size_t) i] - own[i] : 0.0;
+                const double x = s.active ? others(i, own) : 0.0;
                 double acc = 0;
 #pragma omp simd reduction(+ : acc)
                 for (int j = 0; j < Mi; ++j)
@@ -1326,7 +1375,7 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
                 const double air = kWireAirGain * buzz_ * s.drive * (s.href * s.ring), lvl = std::pow(10.0, kWireLevelDb / 20.0);
                 for (int i = 0; i < n; ++i)
                 {
-                    double x = s.active ? mix_[(size_t) i] - ownOut[i] : 0.0;   // the rest of the kit, as it drove the head
+                    double x = s.active ? others(i, ownOut) : 0.0;   // the rest of the kit, as it drove the head
                     if (s.active)
                         for (const auto& [d, less] : airLess_) x -= less * outs_[(size_t) d][(size_t) i];   // the bass drums' share
                     s.air[0] = kl * s.air[0] + (1 - kl) * x;

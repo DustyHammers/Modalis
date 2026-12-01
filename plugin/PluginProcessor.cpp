@@ -17,6 +17,9 @@ constexpr float kVelocityFloor = 100.0f / 127.0f;
 // (the engine's 8; its 1 is the prototype's 5 %) with the full character (Drum::setLugCharacter);
 // the octobans and the gong drum get half of it; the bass drums none.
 constexpr double kLugDetuneScale = 8.0;
+// Wire Tension's loose end, dB (Drum::setWireLooseDb): the piccolo and the Popcorn Snare taken the
+// same share of the way toward their wires-off sound as the Snare at Drum::kWireLooseDb (5.5)
+constexpr double kWireLoosePiccoloDb = 16.5, kWireLoosePopcornDb = 18.0;
 double lugShare(const char* key)
 {
     const juce::String k(key);
@@ -200,6 +203,60 @@ TympanisProcessor::TympanisProcessor()
                 kit.setSymRing(info.enginePic, Kit::kPiccoloSymRing);
                 kit.setSymRing(info.enginePicOff, Kit::kPiccoloSymRing);
             }
+        // a drum's models ring along with the rest of the kit, not with each other (Kris, 2026-11-30:
+        // the Snare struck alone was ringing along with itself through its wires-off model)
+        for (const auto& info : kDrums)
+        {
+            const int es[] = { info.engine, info.engineOff, info.enginePic, info.enginePicOff };
+            for (const int e : es)
+            {
+                if (e < 0) continue;
+                std::vector<int> twins;
+                for (const int t : es)
+                    if (t >= 0 && t != e) twins.push_back(t);
+                if (! twins.empty()) kit.setSymTwins(e, twins);
+            }
+        }
+        // the snares' wires ring a little longer (Kris, 2026-11-30, render 89 A): the wires-on models
+        // of the Snare (both sizes) and the Popcorn Snare
+        for (const auto& info : kDrums)
+            if (info.engineOff >= 0)
+            {
+                kit.drum(info.engine).setWireSustain(Drum::kWireSustain);
+                if (info.enginePic >= 0) kit.drum(info.enginePic).setWireSustain(Drum::kWireSustain);
+                // Wire Tension's loose end: each snare the same share of the way toward its own
+                // wires-off sound as the Snare at kWireLooseDb (about 62 %; Kris, 2026-11-30: "same
+                // thing" for the piccolo and the Popcorn Snare)
+                if (juce::String (info.key) == "snare4") kit.drum(info.engine).setWireLooseDb(kWireLoosePopcornDb);
+                if (info.enginePic >= 0) kit.drum(info.enginePic).setWireLooseDb(kWireLoosePiccoloDb);
+            }
+        // stray long rings evened out (Kris, 2026-11-30; the models as recorded, the plugin's playing):
+        for (const auto& info : kDrums)
+        {
+            // the Popcorn Snare keeps its 1046 Hz ring as recorded: a 0.35 s cap took something
+            // Kris missed (2026-11-30, back to no cap)
+            // the piccolo's wires-on model (renders 100 A, 101 A1, 102), as its wires-off model:
+            //  - no tension glide (an 11 % bend on the hardest hits, heard once loose wires let the
+            //    fundamental ring) and its fundamental's cluster evened, to 1.10 x f_main (the modes
+            //    just above outlasted it: the pitch rose 1.7 semitones);
+            //  - every hit rings out on its 706-725 Hz mode: the hard heads' 874 / 955 Hz and the rim
+            //    shot's 900-1200 Hz at most 0.35 s, the rim shot's fundamental (which the wires damp
+            //    on a head hit) at most 0.4 s;
+            //  - its second rim shot layer, recorded an octave's tilt brighter than the rest, evened
+            //    to its neighbours' balance (400-800 Hz +7.5 dB, 800-1300 Hz -5 dB; the same level)
+            if (info.enginePic >= 0)
+            {
+                Drum& pd = kit.drum(info.enginePic);
+                pd.setGlideAmt(0.0);
+                pd.setEvenFundamental(true, 1.10);
+                for (const Art a : { Art::Head, Art::Rim })
+                    pd.addRingCap(a, 840.0, 1000.0, 0.35);
+                pd.addRingCap(Art::Rim, 900.0, 1200.0, 0.35);
+                pd.addRingCap(Art::Rim, 200.0, 290.0, 0.4);
+                pd.addLayerGain(Art::Rim, 1, 400.0, 800.0, 7.5);
+                pd.addLayerGain(Art::Rim, 1, 800.0, 1300.0, -5.0);
+            }
+        }
         for (const auto& info : kDrums)                         // the bass drums: half the air on the wires
         {
             const juce::String k(info.key);

@@ -423,6 +423,48 @@ int runChecks()
         };
         const double wg = tail(1.0f) - tail(0.0f);
         check(wg > 3.0, "Piccolo: Wire Tension loose rings longer (tail +" + juce::String(wg, 1) + " dB)");
+        // Wire Tension's loose end backs the wires off the head (Kris, 2026-11-30, render 93 b): fully
+        // loose, each snare's wire noise (3-12 kHz against its tone, 150-500 Hz, 0.05-0.4 s after one
+        // hit at 120) goes about half of the way from tight to its wires-off level (43, 56, 47 %;
+        // before: 19, 15 and -4 %, the wires as loud or louder loose)
+        {
+            auto pw = [](const std::vector<float>& y, double a, double b, double f) {
+                const size_t s0 = (size_t) (a * 44100), n = (size_t) ((b - a) * 44100);
+                const double w = 2 * juce::MathConstants<double>::pi * f / 44100, c = 2 * std::cos(w);
+                double q1 = 0, q2 = 0;
+                for (size_t i = 0; i < n && s0 + i < y.size(); ++i)
+                {
+                    const double h = 0.5 - 0.5 * std::cos(2 * juce::MathConstants<double>::pi * (double) i / (double) n);
+                    const double q0 = h * y[s0 + i] + c * q1 - q2;
+                    q2 = q1; q1 = q0;
+                }
+                return q1 * q1 + q2 * q2 - c * q1 * q2;
+            };
+            auto wiresUnderTone = [&](const char* drum, bool piccolo, float wt, bool wiresOn) {
+                Host hh(44100, 256);
+                if (piccolo) hh.set("snare1_size", 1.0f);
+                hh.set((juce::String(drum) + "_wire_tension").toRawUTF8(), wt);
+                hh.set((juce::String(drum) + "_snares").toRawUTF8(), wiresOn ? 1.0f : 0.0f);
+                const auto y = hh.play({ { 100, kRows[(size_t) rowIndex(drum)].defaultNote, 120 } }, 22050, 256);
+                const double t0 = 100.0 / 44100.0;
+                double hiE = 0, loE = 0;
+                const double bin = 44100.0 / std::floor(0.35 * 44100);   // every bin of the 0.35 s window
+                for (double f = std::ceil(3000 / bin) * bin; f < 12000; f += bin) hiE += pw(y, t0 + 0.05, t0 + 0.4, f);
+                for (double f = std::ceil(150 / bin) * bin; f < 500; f += bin) loE += pw(y, t0 + 0.05, t0 + 0.4, f);
+                return 10 * std::log10(hiE / loE);
+            };
+            for (const auto& [drum, pic, name] : { std::tuple<const char*, bool, const char*> { "snare1", false, "the Snare" },
+                                                   { "snare1", true, "the piccolo" }, { "snare4", false, "the Popcorn Snare" } })
+            {
+                const double tight = wiresUnderTone(drum, pic, 0.0f, true), loose = wiresUnderTone(drum, pic, 1.0f, true),
+                             off = wiresUnderTone(drum, pic, 0.0f, false);
+                const double share = (tight - loose) / (tight - off);
+                check(share > 0.35 && share < 0.75, juce::String("Wire Tension backs ") + name + "'s wires off toward its wires-off sound ("
+                                                       + juce::String(juce::roundToInt(100 * share)) + " % of the way; wires "
+                                                       + juce::String(tight, 1) + " dB tight, " + juce::String(loose, 1) + " loose, "
+                                                       + juce::String(off, 1) + " off)");
+            }
+        }
         // switching the size while a hit rings: it rings on (the switch picks the next hit's model)
         Host ring(44100, 256), flip(44100, 256);
         const int sn = kRows[(size_t) rowIndex("snare1")].defaultNote;
@@ -442,6 +484,84 @@ int runChecks()
             return hh.play({ { 100, kRows[(size_t) rowIndex("tom3")].defaultNote, 120 } }, 44100, 256);
         };
         check(tomBuzz(false) != tomBuzz(true), "the snare buzz: the chosen size's snare rings along with Tom 3");
+        // a drum's models ring along with the rest of the kit, not with each other (Kris, 2026-11-30):
+        // the Snare struck alone, with the Popcorn Snare's wires off, gets nothing from Snare Buzz
+        // (before, its wires-off model rang along with it, about -16 dB under the hit)
+        for (const bool wiresOn : { true, false })
+        {
+            auto alone = [wiresOn](float buzz) {
+                Host hh(44100, 256);
+                hh.set("snare_buzz", buzz);
+                hh.set("snare4_snares", 0.0f);
+                hh.set("snare1_snares", wiresOn ? 1.0f : 0.0f);
+                return hh.play({ { 100, kRows[(size_t) rowIndex("snare1")].defaultNote, 120 } }, 44100, 256);
+            };
+            const auto a0 = alone(0.0f), a1 = alone(1.0f);
+            double e0 = 0, ed = 0;
+            for (size_t i = 0; i < a0.size(); ++i) { e0 += (double) a0[i] * a0[i]; ed += (double) (a1[i] - a0[i]) * (a1[i] - a0[i]); }
+            const double rel = 10 * std::log10(ed / e0 + 1e-30);
+            check(rel < -45.0, juce::String("the Snare struck alone (wires ") + (wiresOn ? "on" : "off")
+                                   + ") does not ring along with itself (Snare Buzz full adds " + juce::String(rel, 1) + " dB)");
+        }
+        // stray long rings evened out (Kris, 2026-11-30): the piccolo's
+        // bend at loose wires, the note its tail rings on, its rim shot layers' balance
+        {
+            // power at f Hz over [a, b) s of y, Hann-windowed (Goertzel)
+            auto pw = [](const std::vector<float>& y, double sr, double a, double b, double f) {
+                const size_t s0 = (size_t) (a * sr), n = (size_t) ((b - a) * sr);
+                const double w = 2 * juce::MathConstants<double>::pi * f / sr, c = 2 * std::cos(w);
+                double q1 = 0, q2 = 0;
+                for (size_t i = 0; i < n && s0 + i < y.size(); ++i)
+                {
+                    const double h = 0.5 - 0.5 * std::cos(2 * juce::MathConstants<double>::pi * (double) i / (double) n);
+                    const double q0 = h * y[s0 + i] + c * q1 - q2;
+                    q2 = q1; q1 = q0;
+                }
+                return q1 * q1 + q2 * q2 - c * q1 * q2;
+            };
+            auto band = [&](const std::vector<float>& y, double a, double b, double lo, double hi, double step) {
+                double e = 0;
+                for (double f = lo; f < hi; f += step) e += pw(y, 44100, a, b, f);
+                return e;
+            };
+            auto centroid = [&](const std::vector<float>& y, double a, double b, double lo, double hi, double step) {
+                double e = 0, fe = 0;
+                for (double f = lo; f < hi; f += step) { const double p = pw(y, 44100, a, b, f); e += p; fe += f * p; }
+                return fe / e;
+            };
+            auto peakHz = [&](const std::vector<float>& y, double a, double b, double lo, double hi) {
+                double best = 0, bf = lo;
+                for (double f = lo; f < hi; f += 1.0) { const double p = pw(y, 44100, a, b, f); if (p > best) { best = p; bf = f; } }
+                return bf;
+            };
+            auto hit = [](std::initializer_list<std::pair<const char*, float>> ps, const char* row, int vel, int len) {
+                Host hh(44100, 256);
+                for (const auto& [id, v] : ps) hh.set(id, v);
+                return hh.play({ { 100, kRows[(size_t) rowIndex(row)].defaultNote, vel } }, len, 256);
+            };
+            const double t0 = 100.0 / 44100.0;
+            const auto pl = hit({ { "snare1_size", 1.0f }, { "snare1_wire_tension", 1.0f } }, "snare1", 127, 44100);
+            const double c1 = centroid(pl, t0 + 0.1, t0 + 0.2, 190, 300, 2), c2 = centroid(pl, t0 + 0.4, t0 + 0.6, 190, 300, 2);
+            const double drift = 12 * std::log2(c2 / c1);
+            check(std::abs(drift) < 0.35, "the piccolo, loose wires: its fundamental holds its pitch (0.1-0.2 s to 0.4-0.6 s: "
+                                              + juce::String(drift, 2) + " semitones)");
+            const auto pt = hit({ { "snare1_size", 1.0f } }, "snare1", 127, 44100);
+            const double note = peakHz(pt, t0 + 0.15, t0 + 0.6, 600, 1000);
+            check(note > 690 && note < 740, "the piccolo's hard hit rings out on its 706-725 Hz mode (" + juce::String(juce::roundToInt(note)) + " Hz)");
+            double lo = 1e9, hi = 0, tailLo = 1e9, tailHi = 0;
+            for (const int v : { 60, 75, 90, 105, 118, 127 })
+            {
+                const auto r = hit({ { "snare1_size", 1.0f } }, "snare1_rim", v, 35280);
+                const double c = centroid(r, t0 + 0.005, t0 + 0.15, 150, 2000, 10);
+                lo = std::min(lo, c); hi = std::max(hi, c);
+                const double tn = peakHz(r, t0 + 0.15, t0 + 0.6, 150, 1500);
+                tailLo = std::min(tailLo, tn); tailHi = std::max(tailHi, tn);
+            }
+            check(hi - lo < 95, "the piccolo's rim shots: the attack's balance even across velocities (centroid spread "
+                                    + juce::String(juce::roundToInt(hi - lo)) + " Hz)");
+            check(tailLo > 690 && tailHi < 740, "the piccolo's rim shots ring out on the head's 706-725 Hz mode, not the fundamental ("
+                                                    + juce::String(juce::roundToInt(tailLo)) + " .. " + juce::String(juce::roundToInt(tailHi)) + " Hz)");
+        }
         // the piccolo rings along at the Standard's level (Kris, 2026-11-29; kPiccoloSymRing): the
         // Snare alone, every other drum but the octobans hit in turn driving it, within 1.5 dB over all
         auto alongDb = [](bool pic) {
