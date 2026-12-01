@@ -25,6 +25,7 @@ class TabButton;
 class TuneRow;
 class FooterButton;
 class MiniSwitch;
+class GridSlider;
 class FinishButton;
 class PresetBox;
 
@@ -58,6 +59,10 @@ public:
 
     void paint (juce::Graphics& g) override;
     void mouseDown (const juce::MouseEvent& e) override;
+    void mouseDrag (const juce::MouseEvent& e) override;
+    void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override;
+    void setSettingsScroll (int y);   // the SETTINGS page scrolled down by y design units (clamped)
+    int settingsScrollMax() const;
 
 private:
     struct KnobSpec
@@ -97,6 +102,7 @@ private:
     void paintKitPage (juce::Graphics& g);
     void paintTuningPage (juce::Graphics& g);
     void paintSettingsPage (juce::Graphics& g);
+    void paintSettingsContent (juce::Graphics& g);   // the page's content, before scrolling
     juce::Rectangle<int> rowLabelArea (int box) const;
 
     TympanisProcessor& processor;
@@ -110,9 +116,9 @@ private:
     juce::Path logoPath;
 
     // DRUM page
-    std::array<KnobSpec, 6> knobSpecs;
-    std::array<std::unique_ptr<Knob>, 6> knobs;
-    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, 6> knobAttachments;
+    std::array<KnobSpec, 5> knobSpecs;
+    std::array<std::unique_ptr<Knob>, 5> knobs;
+    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, 5> knobAttachments;
     int draggingKnob = -1;
     static constexpr int kMaxRows = 3;
     std::array<std::unique_ptr<NoteBox>, kMaxRows> noteBoxes;
@@ -129,6 +135,21 @@ private:
     std::vector<int> shownGridNotes;
     std::unique_ptr<PresetBox> presetBox;
     std::unique_ptr<FooterButton> saveAsButton;
+    // SETTINGS: the VELOCITY section under MIDI MAP (Kris, 2026-11-30, mockup 2): each drum's VELOCITY
+    // SENSITIVITY and, on the drums with a rim shot, RIM SHOT AT 120+ (null elsewhere)
+    std::vector<std::unique_ptr<GridSlider>> gridVel;
+    std::vector<std::unique_ptr<MiniSwitch>> gridRim;
+    std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> gridRimAttachments;
+    // The SETTINGS page scrolls under the header: its components sit in settingsPane, which clips
+    // them at its edges; each one's place on the unscrolled page (design units)
+    std::unique_ptr<juce::Component> settingsPane;
+    std::vector<std::pair<juce::Component*, juce::Rectangle<int>>> settingsItems;
+    int settingsScroll = 0;
+    int scrollGrab = -1;   // dragging the scroll bar: where the thumb was grabbed (design units), or -1
+    void addSettingsItem (juce::Component& c, juce::Rectangle<int> pageBounds);
+    void layoutSettings();
+    juce::Rectangle<float> scrollThumb() const;
+    juce::Rectangle<int> onSettingsPage (const juce::Component& c) const;   // its bounds in this component
     std::unique_ptr<juce::FileChooser> chooser;
     juce::String shownMapText, shownOwnChannels;
     static int gridRowY (int drum);
@@ -144,8 +165,6 @@ private:
     std::vector<std::unique_ptr<TuneRow>> drumTuneRows;
     std::unique_ptr<TuneRow> snaresRow, wireRow; // the Snares switch and Wire Tension (snares only)
     std::unique_ptr<TuneRow> hoopsRow;           // the Snare's HOOPS switch (the Snare only)
-    std::unique_ptr<MiniSwitch> rimSwitch;      // Rim Shots by Velocity, under VELOCITY SENSITIVITY (the drums with a rim shot)
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> rimAttachment;
     std::unique_ptr<TuneRow> sizeSwitchRow;      // the Snare's SIZE switch, STANDARD / PICCOLO (enginePic)
     std::array<std::unique_ptr<TuneRow>, 2> kitTuneRows;
     std::unique_ptr<FooterButton> resetDrumButton, resetAllButton;
