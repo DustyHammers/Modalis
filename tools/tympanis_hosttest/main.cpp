@@ -442,7 +442,7 @@ int runChecks()
             return hh.play({ { 100, kRows[(size_t) rowIndex("tom3")].defaultNote, 120 } }, 44100, 256);
         };
         check(tomBuzz(false) != tomBuzz(true), "the snare buzz: the chosen size's snare rings along with Tom 3");
-        // stray long rings evened out (Kris, 2026-11-30): the Popcorn Snare's 1046 Hz note, the piccolo's
+        // stray long rings evened out (Kris, 2026-11-30): the piccolo's
         // bend at loose wires, the note its tail rings on, its rim shot layers' balance
         {
             // power at f Hz over [a, b) s of y, Hann-windowed (Goertzel)
@@ -479,10 +479,6 @@ int runChecks()
                 return hh.play({ { 100, kRows[(size_t) rowIndex(row)].defaultNote, vel } }, len, 256);
             };
             const double t0 = 100.0 / 44100.0;
-            const auto pop = hit({ { "snare4_wire_tension", 1.0f } }, "snare4", 127, 52920);
-            const double popRing = 10 * std::log10(band(pop, t0 + 0.5, t0 + 1.0, 1000, 1100, 5) / band(pop, t0, t0 + 0.1, 1000, 1100, 5));
-            check(popRing < -3.0, "the Popcorn Snare's 1046 Hz partials ring at most 0.35 s (loose, 0.5-1 s against the attack: "
-                                      + juce::String(popRing, 1) + " dB)");
             const auto pl = hit({ { "snare1_size", 1.0f }, { "snare1_wire_tension", 1.0f } }, "snare1", 127, 44100);
             const double c1 = centroid(pl, t0 + 0.1, t0 + 0.2, 190, 300, 2), c2 = centroid(pl, t0 + 0.4, t0 + 0.6, 190, 300, 2);
             const double drift = 12 * std::log2(c2 / c1);

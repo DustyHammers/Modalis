@@ -153,7 +153,7 @@ With `Drum::setLayerBlend(true)` (plugin only; the plugin sets it on every drum,
 
 Set by the plugin (`PluginProcessor.cpp`):
 
-- **The Popcorn Snare** (wires on; render 99 B): its partials near 1046 Hz (990-1100 Hz) rang 1-2.3 s, a clear high note; at most 0.35 s, head and rim shot.
+- **The Popcorn Snare** keeps its partials near 1046 Hz (990-1100 Hz) as recorded, ringing 1-2.3 s. A cap at 0.35 s (render 99 B) took something Kris missed in the plugin, so it is back to no cap (Kris, 2026-11-30).
 - **The piccolo** (wires on; renders 100 A, 101 A1, 102):
   - no tension glide (11 %, 0.21 s on the hardest head layer) and its fundamental's cluster evened to 1.10 x f_main: with loose wires the hardest hit bent down, then the modes just above the cluster rose it 1.7 semitones; now it holds within about 0.2 semitone;
   - every hit rings out on its 706-725 Hz mode: the hard head layers' 874 and 955 Hz and the rim shot's 900-1200 Hz at most 0.35 s (head and rim 840-1000 Hz, rim 900-1200 Hz), the rim shot's fundamental (200-290 Hz, which the wires damp on a head hit, but rang 2-5 s on the rim shot) at most 0.4 s;
