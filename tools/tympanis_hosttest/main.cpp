@@ -602,7 +602,7 @@ int runChecks()
     }
     {
         // Snare Wood Hoops (Kris, 2026-11-28, render 79 D): wood changes the Snare's cross stick, at
-        // about its die-cast loudness, and nothing else (head and rim shot as before)
+        // about its die-cast loudness
         auto play = [](bool wood, const char* row, int vel) {
             Host hh(44100, 256);
             hh.set("snare1_hoops", wood ? 1.0f : 0.0f);
@@ -614,8 +614,46 @@ int runChecks()
         const double ddb = 10 * std::log10(e1 / e0);
         check(side0 != side1 && std::abs(ddb) < 1.0, "Wood Hoops: the Snare's cross stick changes, at its die-cast loudness ("
                                                          + juce::String(ddb, 2) + " dB)");
-        check(play(true, "snare1", 100) == play(false, "snare1", 100) && play(true, "snare1_rim", 100) == play(false, "snare1_rim", 100),
-              "Wood Hoops: the Snare's head and rim shot as before");
+        // the rim shot and the head on wood (Kris, 2026-11-30, render 85 B): the rim shot's metal ring
+        // (1.5-3 kHz) down at its die-cast loudness, the head a little darker at its loudness
+        {
+            auto pw = [](const std::vector<float>& y, double a, double b, double f) {
+                const size_t s0 = (size_t) (a * 44100), n = (size_t) ((b - a) * 44100);
+                const double w = 2 * juce::MathConstants<double>::pi * f / 44100, c = 2 * std::cos(w);
+                double q1 = 0, q2 = 0;
+                for (size_t i = 0; i < n && s0 + i < y.size(); ++i)
+                {
+                    const double h = 0.5 - 0.5 * std::cos(2 * juce::MathConstants<double>::pi * (double) i / (double) n);
+                    const double q0 = h * y[s0 + i] + c * q1 - q2;
+                    q2 = q1; q1 = q0;
+                }
+                return q1 * q1 + q2 * q2 - c * q1 * q2;
+            };
+            auto bandDb = [&](const std::vector<float>& y, double lo, double hi) {
+                const double t0 = 100.0 / 44100.0, bin = 44100.0 / std::floor(0.4 * 44100);
+                double e = 0;
+                for (double f = std::ceil(lo / bin) * bin; f < hi; f += bin) e += pw(y, t0, t0 + 0.4, f);
+                return 10 * std::log10(e);
+            };
+            auto rms = [](const std::vector<float>& y) { double e = 0; for (const float v : y) e += (double) v * v; return 10 * std::log10(e); };
+            double lvlRim = 0, ringRim = 0, lvlHead = 0, hiHead = 0;
+            const int vels[] = { 60, 90, 120 };
+            for (const int v : vels)
+            {
+                const auto r0 = play(false, "snare1_rim", v), r1 = play(true, "snare1_rim", v);
+                lvlRim += (rms(r1) - rms(r0)) / 3;
+                ringRim += ((bandDb(r1, 1500, 3000) - rms(r1)) - (bandDb(r0, 1500, 3000) - rms(r0))) / 3;
+                const auto h0 = play(false, "snare1", v), h1 = play(true, "snare1", v);
+                lvlHead += (rms(h1) - rms(h0)) / 3;
+                hiHead += ((bandDb(h1, 1500, 3000) - rms(h1)) - (bandDb(h0, 1500, 3000) - rms(h0))) / 3;
+            }
+            check(std::abs(lvlRim) < 1.5 && ringRim < -1.5, "Wood Hoops: the Snare's rim shot without the metal ring (1.5-3 kHz "
+                                                                + juce::String(ringRim, 1) + " dB) at its die-cast loudness ("
+                                                                + juce::String(lvlRim, 2) + " dB)");
+            check(std::abs(lvlHead) < 0.5 && hiHead < -0.1, "Wood Hoops: the Snare's head a little darker (1.5-3 kHz "
+                                                                + juce::String(hiHead, 2) + " dB) at its loudness ("
+                                                                + juce::String(lvlHead, 2) + " dB)");
+        }
     }
     {
         // Lug Detune (Kris, 2026-11-27): the toms and snares change, the bass drums don't, 0 is as before
