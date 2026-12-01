@@ -206,11 +206,8 @@ TympanisProcessor::TympanisProcessor()
         // stray long rings evened out (Kris, 2026-11-30; the models as recorded, the plugin's playing):
         for (const auto& info : kDrums)
         {
-            // the Popcorn Snare (render 99 B): its partials near 1046 Hz rang 1-2.3 s, a clear high
-            // note once the wires backed off; at most 0.35 s, head and rim shot
-            if (juce::String(info.key) == "snare4")
-                for (const Art a : { Art::Head, Art::Rim })
-                    kit.drum(info.engine).addRingCap(a, 990.0, 1100.0, 0.35);
+            // the Popcorn Snare keeps its 1046 Hz ring as recorded: a 0.35 s cap took something
+            // Kris missed (2026-11-30, back to no cap)
             // the piccolo's wires-on model (renders 100 A, 101 A1, 102), as its wires-off model:
             //  - no tension glide (an 11 % bend on the hardest hits, heard once loose wires let the
             //    fundamental ring) and its fundamental's cluster evened, to 1.10 x f_main (the modes
