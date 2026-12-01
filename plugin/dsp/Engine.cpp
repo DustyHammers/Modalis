@@ -550,9 +550,12 @@ void Drum::strike(double vel, Art art)
     // ---- noise layer
     for (size_t j = 0; j < env_.size(); ++j)
     {
+        // Wire Tension: looser, the wires softer (backed off the head) and a little longer
+        const double looseL = wireT_ > 0 ? std::pow(10.0, -looseDb_ * std::pow(wireT_, 1.5) / 20.0) : 1.0;
+        const double looseD = 1 - kWireLooseDecay * wireT_;
         env_[j] += gain * std::exp((1 - fr) * std::log(A.noisePeak[j] + 1e-12) + fr * std::log(B.noisePeak[j] + 1e-12)) * noiseMix_
-                   * (1 - 0.25 * wireT_);
-        nd_[j] = ((1 - fr) * A.noiseDecay[j] + fr * B.noiseDecay[j]) * (1 - 0.6 * wireT_);
+                   * looseL;
+        nd_[j] = ((1 - fr) * A.noiseDecay[j] + fr * B.noiseDecay[j]) * looseD / wireSus_;
     }
     noiseActive_ = true;
 
@@ -1021,6 +1024,12 @@ void Kit::setSymDrive(int drum, double g)
         if (s.drum == drum) s.drive = g;
 }
 
+void Kit::setSymTwins(int drum, const std::vector<int>& twins)
+{
+    for (auto& s : sym_)
+        if (s.drum == drum) s.twins = twins;
+}
+
 void Kit::setSymActive(int drum, bool on)
 {
     for (auto& s : sym_)
@@ -1244,9 +1253,15 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
             Drum& dr = drums_[(size_t) s.drum];
             const double* own = outs_[(size_t) s.drum].data();
             const size_t M = s.F.size();
+            // what drives it: the kit less this drum (its own models, setSymTwins)
+            const auto others = [&](int i, const double* self) {
+                double x = mix_[(size_t) i] - self[i];
+                for (const int t : s.twins) x -= outs_[(size_t) t][(size_t) i];
+                return x;
+            };
             bool any = false;
             if (s.active)
-                for (int i = 0; i < n && ! any; ++i) any = (mix_[(size_t) i] - own[i]) != 0.0;
+                for (int i = 0; i < n && ! any; ++i) any = others(i, own) != 0.0;
             else // turned off: undriven, its ring dies away as it would (no click)
                 for (size_t j = 0; j < M && ! any; ++j) any = std::norm(s.y[j]) > 1e-24;
             if (! any)
@@ -1270,7 +1285,7 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
             const int Mi = (int) M;
             for (int i = 0; i < n; ++i)
             {
-                const double x = s.active ? mix_[(size_t) i] - own[i] : 0.0;
+                const double x = s.active ? others(i, own) : 0.0;
                 double acc = 0;
 #pragma omp simd reduction(+ : acc)
                 for (int j = 0; j < Mi; ++j)
@@ -1312,7 +1327,7 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
                 const double air = kWireAirGain * buzz_ * s.drive * (s.href * s.ring), lvl = std::pow(10.0, kWireLevelDb / 20.0);
                 for (int i = 0; i < n; ++i)
                 {
-                    double x = s.active ? mix_[(size_t) i] - ownOut[i] : 0.0;   // the rest of the kit, as it drove the head
+                    double x = s.active ? others(i, ownOut) : 0.0;   // the rest of the kit, as it drove the head
                     if (s.active)
                         for (const auto& [d, less] : airLess_) x -= less * outs_[(size_t) d][(size_t) i];   // the bass drums' share
                     s.air[0] = kl * s.air[0] + (1 - kl) * x;
