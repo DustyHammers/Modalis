@@ -138,6 +138,21 @@ public:
     // the loose end's dB per drum (kWireLooseDb by default): the plugin takes each snare the same
     // share of the way toward its own wires-off sound as the Snare (render 93 b)
     void setWireLooseDb(double db) { looseDb_ = db; }
+    // A ring cap: from the next strike of articulation art, the partials from lo to hi Hz ring for at
+    // most t60 seconds (their decay rate raised to 6.91 / t60 where it is lower). The plugin caps
+    // the long, stray rings of the piccolo and the Popcorn Snare (Kris, 2026-11-30). None by default.
+    void addRingCap(Art art, double lo, double hi, double t60) { ringCaps_.push_back({ art, lo, hi, 6.907755 / t60 }); }
+    void clearRingCaps() { ringCaps_.clear(); }
+    // The fundamental's cluster evened (as tools/snares_off.py does for the piccolo's wires-off
+    // model): from the next strike, no mode from 0.82 to hi (1.05 by default) x f_main rings longer than the
+    // cluster's strongest, at any Wire Tension (Kris, 2026-11-30: loose wires let the piccolo's
+    // lower modes outlast it, its pitch sliding down). Off by default.
+    void setEvenFundamental(bool on, double hi = 1.05) { evenFund_ = on; evenHi_ = hi; }
+    // A layer's band gain: articulation art's velocity layer `layer` (0 the hardest) with its partials
+    // from lo to hi Hz db louder, before the layers are blended. The plugin evens out a recorded hit
+    // whose balance stands apart from its neighbours' (Kris, 2026-11-30: the piccolo's second rim
+    // shot layer, an octave's tilt up). None by default.
+    void addLayerGain(Art art, int layer, double lo, double hi, double db) { layerGains_.push_back({ art, layer, lo, hi, std::pow(10.0, db / 20.0) }); }
     static double wireDampingKept(double t);
 
     double tuneRatio() const { return tune_; }
@@ -206,6 +221,12 @@ private:
     std::vector<double> tubefac_;
     std::vector<double> wireShare_, wireFac_; // wire tension: per slot, the share; the decay-rate factor (1: as recorded)
     double wireT_ = 0, wireSus_ = 1, looseDb_ = kWireLooseDb;
+    struct RingCap { Art art; double lo, hi, dmin; };
+    std::vector<RingCap> ringCaps_;
+    bool evenFund_ = false;
+    double evenHi_ = 1.05;
+    struct LayerGain { Art art; int layer; double lo, hi, g; };
+    std::vector<LayerGain> layerGains_;
     void updateWireFac();
 
     // bank state

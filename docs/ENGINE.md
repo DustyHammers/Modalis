@@ -147,6 +147,23 @@ With `Drum::setLayerBlend(true)` (plugin only; the plugin sets it on every drum,
 - **Level**: Kris chose D loudness-matched, so the whole wood cross stick is `woodHoopsTrimDb()` down: the wires-on model -3.0 dB, the wires-off -3.4. Over velocities 0.3 .. 1 it is then within 0.4 dB (rms) of the die-cast one.
 - Head and rim strikes are untouched; off is bit-identical to before. The build renders render 79 D (with the trim) within 5e-7.
 
+## Stray rings (plugin)
+
+(Kris, 2026-11-30.) A few long rings recorded in the models came forward once looser wires let the drums ring, so the plugin shortens or evens them in the engine; the locked models are as recorded, and `tympanis_render` and the port check are untouched (none of it is set there).
+
+- **`Drum::addRingCap(art, lo, hi, t60)`**: from the next strike of that articulation, its partials from lo to hi Hz ring for at most t60 s. The cap holds at any Wire Tension: it is applied to the decay rate as rung, the wires' factor included.
+- **`Drum::setEvenFundamental(on, hi)`**: as `tools/snares_off.py` evens the piccolo's wires-off model, no partial from 0.82 to hi x f_main rings longer than the cluster's strongest (each struck articulation, at any Wire Tension).
+- **`Drum::addLayerGain(art, layer, lo, hi, db)`**: one recorded velocity layer's partials in a band db louder before the layers are blended.
+
+Set by the plugin (`PluginProcessor.cpp`):
+
+- **The Popcorn Snare** keeps its partials near 1046 Hz (990-1100 Hz) as recorded, ringing 1-2.3 s. A cap at 0.35 s (render 99 B) took something Kris missed in the plugin, so it is back to no cap (Kris, 2026-11-30).
+- **The piccolo** (wires on; renders 100 A, 101 A1, 102):
+  - no tension glide (11 %, 0.21 s on the hardest head layer) and its fundamental's cluster evened to 1.10 x f_main: with loose wires the hardest hit bent down, then the modes just above the cluster rose it 1.7 semitones; now it holds within about 0.2 semitone;
+  - every hit rings out on its 706-725 Hz mode: the hard head layers' 874 and 955 Hz and the rim shot's 900-1200 Hz at most 0.35 s (head and rim 840-1000 Hz, rim 900-1200 Hz), the rim shot's fundamental (200-290 Hz, which the wires damp on a head hit, but rang 2-5 s on the rim shot) at most 0.4 s;
+  - its second rim shot layer, recorded an octave's tilt brighter than the others (400-800 Hz -11 dB, 800-1300 Hz -3 dB of its total, against about -3.7 and -8.2 for its neighbours), evened: 400-800 Hz +7.5 dB, 800-1300 Hz -5 dB, the same level (the attack's centroid over velocities 60 .. 127 now within about 70 Hz, was about 120).
+- The wires-off models (the piccolo's derived one is already evened) and every other drum are as before.
+
 ## Snare wire tension
 
 (Kris, 2026-11-26, by ear over five rounds.) Each snare's wires-on model was fitted at one strainer setting, and the wires damp its modes, most of all the low ones where the bottom head moves most: with the snares on the Snare's low head modes die about three times faster (median T60 near 214 Hz 0.30 s, against 0.87 s with them off). **Snare Wire Tension** (`Drum::setWireTension`, 0 tight .. 1 loose, plugin only) backs the strainer off from that setting, which is its tightest point:

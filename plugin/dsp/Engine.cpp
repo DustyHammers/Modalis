@@ -453,10 +453,19 @@ void Drum::strike(double vel, Art art)
     // each mode's start: the prototype's (log amplitude, the nearer layer's phase) or, with the
     // layer blend on, the straight blend of the two layers' start states
     std::vector<double>& ph = scratchPh_;
+    // a layer's band gain (addLayerGain): its slot amplitude before the blend
+    const auto lg = [&](int layer, const Layer& ly, size_t k) {
+        double g = 1;
+        for (const auto& q : layerGains_)
+            if (q.art == art && q.layer == layer && ly.freq[k] >= q.lo && ly.freq[k] < q.hi) g *= q.g;
+        return g;
+    };
+    const bool anyLg = ! layerGains_.empty();
     if (layerBlend_)
         for (size_t k = 0; k < K; ++k)
         {
-            const C z0 = (1 - fr) * cpol(A.amp[k], A.phase[k]) + fr * cpol(B.amp[k], B.phase[k]);
+            const double ga = anyLg ? lg(i, A, k) : 1.0, gb = anyLg ? lg(i2, B, k) : 1.0;
+            const C z0 = (1 - fr) * cpol(A.amp[k] * ga, A.phase[k]) + fr * cpol(B.amp[k] * gb, B.phase[k]);
             amp[k] = std::abs(z0);
             ph[k] = amp[k] > 0 ? std::arg(z0) : A.phase[k];
         }
@@ -465,7 +474,8 @@ void Drum::strike(double vel, Art art)
         const std::vector<double>& near = fr < 0.5 ? A.phase : B.phase;
         for (size_t k = 0; k < K; ++k)
         {
-            amp[k] = std::exp((1 - fr) * std::log(A.amp[k] + 1e-9) + fr * std::log(B.amp[k] + 1e-9));
+            const double ga = anyLg ? lg(i, A, k) : 1.0, gb = anyLg ? lg(i2, B, k) : 1.0;
+            amp[k] = std::exp((1 - fr) * std::log(A.amp[k] * ga + 1e-9) + fr * std::log(B.amp[k] * gb + 1e-9));
             ph[k] = near[k];
         }
     }
@@ -499,6 +509,30 @@ void Drum::strike(double vel, Art art)
         F_[k] = (1 - fr) * A.freq[k] + fr * B.freq[k];
         D_[k] = (1 - fr) * A.decay[k] + fr * B.decay[k];
         gw_[k] = hasGw_ ? (1 - fr) * A.glideW[k] + fr * B.glideW[k] : 1.0;
+    }
+    // ring caps (addRingCap): the stray long rings of this articulation shortened
+    for (const auto& rc : ringCaps_)
+        if (rc.art == art)
+            for (size_t k = 0; k < K; ++k)
+                if (F_[k] >= rc.lo && F_[k] <= rc.hi)
+                {
+                    // held at any Wire Tension: the decay rate as rung (x the wires' factor) at least dmin
+                    const double wf = k < wireFac_.size() ? wireFac_[k] : 1.0;
+                    if (D_[k] * wf < rc.dmin) D_[k] = rc.dmin / std::max(wf, 1e-6);
+                }
+    if (evenFund_)
+    {
+        const double lo = 0.82 * d_->fMain, hi = evenHi_ * d_->fMain;
+        size_t km = K;
+        for (size_t k = 0; k < K; ++k)
+            if (F_[k] > lo && F_[k] < hi && (km == K || amp[k] > amp[km])) km = k;
+        if (km < K)
+        {
+            const auto wf = [&](size_t k) { return k < wireFac_.size() ? wireFac_[k] : 1.0; };
+            const double dm = D_[km] * wf(km);
+            for (size_t k = 0; k < K; ++k)
+                if (F_[k] > lo && F_[k] < hi && D_[k] * wf(k) < dm) D_[k] = dm / std::max(wf(k), 1e-6);
+        }
     }
     bankActive_ = true;
     updateDecayCache();

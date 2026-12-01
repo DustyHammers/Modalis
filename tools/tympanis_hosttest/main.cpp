@@ -503,6 +503,65 @@ int runChecks()
             check(rel < -45.0, juce::String("the Snare struck alone (wires ") + (wiresOn ? "on" : "off")
                                    + ") does not ring along with itself (Snare Buzz full adds " + juce::String(rel, 1) + " dB)");
         }
+        // stray long rings evened out (Kris, 2026-11-30): the piccolo's
+        // bend at loose wires, the note its tail rings on, its rim shot layers' balance
+        {
+            // power at f Hz over [a, b) s of y, Hann-windowed (Goertzel)
+            auto pw = [](const std::vector<float>& y, double sr, double a, double b, double f) {
+                const size_t s0 = (size_t) (a * sr), n = (size_t) ((b - a) * sr);
+                const double w = 2 * juce::MathConstants<double>::pi * f / sr, c = 2 * std::cos(w);
+                double q1 = 0, q2 = 0;
+                for (size_t i = 0; i < n && s0 + i < y.size(); ++i)
+                {
+                    const double h = 0.5 - 0.5 * std::cos(2 * juce::MathConstants<double>::pi * (double) i / (double) n);
+                    const double q0 = h * y[s0 + i] + c * q1 - q2;
+                    q2 = q1; q1 = q0;
+                }
+                return q1 * q1 + q2 * q2 - c * q1 * q2;
+            };
+            auto band = [&](const std::vector<float>& y, double a, double b, double lo, double hi, double step) {
+                double e = 0;
+                for (double f = lo; f < hi; f += step) e += pw(y, 44100, a, b, f);
+                return e;
+            };
+            auto centroid = [&](const std::vector<float>& y, double a, double b, double lo, double hi, double step) {
+                double e = 0, fe = 0;
+                for (double f = lo; f < hi; f += step) { const double p = pw(y, 44100, a, b, f); e += p; fe += f * p; }
+                return fe / e;
+            };
+            auto peakHz = [&](const std::vector<float>& y, double a, double b, double lo, double hi) {
+                double best = 0, bf = lo;
+                for (double f = lo; f < hi; f += 1.0) { const double p = pw(y, 44100, a, b, f); if (p > best) { best = p; bf = f; } }
+                return bf;
+            };
+            auto hit = [](std::initializer_list<std::pair<const char*, float>> ps, const char* row, int vel, int len) {
+                Host hh(44100, 256);
+                for (const auto& [id, v] : ps) hh.set(id, v);
+                return hh.play({ { 100, kRows[(size_t) rowIndex(row)].defaultNote, vel } }, len, 256);
+            };
+            const double t0 = 100.0 / 44100.0;
+            const auto pl = hit({ { "snare1_size", 1.0f }, { "snare1_wire_tension", 1.0f } }, "snare1", 127, 44100);
+            const double c1 = centroid(pl, t0 + 0.1, t0 + 0.2, 190, 300, 2), c2 = centroid(pl, t0 + 0.4, t0 + 0.6, 190, 300, 2);
+            const double drift = 12 * std::log2(c2 / c1);
+            check(std::abs(drift) < 0.35, "the piccolo, loose wires: its fundamental holds its pitch (0.1-0.2 s to 0.4-0.6 s: "
+                                              + juce::String(drift, 2) + " semitones)");
+            const auto pt = hit({ { "snare1_size", 1.0f } }, "snare1", 127, 44100);
+            const double note = peakHz(pt, t0 + 0.15, t0 + 0.6, 600, 1000);
+            check(note > 690 && note < 740, "the piccolo's hard hit rings out on its 706-725 Hz mode (" + juce::String(juce::roundToInt(note)) + " Hz)");
+            double lo = 1e9, hi = 0, tailLo = 1e9, tailHi = 0;
+            for (const int v : { 60, 75, 90, 105, 118, 127 })
+            {
+                const auto r = hit({ { "snare1_size", 1.0f } }, "snare1_rim", v, 35280);
+                const double c = centroid(r, t0 + 0.005, t0 + 0.15, 150, 2000, 10);
+                lo = std::min(lo, c); hi = std::max(hi, c);
+                const double tn = peakHz(r, t0 + 0.15, t0 + 0.6, 150, 1500);
+                tailLo = std::min(tailLo, tn); tailHi = std::max(tailHi, tn);
+            }
+            check(hi - lo < 95, "the piccolo's rim shots: the attack's balance even across velocities (centroid spread "
+                                    + juce::String(juce::roundToInt(hi - lo)) + " Hz)");
+            check(tailLo > 690 && tailHi < 740, "the piccolo's rim shots ring out on the head's 706-725 Hz mode, not the fundamental ("
+                                                    + juce::String(juce::roundToInt(tailLo)) + " .. " + juce::String(juce::roundToInt(tailHi)) + " Hz)");
+        }
         // the piccolo rings along at the Standard's level (Kris, 2026-11-29; kPiccoloSymRing): the
         // Snare alone, every other drum but the octobans hit in turn driving it, within 1.5 dB over all
         auto alongDb = [](bool pic) {
