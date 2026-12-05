@@ -88,8 +88,10 @@ public:
     // model. hiDb: attack level from f0 to 4 x f0 (modes, click modes, burst; noise unless !noise);
     // overDecay: the overtones' decay rate from 2 to 4 x f_main; bodyDecay: below 1.6 x f_main;
     // glide: the pitch bend's amount; contact: the stick's contact pulses' length
-    struct HeadTone { double hiDb = 0, f0 = 700, overDecay = 1, bodyDecay = 1, glide = 1, contact = 1; bool noise = true; };
-    void setHeadTone(const HeadTone& h) { head_ = h; headOn_ = true; }
+    // wireDb: the snares' wires (noise) through a shelf of their own (a thicker head drives them less crisply);
+    // beaterHz: a soft beater's low-pass on the hit (0: off), beaterVel: how far it opens at full velocity
+    struct HeadTone { double hiDb = 0, f0 = 700, overDecay = 1, bodyDecay = 1, glide = 1, contact = 1, wireDb = 0, beaterHz = 0, beaterVel = 1; bool noise = true; };
+    void setHeadTone(const HeadTone& h);
     // The wood hoops' rim shot and head (Kris, 2026-11-30, render 85 B; plugin only). The rim shot:
     // its rim-only partials from 1.2 kHz (the metal hoop's ring) hoopA as loud and hoopD times as
     // fast to die, its rim-only body partials (150-800 Hz) bodyA, its contact modes clickA as loud,
@@ -237,6 +239,10 @@ private:
     std::vector<double> lugShift_;                                      // per slot: the fundamental group's shift at u = 1
     HeadTone head_;
     bool headOn_ = false;
+    Biquad headShelf_, wireShelf_, beaterLp_;   // the head type's darker attack, the wires', a soft beater
+    std::vector<double> headBuf_, wireBuf_;
+    double lastVel_ = 1;
+    static void designShelf(Biquad& q, double db, double f0, double sr);
     double headGain(double f) const;
     double headDecay(double f) const;
     double tune_ = 1, lug_ = 0, decay_ = 1, glideAmt_ = 1, clickMix_ = 1, noiseMix_ = 1, velRange_ = 30;

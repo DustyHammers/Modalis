@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include "Engine.h"
 #include "Shell.h"
 
@@ -162,8 +163,37 @@ void Drum::updateDecayCache()
     for (size_t j = 0; j < bmul_.size(); ++j) bmul_[j] = decayMul(bandfc_[j]);
 }
 
+// The head type's darker attack is now a high shelf on the drum's output (setHeadTone, render): tilting
+// each partial and click mode on its own broke the fitted cancellation of the hit's start (a click).
+void Drum::setHeadTone(const HeadTone& h)
+{
+    head_ = h;
+    headOn_ = true;
+    headBuf_.assign(16384, 0.0);
+    wireBuf_.assign(16384, 0.0);
+    // hiDb above f0 (a softer contact, lower): 1.4 kHz at contact 2.2, the stronger tilt Kris chose, matched
+    designShelf(headShelf_, h.hiDb, 2077.0 / std::sqrt(std::max(h.contact, 0.1)), sr_);
+    designShelf(wireShelf_, h.wireDb, 2077.0 / std::sqrt(std::max(h.contact, 0.1)), sr_);
+    beaterLp_.reset();
+}
+
+// RBJ high shelf, slope 1
+void Drum::designShelf(Biquad& q, double db, double f0, double sr)
+{
+    const double A = std::pow(10.0, db / 40.0), w0 = 2 * kPi * f0 / sr, cw = std::cos(w0);
+    const double alpha = std::sin(w0) / 2 * std::sqrt(2.0), sa = 2 * std::sqrt(A) * alpha;
+    const double a0 = (A + 1) - (A - 1) * cw + sa;
+    q.b0 = A * ((A + 1) + (A - 1) * cw + sa) / a0;
+    q.b1 = -2 * A * ((A - 1) + (A + 1) * cw) / a0;
+    q.b2 = A * ((A + 1) + (A - 1) * cw - sa) / a0;
+    q.a1 = 2 * ((A - 1) - (A + 1) * cw) / a0;
+    q.a2 = ((A + 1) - (A - 1) * cw - sa) / a0;
+}
+
 double Drum::headGain(double f) const
 {
+    (void) f;
+    return 1.0;   // replaced by the output shelf (the per-component tilt below is kept, inert)
     if (! headOn_ || head_.hiDb == 0) return 1.0;
     const double r = clampd(std::log2(std::max(f, 1.0) / head_.f0) / 2.0, 0.0, 1.0);
     return std::pow(10.0, head_.hiDb * r / 20.0);
@@ -175,6 +205,8 @@ double Drum::headDecay(double f) const
     if (q < 1.6) return head_.bodyDecay;
     return 1 + (head_.overDecay - 1) * clampd((q - 2) / 2, 0.0, 1.0);
 }
+
+static double kHeadSmooth = std::getenv("TYMPANIS_HS") ? std::atof(std::getenv("TYMPANIS_HS")) : 0.001;
 
 void Drum::setTune(double semi)
 {
@@ -449,6 +481,16 @@ void Drum::strike(double vel, Art art)
         lastAngle_ = (variation_ && ! isKick_) ? wander * std::sqrt(-2 * std::log(u1)) * std::cos(2 * kPi * u2) : 0.0;
     }
 
+    lastVel_ = vel;
+    if (headOn_ && head_.beaterHz > 0)
+    {
+        // a soft beater: its contact shortens as it is driven harder (the fleece compresses), so it opens
+        const double fc = std::min(head_.beaterHz * std::pow(head_.beaterVel, vel), 0.45 * sr_);
+        const double K = std::tan(kPi * fc / sr_), nrm = 1 / (1 + std::sqrt(2.0) * K + K * K);
+        beaterLp_.b0 = K * K * nrm; beaterLp_.b1 = 2 * beaterLp_.b0; beaterLp_.b2 = beaterLp_.b0;
+        beaterLp_.a1 = 2 * (K * K - 1) * nrm; beaterLp_.a2 = (1 - std::sqrt(2.0) * K + K * K) * nrm;
+    }
+
     // ---- layer interpolation
     const int nl = (int) L.size();
     const double lp = (1 - vel) * (nl - 1);
@@ -499,12 +541,22 @@ void Drum::strike(double vel, Art art)
             ph[k] = near[k];
         }
     }
+    double headBankLost = 0, headBankSlope = 0;   // the head type's tilt: the partials' start value and slope it takes away
     for (size_t k = 0; k < K; ++k)
     {
         double a = amp[k];
         if (tilt != 0)
             a *= std::pow(10.0, tilt * std::log2(std::max(A.freq[k] / (2 * d_->fMain), 1.0)) / 20.0);
-        amp[k] = gain * a * sg[k] * headGain(A.freq[k]);
+        amp[k] = gain * a * sg[k];
+        if (headOn_)
+        {
+            const double hg = headGain(A.freq[k]);
+            const C c0 = cpol(amp[k] * (1 - hg), ph[k]);
+            const C pk = std::exp(C(-A.decay[k], 2 * kPi * A.freq[k] * tune_) / sr_);
+            headBankLost += c0.real();
+            headBankSlope += (c0 * (pk - 1.0)).real();
+            amp[k] *= hg;
+        }
         if (woodRim)
             amp[k] *= woodKind_[k] == 1 ? wt.hoopA : (woodKind_[k] == 2 ? wt.bodyA : 1.0);
         else if (woodHead && A.freq[k] > 1500)
@@ -594,6 +646,11 @@ void Drum::strike(double vel, Art art)
         {
             if (w < 1e-6) continue;
             const double g = gain * clickMix_ * w;
+            // the head type's darker attack: the start value it takes from the click modes and pulses,
+            // given back on the lowest click mode (the click modes cancel the partials' start, so the
+            // hit still starts from rest; without it a soft hit clicked)
+            double headLost = 0, headSlope = 0;
+            if (headOn_) { headLost = headBankLost; headSlope = headBankSlope; headBankLost = headBankSlope = 0; }   // on the first layer played
             if (! ly->trModes.empty())
             {
                 Transient& tr = newTransient();
@@ -615,7 +672,16 @@ void Drum::strike(double vel, Art art)
                     tr.d[q] = wood ? m[1] * kWoodClickDecay : m[1];
                     tr.c[q] = cpol(g * m[2] * (wood && m[0] > 2500 ? kWoodBright : 1.0), m[3]);
                 }
-                if (headOn_) for (int q = 0; q < tr.nm; ++q) tr.c[q] *= headGain(tr.f[q]);
+                if (headOn_)
+                    for (int q = 0; q < tr.nm; ++q)
+                    {
+                        const double hg = headGain(tr.f[q]);
+                        const C c0 = tr.c[q] * (1 - hg);
+                        const C pq = std::exp(C(-tr.d[q], 2 * kPi * tr.f[q] * tune_) / sr_);
+                        headLost += c0.real();
+                        headSlope += (c0 * (pq - 1.0)).real();
+                        tr.c[q] *= hg;
+                    }
                 if (wood || woodRim)
                 {
                     // the wood hoop's knock, at the full-velocity click's level times this hit's gain
@@ -643,8 +709,25 @@ void Drum::strike(double vel, Art art)
                 pu.tc = (wood || woodRim) ? p[0] * ct : p[0];
                 pu.fp = (wood || woodRim) ? p[1] / ct : p[1];
                 pu.a = g * p[2];
-                if (headOn_) { pu.a *= headGain(pu.fp) / head_.contact; pu.fp /= head_.contact; }   // a softer surface: a lower, gentler contact
+                if (headOn_)
+                {
+                    const double a0 = pu.a;
+                    pu.a *= headGain(pu.fp);
+                    const auto rk = [&](double t) { const double u = (kPi * pu.fp * (t - pu.tc)) * (kPi * pu.fp * (t - pu.tc)); return (1 - 2 * u) * std::exp(-u); };
+                    headLost += (a0 - pu.a) * rk(0);
+                    headSlope += (a0 - pu.a) * (rk(1 / sr_) - rk(0));
+                }   // a softer surface: a gentler contact (its timing kept: a slower pulse started mid-swing, a click)
                 pu.pos = 0;
+            }
+            if (headOn_ && (headLost != 0 || headSlope != 0))
+            {
+                // the darker attack's start value given back by a smooth, non-ringing component: the hit
+                // starts from rest, as fitted, without a click
+                Transient& cm = newTransient();
+                cm.nm = 1; cm.pos = 0; cm.nRamps = 0; cm.tuneUsed = 0;
+                cm.f[0] = 0;
+                cm.d[0] = 1 / kHeadSmooth;
+                cm.c[0] = headLost;   // the start value only (the slope too made a thump on Tom 2)
             }
         }
         if (! A.trBurst.empty() && ! B.trBurst.empty())
@@ -698,6 +781,28 @@ double Drum::woodHoopsTrimDb() const
 void Drum::render(double* out, int n)
 {
     if (n <= 0) return;
+    if (headOn_ && n <= (int) headBuf_.size())
+    {
+        // the head type: everything the head plays through its shelf (and a soft beater's low-pass);
+        // the snares' wires through their own
+        double* hb = headBuf_.data();
+        std::fill(hb, hb + n, 0.0);
+        renderBank(hb, n);
+        if (head_.noise) renderNoise(hb, n);
+        renderTransients(hb, n);
+        renderPulses(hb, n);
+        renderBursts(hb, n);
+        if (head_.beaterHz > 0) for (int i = 0; i < n; ++i) hb[i] = beaterLp_.tick(hb[i]);
+        for (int i = 0; i < n; ++i) out[i] += head_.hiDb != 0 ? headShelf_.tick(hb[i]) : hb[i];
+        if (! head_.noise)
+        {
+            double* wb = wireBuf_.data();
+            std::fill(wb, wb + n, 0.0);
+            renderNoise(wb, n);
+            for (int i = 0; i < n; ++i) out[i] += head_.wireDb != 0 ? wireShelf_.tick(wb[i]) : wb[i];
+        }
+        return;
+    }
     renderBank(out, n);
     renderNoise(out, n);
     renderTransients(out, n);

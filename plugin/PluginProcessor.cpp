@@ -195,7 +195,7 @@ TympanisProcessor::TympanisProcessor()
                 throw std::runtime_error("KitMap.h: the piccolo's engine drums for " + std::string(info.key));
         }
         kit.init(kitData.get());
-        // PROTOTYPE (scratch/head-types): head type from TYMPANIS_HEAD on the Snare, Tom 2, Floor Tom 2
+        // PROTOTYPE (scratch/head-types): a calf head on every drum from TYMPANIS_HEAD
         if (const char* h = std::getenv("TYMPANIS_HEAD"))
         {
             Drum::HeadTone t;
@@ -204,12 +204,33 @@ TympanisProcessor::TympanisProcessor()
             // hiDb, overDecay, bodyDecay, glide, contact
             if (v.size() >= 5) { t.hiDb = v[0].getDoubleValue(); t.overDecay = v[1].getDoubleValue(); t.bodyDecay = v[2].getDoubleValue();
                                  t.glide = v[3].getDoubleValue(); t.contact = v[4].getDoubleValue(); }
+            // every drum: today's heads clear on the toms, kicks, gong drum and octobans (full change to
+            // calf), coated on the snares (about two thirds of it); the snares' wires as they are
             for (const auto& info : kDrums)
             {
-                const juce::String key(info.key);
-                if (key != "snare1" && key != "tom2" && key != "tom6") continue;
-                for (const int e : { info.engine, info.engineOff })
-                    if (e >= 0) { auto tt = t; tt.noise = key != "snare1"; kit.drum(e).setHeadTone(tt); }
+                const bool snare = info.engineOff >= 0;
+                const double k = snare ? 0.65 : 1.0;
+                Drum::HeadTone tt = t;
+                tt.hiDb = t.hiDb * k;
+                tt.overDecay = 1 + (t.overDecay - 1) * k;
+                tt.glide = 1 - (1 - t.glide) * k;
+                tt.contact = 1 + (t.contact - 1) * k;
+                tt.noise = ! snare;
+                // the snares' own (TYMPANIS_HEAD_SNARE: hiDb, overDecay, bodyDecay, glide, contact, wireDb)
+                if (const char* hs = std::getenv("TYMPANIS_HEAD_SNARE"); hs != nullptr && snare)
+                {
+                    const auto w = juce::StringArray::fromTokens(juce::String(hs).fromFirstOccurrenceOf(":", false, false), ",", "");
+                    if (w.size() >= 6) { tt.hiDb = w[0].getDoubleValue(); tt.overDecay = w[1].getDoubleValue(); tt.bodyDecay = w[2].getDoubleValue();
+                                         tt.glide = w[3].getDoubleValue(); tt.contact = w[4].getDoubleValue(); tt.wireDb = w[5].getDoubleValue(); }
+                }
+                // a soft felt beater on the kicks (TYMPANIS_BEATER: low-pass Hz at velocity 0, opening x at full)
+                if (const char* bt = std::getenv("TYMPANIS_BEATER"); bt != nullptr && juce::String(info.key).startsWith("kick"))
+                {
+                    const auto w = juce::StringArray::fromTokens(juce::String(bt), ",", "");
+                    if (w.size() >= 2) { tt.beaterHz = w[0].getDoubleValue(); tt.beaterVel = w[1].getDoubleValue(); }
+                }
+                for (const int e : { info.engine, info.engineOff, info.enginePic, info.enginePicOff })
+                    if (e >= 0) kit.drum(e).setHeadTone(tt);
             }
         }
         kit.setWireTone(true);   // the wires coloured by the drum that rattles them (render 99 E)
