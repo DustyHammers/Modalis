@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include "PluginProcessor.h"
 
 #include "BinaryData.h"
@@ -194,6 +195,23 @@ TympanisProcessor::TympanisProcessor()
                 throw std::runtime_error("KitMap.h: the piccolo's engine drums for " + std::string(info.key));
         }
         kit.init(kitData.get());
+        // PROTOTYPE (scratch/head-types): head type from TYMPANIS_HEAD on the Snare, Tom 2, Floor Tom 2
+        if (const char* h = std::getenv("TYMPANIS_HEAD"))
+        {
+            Drum::HeadTone t;
+            const juce::String which(h);
+            const juce::StringArray v = juce::StringArray::fromTokens(which.fromFirstOccurrenceOf(":", false, false), ",", "");
+            // hiDb, overDecay, bodyDecay, glide, contact
+            if (v.size() >= 5) { t.hiDb = v[0].getDoubleValue(); t.overDecay = v[1].getDoubleValue(); t.bodyDecay = v[2].getDoubleValue();
+                                 t.glide = v[3].getDoubleValue(); t.contact = v[4].getDoubleValue(); }
+            for (const auto& info : kDrums)
+            {
+                const juce::String key(info.key);
+                if (key != "snare1" && key != "tom2" && key != "tom6") continue;
+                for (const int e : { info.engine, info.engineOff })
+                    if (e >= 0) { auto tt = t; tt.noise = key != "snare1"; kit.drum(e).setHeadTone(tt); }
+            }
+        }
         kit.setWireTone(true);   // the wires coloured by the drum that rattles them (render 99 E)
         // the piccolo rings along with the kit at the Standard's level (Kris, 2026-11-29: it was
         // 4 dB louder, its head and its darker wires)

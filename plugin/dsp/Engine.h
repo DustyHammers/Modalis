@@ -84,6 +84,12 @@ public:
     static constexpr double kWoodKnockD[5] = { 62, 78, 98, 130, 170 };        // decay rates, 1/s (40-110 ms)
     static constexpr double kWoodKnockA[5] = { 0.30, 0.26, 0.20, 0.14, 0.10 };
     void setWoodHoops(bool on) { wood_ = on; }
+    // PROTOTYPE (scratch/head-types, Kris 2026-12-05): the batter head's type as curves on the fitted
+    // model. hiDb: attack level from f0 to 4 x f0 (modes, click modes, burst; noise unless !noise);
+    // overDecay: the overtones' decay rate from 2 to 4 x f_main; bodyDecay: below 1.6 x f_main;
+    // glide: the pitch bend's amount; contact: the stick's contact pulses' length
+    struct HeadTone { double hiDb = 0, f0 = 700, overDecay = 1, bodyDecay = 1, glide = 1, contact = 1; bool noise = true; };
+    void setHeadTone(const HeadTone& h) { head_ = h; headOn_ = true; }
     // The wood hoops' rim shot and head (Kris, 2026-11-30, render 85 B; plugin only). The rim shot:
     // its rim-only partials from 1.2 kHz (the metal hoop's ring) hoopA as loud and hoopD times as
     // fast to die, its rim-only body partials (150-800 Hz) bodyA, its contact modes clickA as loud,
@@ -229,6 +235,10 @@ private:
     double hitVar_ = 0.25, lastPos_ = 0.35, lastAngle_ = 0;            // Hit Variation, the last hit
     uint32_t drawRng_ = 0x2545F491u;                                    // the drawn angle when it is not heard
     std::vector<double> lugShift_;                                      // per slot: the fundamental group's shift at u = 1
+    HeadTone head_;
+    bool headOn_ = false;
+    double headGain(double f) const;
+    double headDecay(double f) const;
     double tune_ = 1, lug_ = 0, decay_ = 1, glideAmt_ = 1, clickMix_ = 1, noiseMix_ = 1, velRange_ = 30;
     std::array<double, kNumArts> artTrim_ { 1.0, 1.0, 1.0 };
     double strikePos_ = 0.35, sf_ = 1, sizeIn_ = 14, tubeLen_ = 1, depthQ_ = 1, recDepthIn_ = 10;

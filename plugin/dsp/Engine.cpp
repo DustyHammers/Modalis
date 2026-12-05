@@ -162,6 +162,20 @@ void Drum::updateDecayCache()
     for (size_t j = 0; j < bmul_.size(); ++j) bmul_[j] = decayMul(bandfc_[j]);
 }
 
+double Drum::headGain(double f) const
+{
+    if (! headOn_ || head_.hiDb == 0) return 1.0;
+    const double r = clampd(std::log2(std::max(f, 1.0) / head_.f0) / 2.0, 0.0, 1.0);
+    return std::pow(10.0, head_.hiDb * r / 20.0);
+}
+double Drum::headDecay(double f) const
+{
+    if (! headOn_) return 1.0;
+    const double q = f / d_->fMain;
+    if (q < 1.6) return head_.bodyDecay;
+    return 1 + (head_.overDecay - 1) * clampd((q - 2) / 2, 0.0, 1.0);
+}
+
 void Drum::setTune(double semi)
 {
     const double t = std::pow(2.0, clampd(semi, -2, 2) / 12.0);
@@ -490,7 +504,7 @@ void Drum::strike(double vel, Art art)
         double a = amp[k];
         if (tilt != 0)
             a *= std::pow(10.0, tilt * std::log2(std::max(A.freq[k] / (2 * d_->fMain), 1.0)) / 20.0);
-        amp[k] = gain * a * sg[k];
+        amp[k] = gain * a * sg[k] * headGain(A.freq[k]);
         if (woodRim)
             amp[k] *= woodKind_[k] == 1 ? wt.hoopA : (woodKind_[k] == 2 ? wt.bodyA : 1.0);
         else if (woodHead && A.freq[k] > 1500)
@@ -521,6 +535,7 @@ void Drum::strike(double vel, Art art)
         gw_[k] = hasGw_ ? (1 - fr) * A.glideW[k] + fr * B.glideW[k] : 1.0;
         if (woodRim && woodKind_[k] == 1) D_[k] *= wt.hoopD;
         else if (woodHead && F_[k] > 1200) D_[k] *= wt.headD;
+        if (headOn_) D_[k] *= headDecay(F_[k]);
     }
     // ring caps (addRingCap): the stray long rings of this articulation shortened
     for (const auto& rc : ringCaps_)
@@ -551,7 +566,7 @@ void Drum::strike(double vel, Art art)
     magDirty_ = polesDirty_ = true;
 
     // ---- tension-modulation glide (accumulates in rolls, capped)
-    const double gAmt = glideAmt_ * lugGlide_;                     // Lug Detune's character: less glide
+    const double gAmt = glideAmt_ * lugGlide_ * (headOn_ ? head_.glide : 1.0); // Lug Detune's character: less glide
     const double gt = ((1 - fr) * A.glideG + fr * B.glideG) * gAmt;
     tau_ = (1 - fr) * A.glideTau + fr * B.glideTau;
     if (gt > 0) gam_ = std::min(gam_ + gt, d_->glideGmax * gAmt);
@@ -566,7 +581,7 @@ void Drum::strike(double vel, Art art)
         const double looseL = wireT_ > 0 ? std::pow(10.0, -looseDb_ * std::pow(wireT_, 1.5) / 20.0) : 1.0;
         const double looseD = 1 - kWireLooseDecay * wireT_;
         env_[j] += gain * std::exp((1 - fr) * std::log(A.noisePeak[j] + 1e-12) + fr * std::log(B.noisePeak[j] + 1e-12)) * noiseMix_
-                   * looseL;
+                   * looseL * (head_.noise ? headGain(bandfc_[j]) : 1.0);
         nd_[j] = ((1 - fr) * A.noiseDecay[j] + fr * B.noiseDecay[j]) * looseD / wireSus_;
     }
     noiseActive_ = true;
@@ -600,6 +615,7 @@ void Drum::strike(double vel, Art art)
                     tr.d[q] = wood ? m[1] * kWoodClickDecay : m[1];
                     tr.c[q] = cpol(g * m[2] * (wood && m[0] > 2500 ? kWoodBright : 1.0), m[3]);
                 }
+                if (headOn_) for (int q = 0; q < tr.nm; ++q) tr.c[q] *= headGain(tr.f[q]);
                 if (wood || woodRim)
                 {
                     // the wood hoop's knock, at the full-velocity click's level times this hit's gain
@@ -627,6 +643,7 @@ void Drum::strike(double vel, Art art)
                 pu.tc = (wood || woodRim) ? p[0] * ct : p[0];
                 pu.fp = (wood || woodRim) ? p[1] / ct : p[1];
                 pu.a = g * p[2];
+                if (headOn_) { pu.a *= headGain(pu.fp) / head_.contact; pu.fp /= head_.contact; }   // a softer surface: a lower, gentler contact
                 pu.pos = 0;
             }
         }
@@ -636,7 +653,8 @@ void Drum::strike(double vel, Art art)
             bu.pos = 0;
             for (size_t j = 0; j < A.trBurst.size(); ++j)
             {
-                bu.pk[j] = gain * clickMix_ * std::exp((1 - fr) * std::log(A.trBurst[j][0] + 1e-12) + fr * std::log(B.trBurst[j][0] + 1e-12));
+                bu.pk[j] = gain * clickMix_ * std::exp((1 - fr) * std::log(A.trBurst[j][0] + 1e-12) + fr * std::log(B.trBurst[j][0] + 1e-12))
+                           * (j < bandfc_.size() ? headGain(bandfc_[j]) : 1.0);
                 bu.tp[j] = (1 - fr) * A.trBurst[j][1] + fr * B.trBurst[j][1];
                 bu.dd[j] = ((1 - fr) * A.trBurst[j][2] + fr * B.trBurst[j][2]) * (wood ? kWoodClickDecay : (woodRim ? wt.clickD : 1.0));
                 bu.decaying[j] = false;
