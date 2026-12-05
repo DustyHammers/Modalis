@@ -1292,7 +1292,10 @@ struct DrumBuilder
                     }
                     const double Lg = std::min (1.7, 0.9 + 0.1 * d);
                     V3 end;
-                    if (f >= -0.05 && bulletLug (t, off, sgn, 0.45, Lg, end))
+                    // the toms' lugs as the die-cast hoops' (Kris, 2026-12-05: the side lugs at the bottom
+                    // were left out on one side); the Snare's past its outline still not drawn (beside its
+                    // low hoop the one at the edge showed as a stray piece, Kris 2026-11-28)
+                    if (f >= (purpleTom ? -0.35 : -0.05) && bulletLug (t, off, sgn, 0.45, Lg, end))
                         line (C + off * a + (r + rr) * n + hBot * ax, end, kChromeD * (0.95 * bright), 2, sideLayer);
                     continue;
                 }

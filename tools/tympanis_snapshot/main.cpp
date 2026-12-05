@@ -265,6 +265,7 @@ int main (int argc, char** argv)
             }
         const std::tuple<int, const char*, const char*> shots[] = { { Content::tuningPage, "tom3", "tuning-tom3-wood.png" },
                                                                     { Content::drumPage, "tom6", "drum-tom6-wood.png" },
+                                                                    { Content::drumPage, "tom2", "drum-tom2-wood.png" },
                                                                     { Content::kitPage, "tom3", "kit-wood.png" } };
         for (const auto& [page, key, name] : shots)
         {
