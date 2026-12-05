@@ -151,6 +151,13 @@ constexpr std::array<DrumPan, 15> kDefaultPans { {
     { "octo1", -0.74f }, { "octo2", -0.70f }, { "octo3", -0.66f }, { "octo4", -0.62f },
 } };
 
+// The drums with a HOOPS choice of purpleheart wood (Kris, 2026-12-05): the rack and floor toms
+// (not the gong drum or the octobans for now). The Snare's maple wood hoops are its own switch.
+inline bool hasTomWoodHoops(int drum)
+{
+    return std::string_view(kDrums[(size_t) drum].key).substr(0, 3) == "tom";
+}
+
 // A drum's rim shot row, or -1 (the drums with one: the snares and the toms).
 // Heads (Kris, 2026-12-05): the snares, toms and bass drums choose STANDARD or CALFTONE; the gong drum
 // and the octobans don't.

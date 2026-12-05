@@ -1163,7 +1163,14 @@ public:
         g.fillRect (box);
         drawBoxOutline (g, box, editor != nullptr ? palette::openOutline : palette::rowOutline, 1);
         if (editor == nullptr)
-            drawAt (g, assets.font (kRowSize, 1.2f), valueText(), 1350.0f, y + 4.0f, palette::label, Anchor::right);
+        {
+            // a long word (PURPLEHEART) is set tighter and smaller to stay inside the box
+            const auto text = valueText();
+            auto font = assets.font (kRowSize, 1.2f);
+            if (font.getStringWidthFloat (text) > (float) kNumberBox.getWidth() - 14.0f)
+                font = assets.font (kRowSize - 2.0f, 0.4f);
+            drawAt (g, font, text, 1350.0f, y + 4.0f, palette::label, Anchor::right);
+        }
         // the reset arrow
         const juce::Point<float> c (kResetX, y + 9.0f);
         const auto colour = isChanged ? palette::bronze : palette::secondary;
@@ -1315,6 +1322,8 @@ const TuneRow::Spec kHoopsSpec { "hoops", true, "HOOPS", TuneRow::Format::onOff,
 // HEADS (Kris, 2026-12-05): every drum, last in its section; a bass drum's BEATER under it
 const TuneRow::Spec kHeadsSpec { "heads", true, "HEADS", TuneRow::Format::onOff, false, "STANDARD", "CALFTONE", "STANDARD", "CALFTONE", 150.0f };
 const TuneRow::Spec kBeaterSpec { "beater", true, "BEATER", TuneRow::Format::onOff, false, "PLASTIC", "FELT", "PLASTIC", "FELT", 150.0f };
+// the toms' HOOPS (Kris, 2026-12-05, mockup approved): DIE-CAST / PURPLEHEART, above HEADS, wider for its word
+const TuneRow::Spec kTomHoopsSpec { "hoops", true, "HOOPS", TuneRow::Format::onOff, false, "DIE-CAST", "PURPLEHEART", "DIE-CAST", "PURPLEHEART", 210.0f };
 const TuneRow::Spec kWireSpec { "wire_tension", true, "WIRE TENSION", TuneRow::Format::plain, false, "TIGHT", "LOOSE" };
 const std::array<TuneRow::Spec, 2> kKitTuneSpecs { {
     { "snare_buzz", false, "SNARE BUZZ", TuneRow::Format::plain, false, "OFF", "FULL" },
@@ -1483,6 +1492,8 @@ Content::Content (TympanisProcessor& p)
     addChildComponent (*hoopsRow);
     headsRow = std::make_unique<TuneRow> (assets, processor.params, kHeadsSpec);
     addChildComponent (*headsRow);
+    tomHoopsRow = std::make_unique<TuneRow> (assets, processor.params, kTomHoopsSpec);
+    addChildComponent (*tomHoopsRow);
     beaterRow = std::make_unique<TuneRow> (assets, processor.params, kBeaterSpec);
     addChildComponent (*beaterRow);
     sizeSwitchRow = std::make_unique<TuneRow> (assets, processor.params, kSizeSwitchSpec);
@@ -1566,6 +1577,7 @@ void Content::showPage (int pg)
     wireRow->setVisible (tuneP && kDrums[(size_t) drum].engineOff >= 0);
     hoopsRow->setVisible (tuneP && hoopsShown);
     headsRow->setVisible (tuneP && headsShown);
+    tomHoopsRow->setVisible (tuneP && tomHoopsShown);
     beaterRow->setVisible (tuneP && ! kDrums[(size_t) drum].strikePos);
     sizeSwitchRow->setVisible (tuneP && kDrums[(size_t) drum].enginePic >= 0);
     for (auto& r : kitTuneRows)
@@ -1680,6 +1692,13 @@ void Content::layoutTuningRows()
             drumTuneRows[i]->attach (paramId (spec.suffix), top);
         top += kDrumRowStep;
     }
+    // the toms' HOOPS, above HEADS (the rack and floor toms)
+    tomHoopsShown = hasTomWoodHoops (drum);
+    if (tomHoopsShown)
+    {
+        tomHoopsRow->attach (paramId ("hoops"), top);
+        top += kDrumRowStep;
+    }
     // HEADS last (the snares, toms and bass drums); a bass drum's BEATER under it
     headsShown = hasHeadChoice (drum);
     if (headsShown)
@@ -1703,7 +1722,7 @@ bool Content::drumModified() const
 {
     if (kDrums[(size_t) drum].engineOff >= 0 && (snaresRow->changed() || wireRow->changed()))
         return true;
-    if (hoopsShown && hoopsRow->changed())
+    if ((hoopsShown && hoopsRow->changed()) || (tomHoopsShown && tomHoopsRow->changed()))
         return true;
     if ((headsShown && headsRow->changed()) || (! kDrums[(size_t) drum].strikePos && beaterRow->changed()))
         return true;
@@ -1746,6 +1765,8 @@ void Content::resetParams (bool wholeKit)
     }
     if (juce::String (kDrums[(size_t) drum].key) == "snare1")
         hoopsRow->reset();
+    if (tomHoopsShown)
+        tomHoopsRow->reset();
     if (headsShown)
         headsRow->reset();
     if (! kDrums[(size_t) drum].strikePos)
@@ -1840,7 +1861,7 @@ void Content::refresh()
         kitView->setSnaresOff (snaresOff);
         smallView->setSnaresOff (snaresOff);
     }
-    // the Snare's HOOPS switch: its hoops drawn wood or die-cast on every page; the piccolo's die-cast
+    // HOOPS: the Snare's (maple) and the toms' (purpleheart) drawn wood or die-cast on every page; the piccolo's die-cast
     std::array<bool, kDrums.size()> wood {};
     for (size_t d = 0; d < kDrums.size(); ++d)
         if (auto* v = processor.params.getRawParameterValue (juce::String (kDrums[d].key) + "_hoops"))

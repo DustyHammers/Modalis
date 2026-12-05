@@ -139,7 +139,7 @@ struct DrumSpec
     int lugs;
     double headR = 0;
     bool snaresOff = false; // a snare: its throw-off's lever down (the SNARES switch off)
-    bool woodHoops = false; // a snare: maple wood hoops (the Snare's HOOPS switch)
+    bool woodHoops = false; // a snare: maple wood hoops; a rack or floor tom: purpleheart (their HOOPS switches)
     bool calf = false;      // its HEADS at CALFTONE (Kris, 2026-12-05): the batter head's mesh light yellow-brown
     bool felt = false;      // a kick: its BEATER at FELT, the fleece beater on its pedal
     double beaterDrop = 0;  // a kick: its pedal's beater lowered this far (inches; its Beater Height)
@@ -226,7 +226,8 @@ struct Framed
 enum class Scale { kit, own };
 Framed frameDrum (int drum, Pt centre, double maxW, double maxH, double depthOffIn = 0, Scale scale = Scale::own, bool woodHoops = false);
 
-// The Snare's wood hoops (its HOOPS switch; Kris, 2026-11-28): on a snare, the maple wood hoops.
+// The wood hoops (the HOOPS switches): on a snare, the maple wood hoops (Kris, 2026-11-28); on a rack or
+// floor tom, purpleheart (Kris, 2026-12-05).
 void setWoodHoops (DrumSpec& spec, bool on);
 // The drum's HEADS and a kick's BEATER (Kris, 2026-12-05): calftone heads, the felt beater.
 void setHeads (DrumSpec& spec, bool calf, bool felt);

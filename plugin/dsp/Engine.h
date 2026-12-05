@@ -83,7 +83,7 @@ public:
     static constexpr double kWoodKnockF[5] = { 240, 395, 610, 880, 1270 };    // Hz
     static constexpr double kWoodKnockD[5] = { 62, 78, 98, 130, 170 };        // decay rates, 1/s (40-110 ms)
     static constexpr double kWoodKnockA[5] = { 0.30, 0.26, 0.20, 0.14, 0.10 };
-    void setWoodHoops(bool on) { wood_ = on; }
+    void setWoodHoops(bool on);   // the Snare's maple (kWoodTone); the toms': setWoodHoops(on, kWoodTonePurple) below
     // The head type and the felt beater (Kris, 2026-12-05; plugin only), modelled physically, no filters
     // (Kris: "All sound changes should be based on physicality in the model engine not effects").
     // The recorded hits are taken as the head's response to a short, hard contact (the stick's tip
@@ -132,13 +132,22 @@ public:
     // at knock times the full-velocity contact modes; level-matched to die-cast (woodRimTrimDb).
     // The head: its partials from 1.2 kHz headD times as fast to die, and headHiDb from 3 kHz
     // (from 0 at 1.5 kHz). The cross stick is as above (render 79 D).
+    // knockF: the knock's modes (kWoodKnockF) times this (a stiffer hoop rings higher).
     struct WoodTone
     {
-        double hoopA, hoopD, bodyA, clickA, clickF, clickD, bright, contact, knock, headD, headHiDb;
+        double hoopA, hoopD, bodyA, clickA, clickF, clickD, bright, contact, knock, headD, headHiDb, knockF;
     };
-    static constexpr WoodTone kWoodTone { 0.30, 2.0, 1.12, 0.40, 0.70, 2.0, 0.50, 1.8, 1.0, 1.40, -1.5 };
+    static constexpr WoodTone kWoodTone { 0.30, 2.0, 1.12, 0.40, 0.70, 2.0, 0.50, 1.8, 1.0, 1.40, -1.5, 1.0 };
+    // The toms' purpleheart hoops (Kris, 2026-12-05, render tom_hoops_B_purpleheart chosen over the
+    // Snare's maple tone and a heavier, darker one): a denser, much harder wood than maple, the hoop
+    // 1.35 x as thick: more of the hoop's ring kept and dying a little slower, a shorter, brighter
+    // contact (clickF, contact), a stronger knock 12 % higher; the head as the Snare's.
+    static constexpr WoodTone kWoodTonePurple { 0.42, 1.6, 1.15, 0.55, 0.85, 1.6, 0.70, 1.4, 1.3, 1.40, -1.5, 1.12 };
+    // t: the rim shot's and head's wood tone
+    void setWoodHoops(bool on, const WoodTone& t);
     // The level match per engine drum: the Snare's wires-on model -3.0 dB, its wires-off model
     // -3.4 (their wood cross sticks' rms over velocities 0.3 .. 1, variation off); 0 for any other.
+    // (The rim shots': woodRimTrimDb, the toms' for kWoodTonePurple.)
     double woodHoopsTrimDb() const;
     void setDecay(double x);
     void setGlideAmt(double x) { glideAmt_ = x; }
@@ -256,6 +265,7 @@ private:
     const KitData* kit_ = nullptr;
     double sr_ = 44100;
     bool restrike_ = true, variation_ = true, noiseless_ = false, layerBlend_ = false, wood_ = false;
+    const WoodTone* wt_ = &kWoodTone;
     // the head type and the felt beater (setCalf, setFeltBeater), from the next hit
     bool calf_ = false, felt_ = false;
     HeadTone calfT_ = kCalfHead;
