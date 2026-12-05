@@ -170,6 +170,7 @@ private:
     std::unique_ptr<TuneRow> snaresRow, wireRow; // the Snares switch and Wire Tension (snares only)
     std::unique_ptr<TuneRow> hoopsRow;           // the Snare's HOOPS switch (the Snare only)
     std::unique_ptr<TuneRow> headsRow;           // HEADS, STANDARD / CALFTONE: last in every drum's section
+    std::unique_ptr<TuneRow> mockTomHoopsRow;    // MOCKUP (scratch/wood-hoops-2): the toms' HOOPS, on the Snare's switch
     std::unique_ptr<TuneRow> beaterRow;          // a bass drum's BEATER, PLASTIC / FELT, under HEADS
     std::unique_ptr<TuneRow> sizeSwitchRow;      // the Snare's SIZE switch, STANDARD / PICCOLO (enginePic)
     std::array<std::unique_ptr<TuneRow>, 2> kitTuneRows;

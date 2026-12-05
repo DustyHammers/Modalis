@@ -250,6 +250,13 @@ int main (int argc, char** argv)
             auto e = open (page, drumOf ("snare1"));
             save (*e, dir.getChildFile (name));
         }
+        {
+            // MOCKUP (scratch/wood-hoops-2): the toms' HOOPS row, shown on this switch
+            auto e = open (Content::tuningPage, drumOf ("tom3"));
+            save (*e, dir.getChildFile ("tuning-tom3-wood.png"));
+            auto f = open (Content::drumPage, drumOf ("tom6"));
+            save (*f, dir.getChildFile ("drum-tom6-wood.png"));
+        }
         wh->setValueNotifyingHost (wh->getDefaultValue());
     }
     {

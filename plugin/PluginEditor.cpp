@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include "PluginEditor.h"
 
 #include <cmath>
@@ -1163,7 +1164,14 @@ public:
         g.fillRect (box);
         drawBoxOutline (g, box, editor != nullptr ? palette::openOutline : palette::rowOutline, 1);
         if (editor == nullptr)
-            drawAt (g, assets.font (kRowSize, 1.2f), valueText(), 1350.0f, y + 4.0f, palette::label, Anchor::right);
+        {
+            // a long word (PURPLEHEART) is set tighter and smaller to stay inside the box
+            const auto text = valueText();
+            auto font = assets.font (kRowSize, 1.2f);
+            if (font.getStringWidthFloat (text) > (float) kNumberBox.getWidth() - 14.0f)
+                font = assets.font (kRowSize - 2.0f, 0.4f);
+            drawAt (g, font, text, 1350.0f, y + 4.0f, palette::label, Anchor::right);
+        }
         // the reset arrow
         const juce::Point<float> c (kResetX, y + 9.0f);
         const auto colour = isChanged ? palette::bronze : palette::secondary;
@@ -1315,6 +1323,9 @@ const TuneRow::Spec kHoopsSpec { "hoops", true, "HOOPS", TuneRow::Format::onOff,
 // HEADS (Kris, 2026-12-05): every drum, last in its section; a bass drum's BEATER under it
 const TuneRow::Spec kHeadsSpec { "heads", true, "HEADS", TuneRow::Format::onOff, false, "STANDARD", "CALFTONE", "STANDARD", "CALFTONE", 150.0f };
 const TuneRow::Spec kBeaterSpec { "beater", true, "BEATER", TuneRow::Format::onOff, false, "PLASTIC", "FELT", "PLASTIC", "FELT", 150.0f };
+// MOCKUP (scratch/wood-hoops-2, TYMPANIS_MOCK_TOM_WOOD): the toms' HOOPS, shown on the Snare's HOOPS switch
+const TuneRow::Spec kMockTomHoopsSpec { "hoops", true, "HOOPS", TuneRow::Format::onOff, false, "DIE-CAST", "PURPLEHEART", "DIE-CAST", "PURPLEHEART", 210.0f };
+static const bool kMockTomWood = std::getenv ("TYMPANIS_MOCK_TOM_WOOD") != nullptr;
 const TuneRow::Spec kWireSpec { "wire_tension", true, "WIRE TENSION", TuneRow::Format::plain, false, "TIGHT", "LOOSE" };
 const std::array<TuneRow::Spec, 2> kKitTuneSpecs { {
     { "snare_buzz", false, "SNARE BUZZ", TuneRow::Format::plain, false, "OFF", "FULL" },
@@ -1483,6 +1494,8 @@ Content::Content (TympanisProcessor& p)
     addChildComponent (*hoopsRow);
     headsRow = std::make_unique<TuneRow> (assets, processor.params, kHeadsSpec);
     addChildComponent (*headsRow);
+    mockTomHoopsRow = std::make_unique<TuneRow> (assets, processor.params, kMockTomHoopsSpec);
+    addChildComponent (*mockTomHoopsRow);
     beaterRow = std::make_unique<TuneRow> (assets, processor.params, kBeaterSpec);
     addChildComponent (*beaterRow);
     sizeSwitchRow = std::make_unique<TuneRow> (assets, processor.params, kSizeSwitchSpec);
@@ -1566,6 +1579,10 @@ void Content::showPage (int pg)
     wireRow->setVisible (tuneP && kDrums[(size_t) drum].engineOff >= 0);
     hoopsRow->setVisible (tuneP && hoopsShown);
     headsRow->setVisible (tuneP && headsShown);
+    {
+        const juce::String k (kDrums[(size_t) drum].key);
+        mockTomHoopsRow->setVisible (tuneP && kMockTomWood && k.startsWith ("tom"));
+    }
     beaterRow->setVisible (tuneP && ! kDrums[(size_t) drum].strikePos);
     sizeSwitchRow->setVisible (tuneP && kDrums[(size_t) drum].enginePic >= 0);
     for (auto& r : kitTuneRows)
@@ -1678,6 +1695,11 @@ void Content::layoutTuningRows()
             drumTuneRows[i]->attach (paramId (spec.suffix), top, sizeText (info.depthIn - depthDownIn (info)), sizeText (info.depthIn + depthUpIn (info)));
         else
             drumTuneRows[i]->attach (paramId (spec.suffix), top);
+        top += kDrumRowStep;
+    }
+    if (kMockTomWood && key.startsWith ("tom"))
+    {
+        mockTomHoopsRow->attach ("snare1_hoops", top);   // MOCKUP: the toms' HOOPS above HEADS
         top += kDrumRowStep;
     }
     // HEADS last (the snares, toms and bass drums); a bass drum's BEATER under it
