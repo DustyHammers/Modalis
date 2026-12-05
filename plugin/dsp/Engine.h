@@ -84,29 +84,40 @@ public:
     static constexpr double kWoodKnockD[5] = { 62, 78, 98, 130, 170 };        // decay rates, 1/s (40-110 ms)
     static constexpr double kWoodKnockA[5] = { 0.30, 0.26, 0.20, 0.14, 0.10 };
     void setWoodHoops(bool on) { wood_ = on; }
-    // The head type (Kris, 2026-12-05, renders head_types_calf_strong D, calf_snare_options S3;
-    // plugin only). CALFTONE, a calf-style synthetic head, against today's heads (taken as clear on
-    // the toms, kicks, gong drum and octobans, coated on the snares): the drum's output through a
-    // high shelf, hiDb above about shelfHz (a softer, warmer attack and ring; a shelf, not each
-    // partial turned down, so a hit still starts from rest: the models' click modes cancel the
-    // partials' start); from the next hit, the overtones from 2 to 4 x f_main dying overDecay times
-    // as fast and the pitch bend glide times as much. wireDb: a snare's wires through a shelf of
-    // their own (a thicker head drives them less crisply; 0: the wires through the head's shelf,
-    // the drums without wires). Switched, the shelf fades in or out over kHeadFade.
+    // The head type (Kris, 2026-12-05; plugin only), modelled in the head, no filters (Kris: "all
+    // sound changes should be based on physicality in the model engine"). CALFTONE, a calf-style
+    // synthetic head, heavier, thicker and softer than today's heads (taken as clear on the toms,
+    // kicks, gong drum and octobans, coated on the snares). From the next hit:
+    //  - the stick's contact is longer and softer on the thicker head: the force reaches the head
+    //    through the head's give, a critically damped spring of time constant contact1 (today's head:
+    //    contact0). Each mode the strike excites (pole s) takes contactK(s): its amplitude and its
+    //    phase (the force arrives later), K(s) = ((1 + s contact0) / (1 + s contact1))^2. A true
+    //    contact also leaves the force's own decay at the kernel's pole, which keeps a hit starting
+    //    from rest (the models' click modes cancel the partials' start; turning partials down alone
+    //    made soft hits click): two short real modes near -1/contact1 matching the start's value
+    //    and slope to the longer contact's. The contact pulses, burst and noise take |K| at their
+    //    frequency. A rim shot: only the head's partials (the hoop's own partials, its crack and a
+    //    wood hoop's knock are the hoop's). A cross stick: none;
+    //  - more internal loss: the overtones from 2 to 4 x f_main die overDecay times as fast (not
+    //    a rim shot's hoop partials);
+    //  - a heavier head stretches less: the pitch bend glide times as much;
+    //  - a snare's wires are driven by the head: their noise takes |K| to the power wireShare (the
+    //    drums without wires: their noise is the head's, 1).
     struct HeadTone
     {
-        double hiDb, shelfHz, overDecay, glide, wireDb;
+        double contact0, contact1, overDecay, glide, wireShare;
     };
-    static constexpr HeadTone kCalfDrum { -22.0, 1400.0, 1.8, 0.35, 0.0 };
-    static constexpr HeadTone kCalfSnare { -22.0, 1400.0, 1.8, 0.35, -8.0 };
-    static constexpr double kHeadFade = 0.02;   // s
-    void setCalf(bool on, const HeadTone& t);
-    // A kick's felt beater (Kris, 2026-12-05, render kick_felt_beater; plugin only): a soft fleece
-    // ball, its long contact a 2nd-order low-pass on the kick's output, kFeltLowHz on the softest
-    // hit, opening kFeltOpen times at full velocity (the fleece hardens as it compresses), set by
-    // each hit; switched, it fades over kHeadFade.
-    static constexpr double kFeltLowHz = 250.0, kFeltOpen = 3.2;
-    void setFeltBeater(bool on);
+    static constexpr HeadTone kCalfDrum { 1.43e-5, 1.8e-4, 1.8, 0.35, 1.0 };
+    static constexpr HeadTone kCalfSnare { 1.43e-5, 1.8e-4, 1.8, 0.35, 0.4 };
+    void setCalf(bool on, const HeadTone& t) { calfT_ = t; calf_ = on; }
+    static std::complex<double> contactK(std::complex<double> s, double t0, double t1);
+    // A kick's felt beater (Kris, 2026-12-05; plugin only), modelled in the strike, no filter: a
+    // soft fleece ball pressing into the head far longer than the plastic beater (kFeltPlastic):
+    // contactK with contact1 1 / (2 pi fc), fc kFeltLowHz on the softest hit, kFeltOpen times
+    // higher at full velocity (the fleece hardens as it compresses); from the next hit, the head's
+    // strike as above; with either head.
+    static constexpr double kFeltLowHz = 250.0, kFeltOpen = 3.2, kFeltPlastic = 5e-6;
+    void setFeltBeater(bool on) { felt_ = on; }
     // The wood hoops' rim shot and head (Kris, 2026-11-30, render 85 B; plugin only). The rim shot:
     // its rim-only partials from 1.2 kHz (the metal hoop's ring) hoopA as loud and hoopD times as
     // fast to die, its rim-only body partials (150-800 Hz) bodyA, its contact modes clickA as loud,
@@ -239,14 +250,9 @@ private:
     const KitData* kit_ = nullptr;
     double sr_ = 44100;
     bool restrike_ = true, variation_ = true, noiseless_ = false, layerBlend_ = false, wood_ = false;
-    // the head type and the felt beater (setCalf, setFeltBeater): targets, mixes fading toward them
-    bool calf_ = false, felt_ = false, calfWires_ = false;
-    double calfMix_ = 0, feltMix_ = 0, lastVel_ = 1;
+    // the head type and the felt beater (setCalf, setFeltBeater), from the next hit
+    bool calf_ = false, felt_ = false;
     HeadTone calfT_ = kCalfDrum;
-    Biquad calfShelf_, wireShelf_, feltLp_;
-    std::vector<double> headBuf_, wireBuf_;
-    void setFeltCoeffs(double vel);
-    void renderHead(double* out, int n);
     std::vector<signed char> woodKind_;   // per slot: 1 the hoop's rim-only partials, 2 rim-only body, 0 else (Drum::init)
     void makeWoodKinds();
     double woodRimTrimDb() const;

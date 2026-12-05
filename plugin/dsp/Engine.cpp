@@ -1,4 +1,5 @@
 #include "Engine.h"
+
 #include "Shell.h"
 
 #include "JobPool.h"
@@ -84,8 +85,6 @@ void Drum::init(const DrumData* data, const KitData* kit, bool restrikeDamp, boo
     bbnorm_.assign(nbb, 0);
     burstNoise_.resize((int) nbb, 11 + crc32(d_->model));
     maxBlock_ = maxBlock;
-    headBuf_.assign((size_t) std::max(maxBlock, 1), 0.0);   // the head type's buffers (renderHead)
-    wireBuf_.assign((size_t) std::max(maxBlock, 1), 0.0);
     benv_.assign(nbb * (size_t) kBurstBlock, 0);
     vrng_.reseed(crc32(d_->model + ".json"));
     useArt(Art::Head);
@@ -164,45 +163,10 @@ void Drum::updateDecayCache()
     for (size_t j = 0; j < bmul_.size(); ++j) bmul_[j] = decayMul(bandfc_[j]);
 }
 
-// RBJ high shelf, slope 1
-static void designHighShelf(Biquad& q, double db, double f0, double sr)
+std::complex<double> Drum::contactK(std::complex<double> s, double t0, double t1)
 {
-    const double A = std::pow(10.0, db / 40.0), w0 = 2 * kPi * f0 / sr, cw = std::cos(w0);
-    const double alpha = std::sin(w0) / 2 * std::sqrt(2.0), sa = 2 * std::sqrt(A) * alpha;
-    const double a0 = (A + 1) - (A - 1) * cw + sa;
-    q.b0 = A * ((A + 1) + (A - 1) * cw + sa) / a0;
-    q.b1 = -2 * A * ((A - 1) + (A + 1) * cw) / a0;
-    q.b2 = A * ((A + 1) + (A - 1) * cw - sa) / a0;
-    q.a1 = 2 * ((A - 1) - (A + 1) * cw) / a0;
-    q.a2 = ((A + 1) - (A - 1) * cw - sa) / a0;
-}
-
-void Drum::setCalf(bool on, const HeadTone& t)
-{
-    calfT_ = t;
-    calfWires_ = t.wireDb != 0;
-    designHighShelf(calfShelf_, t.hiDb, t.shelfHz, sr_);
-    designHighShelf(wireShelf_, t.wireDb, t.shelfHz, sr_);
-    if (on && ! calf_ && calfMix_ <= 0) { calfShelf_.reset(); wireShelf_.reset(); }
-    calf_ = on;
-}
-
-void Drum::setFeltBeater(bool on)
-{
-    if (on && ! felt_ && feltMix_ <= 0) { setFeltCoeffs(lastVel_); feltLp_.reset(); }
-    felt_ = on;
-}
-
-// The felt beater's low-pass for a hit at vel (Butterworth, 2nd order).
-void Drum::setFeltCoeffs(double vel)
-{
-    const double fc = std::min(kFeltLowHz * std::pow(kFeltOpen, clampd(vel, 0.0, 1.0)), 0.45 * sr_);
-    const double K = std::tan(kPi * fc / sr_), nrm = 1 / (1 + std::sqrt(2.0) * K + K * K);
-    feltLp_.b0 = K * K * nrm;
-    feltLp_.b1 = 2 * feltLp_.b0;
-    feltLp_.b2 = feltLp_.b0;
-    feltLp_.a1 = 2 * (K * K - 1) * nrm;
-    feltLp_.a2 = (1 - std::sqrt(2.0) * K + K * K) * nrm;
+    const std::complex<double> q = (1.0 + s * t0) / (1.0 + s * t1);
+    return q * q;
 }
 
 void Drum::setTune(double semi)
@@ -478,8 +442,28 @@ void Drum::strike(double vel, Art art)
         lastAngle_ = (variation_ && ! isKick_) ? wander * std::sqrt(-2 * std::log(u1)) * std::cos(2 * kPi * u2) : 0.0;
     }
 
-    lastVel_ = vel;
-    if (felt_) setFeltCoeffs(vel);
+    // CALFTONE and the felt beater: the longer contact on the head (setCalf, setFeltBeater). Km(s):
+    // what the head's strike puts into a mode of pole s; the head's strike only (a rim shot: its
+    // head partials; a cross stick: none)
+    const bool calfOn = calf_, feltOn = felt_ && isKick_;
+    const bool softHead = (calfOn || feltOn) && art != Art::Side;
+    const double feltT1 = 1 / (2 * kPi * kFeltLowHz * std::pow(kFeltOpen, clampd(vel, 0.0, 1.0)));
+    const auto Km = [&](C s) {
+        C k = 1;
+        if (calfOn) k *= contactK(s, calfT_.contact0, calfT_.contact1);
+        if (feltOn) k *= contactK(s, kFeltPlastic, feltT1);
+        return k;
+    };
+    const auto Kf = [&](double f) { return std::abs(Km(C(0, 2 * kPi * f))); };
+    const bool softAll = softHead && art != Art::Rim;   // click modes, pulses, burst: the head's (not a rim shot's crack)
+    // the start's value and slope before (o) and after (n) the longer contact, over the modes it changes
+    double x0o = 0, x1o = 0, x0n = 0, x1n = 0;
+    // (lead: the bank's modes step before their first output, a sample ahead of the transients)
+    const auto soften = [&](C c, C s, bool lead) {
+        const C cn = c * Km(s), e = lead ? std::exp(s / sr_) : C(1.0);
+        x0o += (c * e).real(); x1o += (c * e * s).real(); x0n += (cn * e).real(); x1n += (cn * e * s).real();
+        return cn;
+    };
 
     // ---- layer interpolation
     const int nl = (int) L.size();
@@ -541,6 +525,13 @@ void Drum::strike(double vel, Art art)
             amp[k] *= woodKind_[k] == 1 ? wt.hoopA : (woodKind_[k] == 2 ? wt.bodyA : 1.0);
         else if (woodHead && A.freq[k] > 1500)
             amp[k] *= std::pow(10.0, wt.headHiDb * std::min((A.freq[k] - 1500) / 1500.0, 1.0) / 20.0);
+        if (softHead && ! (art == Art::Rim && woodKind_[k] != 0))
+        {
+            const double f = ((1 - fr) * A.freq[k] + fr * B.freq[k]) * tune_, dk = (1 - fr) * A.decay[k] + fr * B.decay[k];
+            const C cn = soften(cpol(amp[k], ph[k]), C(-dk, 2 * kPi * f), true);
+            amp[k] = std::abs(cn);
+            ph[k] = amp[k] > 0 ? std::arg(cn) : ph[k];
+        }
     }
     // new hit's mode amplitudes; with uneven lug tension the split pairs share them by strike angle
     if (lug_ > 0 && S > 0)
@@ -567,8 +558,8 @@ void Drum::strike(double vel, Art art)
         gw_[k] = hasGw_ ? (1 - fr) * A.glideW[k] + fr * B.glideW[k] : 1.0;
         if (woodRim && woodKind_[k] == 1) D_[k] *= wt.hoopD;
         else if (woodHead && F_[k] > 1200) D_[k] *= wt.headD;
-        // CALFTONE: the overtones from 2 to 4 x f_main die faster
-        if (calf_)
+        // CALFTONE: the overtones from 2 to 4 x f_main die faster (the head's: not a rim shot's hoop partials)
+        if (calf_ && ! (art == Art::Rim && woodKind_[k] != 0))
             D_[k] *= 1 + (calfT_.overDecay - 1) * clampd((F_[k] / d_->fMain - 2) / 2, 0.0, 1.0);
     }
     // ring caps (addRingCap): the stray long rings of this articulation shortened
@@ -615,8 +606,10 @@ void Drum::strike(double vel, Art art)
         // Wire Tension: looser, the wires softer (backed off the head) and a little longer
         const double looseL = wireT_ > 0 ? std::pow(10.0, -looseDb_ * std::pow(wireT_, 1.5) / 20.0) : 1.0;
         const double looseD = 1 - kWireLooseDecay * wireT_;
+        // the longer contact: a snare's wires driven less crisply by the head, the toms' noise the head's
+        const double sn = softHead ? std::pow(Kf(bandfc_[j]), calfOn ? calfT_.wireShare : 1.0) : 1.0;
         env_[j] += gain * std::exp((1 - fr) * std::log(A.noisePeak[j] + 1e-12) + fr * std::log(B.noisePeak[j] + 1e-12)) * noiseMix_
-                   * looseL;
+                   * looseL * sn;
         nd_[j] = ((1 - fr) * A.noiseDecay[j] + fr * B.noiseDecay[j]) * looseD / wireSus_;
     }
     noiseActive_ = true;
@@ -649,6 +642,7 @@ void Drum::strike(double vel, Art art)
                     tr.f[q] = wood ? m[0] * kWoodClickF : m[0];
                     tr.d[q] = wood ? m[1] * kWoodClickDecay : m[1];
                     tr.c[q] = cpol(g * m[2] * (wood && m[0] > 2500 ? kWoodBright : 1.0), m[3]);
+                    if (softAll) tr.c[q] = soften(tr.c[q], C(-tr.d[q], 2 * kPi * tr.f[q] * tune_), false);
                 }
                 if (wood || woodRim)
                 {
@@ -677,6 +671,15 @@ void Drum::strike(double vel, Art art)
                 pu.tc = (wood || woodRim) ? p[0] * ct : p[0];
                 pu.fp = (wood || woodRim) ? p[1] / ct : p[1];
                 pu.a = g * p[2];
+                if (softAll)
+                {
+                    // the pulse's value and slope at the start (a Ricker wavelet centred at tc) in the sums
+                    const double cpf = kPi * pu.fp, tq = -pu.tc, u = cpf * cpf * tq * tq, e = std::exp(-u);
+                    const double v0 = (1 - 2 * u) * e, v1 = 2 * cpf * cpf * tq * (2 * u - 3) * e, kf = Kf(pu.fp);
+                    x0o += pu.a * v0; x1o += pu.a * v1;
+                    pu.a *= kf;
+                    x0n += pu.a * v0; x1n += pu.a * v1;
+                }
                 pu.pos = 0;
             }
         }
@@ -686,13 +689,39 @@ void Drum::strike(double vel, Art art)
             bu.pos = 0;
             for (size_t j = 0; j < A.trBurst.size(); ++j)
             {
-                bu.pk[j] = gain * clickMix_ * std::exp((1 - fr) * std::log(A.trBurst[j][0] + 1e-12) + fr * std::log(B.trBurst[j][0] + 1e-12));
+                bu.pk[j] = gain * clickMix_ * std::exp((1 - fr) * std::log(A.trBurst[j][0] + 1e-12) + fr * std::log(B.trBurst[j][0] + 1e-12))
+                           * (softAll ? Kf(std::sqrt(kit_->burstBands[j][0] * kit_->burstBands[j][1])) : 1.0);
                 bu.tp[j] = (1 - fr) * A.trBurst[j][1] + fr * B.trBurst[j][1];
                 bu.dd[j] = ((1 - fr) * A.trBurst[j][2] + fr * B.trBurst[j][2]) * (wood ? kWoodClickDecay : (woodRim ? wt.clickD : 1.0));
                 bu.decaying[j] = false;
                 bu.e[j] = 0;
             }
         }
+    }
+    // the longer contact's own decay (Km's pole): two short real modes so the start keeps the value
+    // and slope a contact of this kernel gives (k = g0 delta + ks: y(0) = g0 x(0), y'(0) = g0 x'(0) + ks(0) x(0))
+    if (softHead && (x0o != 0 || x1o != 0 || x0n != 0 || x1n != 0))
+    {
+        double g0 = 1, ks0 = 0, tMax = 0;
+        const auto addK = [&](double t0, double t1) {
+            const double gk = (t0 / t1) * (t0 / t1), kk = 2 * gk * (1 / t0 - 1 / t1);
+            ks0 = ks0 * gk + kk * g0;
+            g0 *= gk;
+            tMax = std::max(tMax, t1);
+        };
+        if (calfOn) addK(calfT_.contact0, calfT_.contact1);
+        if (feltOn) addK(kFeltPlastic, feltT1);
+        const double y0 = g0 * x0o, y1 = g0 * x1o + ks0 * x0o;
+        const double r0 = y0 - x0n, r1 = y1 - x1n;
+        const double a1 = 1 / tMax, a2 = 1.6 / tMax;
+        const double Q = (r1 + a1 * r0) / (a1 - a2), P = r0 - Q;
+        Transient& kc = newTransient();
+        kc.nm = 2;
+        kc.pos = 0;
+        kc.nRamps = 0;
+        kc.tuneUsed = 0;
+        kc.f[0] = 0; kc.d[0] = a1; kc.c[0] = P;
+        kc.f[1] = 0; kc.d[1] = a2; kc.c[1] = Q;
     }
 }
 
@@ -730,54 +759,11 @@ double Drum::woodHoopsTrimDb() const
 void Drum::render(double* out, int n)
 {
     if (n <= 0) return;
-    if (calf_ || felt_ || calfMix_ > 0 || feltMix_ > 0)
-    {
-        renderHead(out, n);
-        return;
-    }
     renderBank(out, n);
     renderNoise(out, n);
     renderTransients(out, n);
     renderPulses(out, n);
     renderBursts(out, n);
-}
-
-// The head type and the felt beater: what the head plays (a snare's wires apart) through the felt
-// beater's low-pass and the head's shelf, each mixed in as it fades toward its setting.
-void Drum::renderHead(double* out, int n)
-{
-    if ((int) headBuf_.size() < n) { headBuf_.assign((size_t) n, 0.0); wireBuf_.assign((size_t) n, 0.0); }
-    double* hb = headBuf_.data();
-    std::fill(hb, hb + n, 0.0);
-    renderBank(hb, n);
-    if (! calfWires_) renderNoise(hb, n);
-    renderTransients(hb, n);
-    renderPulses(hb, n);
-    renderBursts(hb, n);
-    const double step = 1 / (kHeadFade * sr_);
-    const double cT = calf_ ? 1.0 : 0.0, fT = felt_ ? 1.0 : 0.0;
-    double cm = calfMix_, fm = feltMix_;
-    double* wb = wireBuf_.data();
-    if (calfWires_)
-    {
-        std::fill(wb, wb + n, 0.0);
-        renderNoise(wb, n);
-    }
-    for (int i = 0; i < n; ++i)
-    {
-        cm = cm < cT ? std::min(cm + step, cT) : std::max(cm - step, cT);
-        fm = fm < fT ? std::min(fm + step, fT) : std::max(fm - step, fT);
-        double x = hb[i];
-        if (fm > 0 || felt_) { const double y = feltLp_.tick(x); x += fm * (y - x); }
-        const double yc = calfShelf_.tick(x);
-        x += cm * (yc - x);
-        if (calfWires_) { const double w = wb[i], yw = wireShelf_.tick(w); x += w + cm * (yw - w); }
-        out[i] += x;
-    }
-    calfMix_ = cm;
-    feltMix_ = fm;
-    if (! calf_ && calfMix_ <= 0) { calfShelf_.reset(); wireShelf_.reset(); }
-    if (! felt_ && feltMix_ <= 0) feltLp_.reset();
 }
 
 void Drum::computePoles(bool all, double gam)
