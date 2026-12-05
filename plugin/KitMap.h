@@ -152,6 +152,14 @@ constexpr std::array<DrumPan, 15> kDefaultPans { {
 } };
 
 // A drum's rim shot row, or -1 (the drums with one: the snares and the toms).
+// Heads (Kris, 2026-12-05): the snares, toms and bass drums choose STANDARD or CALFTONE; the gong drum
+// and the octobans don't.
+inline bool hasHeadChoice(int drum)
+{
+    const std::string_view key(kDrums[(size_t) drum].key);
+    return key != "gong" && key.substr(0, 4) != "octo";
+}
+
 inline int rimRowOf(int drum)
 {
     for (size_t r = 0; r < kRows.size(); ++r)

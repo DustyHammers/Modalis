@@ -20,7 +20,11 @@
 //   tuning-snare1.png       TUNING page, the Snare: its SNARES switch on (Size greyed out)
 //   tuning-snare1-off.png   the same with the switch off (the throw-off's lever down)
 //   tuning-snare4.png       TUNING page, the Popcorn Snare
+//   tuning-gong.png         TUNING page, the gong drum (no SIZE, no HEADS)
 //   tuning-snare1-wood.png, drum-snare1-wood.png, kit-snare1-wood.png: the Snare's HOOPS on WOOD
+//   kit-calftone.png, tuning-kick1-calftone.png, drum-kick1-calftone.png, drum-tom3-calftone.png,
+//   tuning-snare1-calftone.png: HEADS at CALFTONE on the toms, kicks and Snare (the Popcorn Snare,
+//                           gong drum and octobans Standard), the kicks' BEATER at FELT
 //   settings-velocity.png   SETTINGS scrolled to the end: VELOCITY (the Snare's and Tom 3's RIM SHOT AT 120+ on, Tom 3 at 70 %)
 //   settings-scroll-mid.png SETTINGS scrolled part way: the MIDI MAP and VELOCITY cut cleanly under the header
 //   kit-toms-shallow.png    KIT page, Toms 1-4 at their shallowest (Size -4"): lower on the kicks
@@ -231,6 +235,11 @@ int main (int argc, char** argv)
         save (*e, dir.getChildFile ("tuning-snare4.png"));
     }
     {
+        // the gong drum's TUNING: no SIZE, no HEADS (left out, not greyed: Kris, 2026-12-05)
+        auto e = open (Content::tuningPage, drumOf ("gong"));
+        save (*e, dir.getChildFile ("tuning-gong.png"));
+    }
+    {
         // the Snare's HOOPS switch on WOOD: maple wood hoops on every page
         auto* wh = processor.params.getParameter ("snare1_hoops");
         wh->setValueNotifyingHost (1.0f);
@@ -242,6 +251,30 @@ int main (int argc, char** argv)
             save (*e, dir.getChildFile (name));
         }
         wh->setValueNotifyingHost (wh->getDefaultValue());
+    }
+    {
+        // HEADS at CALFTONE on the toms, kicks and the Snare, the kicks' BEATER at FELT: the calftone mesh,
+        // the bass drums' ring, the felt beater; the drums left Standard drawn as before
+        std::vector<juce::RangedAudioParameter*> set;
+        for (const auto& info : tympanis::kDrums)
+        {
+            const juce::String key (info.key);
+            if (key.startsWith ("tom") || key.startsWith ("kick") || key == "snare1")
+                if (auto* q = processor.params.getParameter (key + "_heads")) set.push_back (q);
+            if (auto* q = processor.params.getParameter (key + "_beater")) set.push_back (q);
+        }
+        for (auto* q : set) q->setValueNotifyingHost (1.0f);
+        const std::tuple<int, const char*, const char*> shots[] = { { Content::kitPage, "kick1", "kit-calftone.png" },
+                                                                    { Content::tuningPage, "kick1", "tuning-kick1-calftone.png" },
+                                                                    { Content::drumPage, "kick1", "drum-kick1-calftone.png" },
+                                                                    { Content::drumPage, "tom3", "drum-tom3-calftone.png" },
+                                                                    { Content::tuningPage, "snare1", "tuning-snare1-calftone.png" } };
+        for (const auto& [page, key, name] : shots)
+        {
+            auto e = open (page, drumOf (key));
+            save (*e, dir.getChildFile (name));
+        }
+        for (auto* q : set) q->setValueNotifyingHost (q->getDefaultValue());
     }
     {
         // the Snare's SIZE at PICCOLO (14 x 3", its own lugs), with HOOPS on WOOD: greyed, and drawn die-cast

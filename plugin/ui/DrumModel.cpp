@@ -78,6 +78,11 @@ constexpr Rgb kRubber { 96, 92, 90 };      // the throw-off lever's grip
 constexpr Rgb kChromeD { 156, 152, 150 };
 constexpr Rgb kHead { 222, 204, 178 };     // coated head, pale cream
 constexpr Rgb kHot { 255, 238, 215 };
+constexpr Rgb kCalf { 236, 206, 140 };     // calftone head, light yellow-brown (Kris, 2026-12-05, colour A)
+constexpr Rgb kRingFill { 92, 90, 88 };    // the calftone bass drum head's black felt and plastic ring
+constexpr Rgb kRingEdge { 210, 206, 200 };
+constexpr Rgb kWool { 238, 234, 226 };     // the felt beater's fleece
+constexpr double kRingIn = 0.84, kRingOut = 0.985;   // the ring's edges, fractions of the head's radius
 
 const V3 kLight = normalised ({ 0.2, -0.5, 0.85 });
 
@@ -1463,6 +1468,8 @@ struct DrumBuilder
         h.clear = s.kind == Kind::kick;
         h.bright = bright;
         h.ringStep = h.pointStep = s.kind == Kind::octo ? 2 : 1;
+        h.calf = s.calf;
+        h.ring = s.calf && s.kind == Kind::kick;
         const auto& rr = ringRadii();
         h.rest.resize ((size_t) (HeadMesh::kRings * HeadMesh::kPoints));
         h.restScreen.resize (h.rest.size());
@@ -1791,6 +1798,34 @@ void addKickPedal (DrumDrawing& out, const DrumSpec& kick, const Camera& cam, do
         // the felt beater (as before): a cylinder, its face toward the drum, its back a chrome cup;
         // the memory lock on the shaft
         circle (hub + 2.2 * dir, X, face, 0.22, dim, 10);
+        if (kick.felt)
+        {
+            // the felt beater (Kris, 2026-12-05, from his photo): a fleece ball 2.6" across on the
+            // shaft's end, its three great circles and many short curled strokes of fleece on it
+            const double R = 1.3;
+            const V3 cB = tip + 0.55 * face;
+            circle (cB, X, dir, R, kWool * 0.55, 36);
+            circle (cB, X, face, R, kWool * 0.45, 36);
+            circle (cB, dir, face, R, kWool * 0.45, 36);
+            for (int k = 0; k < 420; ++k)
+            {
+                const double z = -1 + 2 * (k + 0.5) / 420, ph = k * 2.39996;
+                const double rz = std::sqrt (1 - z * z);
+                const V3 n = rz * std::cos (ph) * X + rz * std::sin (ph) * face + z * dir;
+                const V3 t1 = normalised (cross (n, std::fabs (z) < 0.9 ? dir : X)), t2 = cross (n, t1);
+                const double h1 = ((k * 7919) % 97) / 97.0, h2 = ((k * 104729) % 89) / 89.0;
+                const double ang = 2 * kPi * h1, rad = R * (1.0 + 0.08 * h2);
+                const V3 p0 = cB + rad * n, d1 = std::cos (ang) * t1 + std::sin (ang) * t2;
+                const V3 p1 = p0 + 0.16 * d1 + 0.05 * n, p2 = p1 + 0.12 * (std::cos (ang + 1.2) * t1 + std::sin (ang + 1.2) * t2);
+                const Rgb c = kWool * (0.42 + 0.30 * h2);
+                seg (p0, p1, c);
+                seg (p1, p2, c * 0.85);
+            }
+            for (double o : { -0.08, 0.08 })
+                seg (tip + o * X, cB + o * X, alu);
+        }
+        else
+        {
         const double fr = 0.9, fl = 0.75;
         const V3 front = tip + fl * face, cup = tip - 0.45 * face;
         circle (front, X, dir, fr, kHead * 0.95, 26);
@@ -1802,6 +1837,7 @@ void addKickPedal (DrumDrawing& out, const DrumSpec& kick, const Camera& cam, do
             const V3 e = std::cos (t) * X + std::sin (t) * dir;
             seg (tip + fr * e, front + fr * e, kHead * 0.85);
             seg (cup + 0.7 * fr * e, tip + fr * e, alu * 0.7);
+        }
         }
     }
 
@@ -1892,9 +1928,13 @@ void HeadMesh::draw (const Hit* hits, int numHits, std::vector<Segment>& out, st
     }
     const double span = std::max (1.0f, ybot - ytop);
     const double b0 = clear ? 0.14 : 0.22, b1 = clear ? 0.16 : 0.34;
+    const auto& rr = ringRadii();
+    // a calftone bass drum head: the mesh stops at its ring (the ring is drawn below)
+    auto inRing = [&] (size_t p) { return ring && rr[p / (size_t) NT] >= kRingIn; };
     auto col = [&] (size_t p, size_t q) {
         const double ytl = 1 - (0.5 * (sp[p].y + sp[q].y) - ytop) / span;
-        const Rgb base = kHead * ((b0 + b1 * ytl) * bright);
+        // a calftone head is opaque: lit as the coated heads, the bass drums' too
+        const Rgb base = calf ? kCalf * ((0.22 + 0.34 * ytl) * bright) : kHead * ((b0 + b1 * ytl) * bright);
         const double gg = 0.5 * (glow[p] + glow[q]);
         return base + (kHot - base) * gg;
     };
@@ -1908,14 +1948,46 @@ void HeadMesh::draw (const Hit* hits, int numHits, std::vector<Segment>& out, st
         for (int j = 0; j < NT; j += pointStep)
         {
             const size_t p = (size_t) (i * NT + j), q = (size_t) (i * NT + (j + pointStep) % NT);
+            if (inRing (p))
+                continue;
             out.push_back ({ sp[p], sp[q], col (p, q), 1, false });
         }
     for (int j = 0; j < NT; j += 2 * pointStep)
         for (size_t k = 0; k + 1 < drawn.size(); ++k)
         {
             const size_t p = (size_t) (drawn[k] * NT + j), q = (size_t) (drawn[k + 1] * NT + j);
+            if (inRing (q))
+                continue;
             out.push_back ({ sp[p], sp[q], col (p, q), 1, false });
         }
+    if (ring)
+    {
+        // the black felt and plastic ring (Kris's photo, no logo): its band filled with close rings in
+        // a dark grey that reads on the black background, the plastic's edges light; it flexes with
+        // the head (its rings follow the mesh)
+        auto ringAt = [&] (double fr, Rgb c) {
+            const double fi = (fr - rr[0]) / (rr[1] - rr[0]);
+            const int i0 = std::clamp ((int) fi, 0, NR - 2);
+            const double t = std::clamp (fi - i0, 0.0, 1.0);
+            auto P = [&] (int jj) {
+                const Pt a0 = sp[(size_t) (i0 * NT + jj % NT)], a1 = sp[(size_t) ((i0 + 1) * NT + jj % NT)];
+                return Pt { (float) (a0.x + t * (a1.x - a0.x)), (float) (a0.y + t * (a1.y - a0.y)) };
+            };
+            for (int j = 0; j < NT; j += pointStep)
+                out.push_back ({ P (j), P (j + pointStep), c, 1, false });
+        };
+        for (int k = 1; k < 14; ++k)
+            ringAt (kRingIn + (kRingOut - kRingIn) * k / 14.0, kRingFill * ((k % 3 == 0 ? 0.8 : 0.55) * bright));
+        ringAt (kRingIn, kRingEdge * (0.80 * bright));
+        ringAt (kRingIn + 0.012, kRingEdge * (0.40 * bright));
+        ringAt (kRingOut, kRingEdge * (0.65 * bright));
+        // the head's own edge, outside the ring
+        for (int j = 0; j < NT; j += pointStep)
+        {
+            const size_t p = (size_t) ((NR - 1) * NT + j), q = (size_t) ((NR - 1) * NT + (j + pointStep) % NT);
+            out.push_back ({ sp[p], sp[q], kCalf * ((0.22 + 0.34) * bright * 0.6), 1, false });
+        }
+    }
 
     // the flash where the stick landed
     for (int h = 0; h < numHits; ++h)
@@ -1996,6 +2068,12 @@ double fitScale (int drum, double maxW, double maxH)
 void setWoodHoops (DrumSpec& spec, bool on)
 {
     spec.woodHoops = on && spec.kind == Kind::snare;
+}
+
+void setHeads (DrumSpec& spec, bool calf, bool felt)
+{
+    spec.calf = calf;
+    spec.felt = felt && spec.kind == Kind::kick;
 }
 
 Framed frameDrum (int drum, Pt centre, double maxW, double maxH, double depthOffIn, Scale scale, bool woodHoops)

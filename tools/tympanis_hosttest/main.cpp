@@ -1,11 +1,12 @@
 // tympanis_hosttest — drives the plugin's processor the way a host does (no audio device).
 //
 //   tympanis_hosttest checks           run the processor checks (exit code 1 on failure)
-//   tympanis_hosttest bench [--seconds S] [--one-thread] [--shell X]
+//   tympanis_hosttest bench [--seconds S] [--one-thread] [--shell X] [--calf]
 //                                      CPU use with every drum ringing: the one-thread table,
 //                                      then per block, paced, at 1-3 threads (S s per case, 4);
 //                                      --one-thread: the one-thread table only;
 //                                      --shell X: every drum's Shell Resonance at X (default 0, off)
+//                                      --calf: Heads at Calftone (the snares, toms and bass drums), the bass drums' Beater at Felt
 //   tympanis_hosttest render SEQ OUT   play SEQ (JSON: sample_rate, duration, block,
 //                                      events [[time_s, row_id, velocity 1..127], ...])
 //                                      through processBlock and write a 24-bit stereo WAV
@@ -128,8 +129,8 @@ int runChecks()
     {
         Host h(44100, 256);
         check(h.p->isKitLoaded(), "baked kit loads" + (h.p->isKitLoaded() ? juce::String() : ": " + h.p->getLoadError()));
-        check(h.p->getParameters().size() == 163,
-              "163 host parameters (15 x tune, lug detune, decay, size (the Snare's Standard / Piccolo), shell resonance, level, pan, velocity sensitivity; 13 x strike position, hit variation; 2 x beater height; "
+        check(h.p->getParameters().size() == 175,
+              "175 host parameters (15 x tune, lug detune, decay, size (the Snare's Standard / Piccolo), shell resonance, level, pan, velocity sensitivity; 13 x strike position, hit variation; 10 x heads; 2 x beater height, beater; "
               "2 x snares on/off, wire tension; 8 x rim shots by velocity; the Snare's wood hoops; snare buzz; main volume): "
                   + juce::String(h.p->getParameters().size()));
         check(h.p->params.getParameter("kick1_strike_pos") == nullptr && h.p->params.getParameter("tom1_strike_pos") != nullptr,
@@ -599,6 +600,111 @@ int runChecks()
         sn2.set("snare1_size", 1.0f);
         sn2.p->setStateInformation(old.getData(), (int) old.getSize());
         check(edited && sn2.p->params.getParameter("snare1_size")->getValue() < 0.5f, "state: a Snare depth saved in inches opens at Standard");
+    }
+    {
+        // Heads and Beater (Kris, 2026-12-05): STANDARD and PLASTIC by default; CALFTONE darkens the
+        // attack without a step at the hit's start; FELT darkens the kick; switching fades
+        bool names = true;
+        for (size_t d = 0; d < kDrums.size(); ++d)
+        {
+            Host hh(44100, 256);
+            auto* hp = hh.p->params.getParameter(juce::String(kDrums[d].key) + "_heads");
+            auto* bp = hh.p->params.getParameter(juce::String(kDrums[d].key) + "_beater");
+            names = names && (hasHeadChoice((int) d) ? (hp != nullptr && hp->getDefaultValue() < 0.5f && hp->getName(64) == juce::String(kDrums[d].name) + " Heads")
+                                                     : hp == nullptr)
+                    && (kDrums[d].strikePos ? bp == nullptr : (bp != nullptr && bp->getDefaultValue() < 0.5f));
+            if (! names) break;
+        }
+        check(names, "Heads on the snares, toms and bass drums (Standard by default; none on the gong drum and octobans), Beater on the bass drums (Plastic by default)");
+        auto play = [](const char* row, int vel, bool calf, bool felt, int64_t n = 22050) {
+            Host hh(44100, 256);
+            const juce::String key = juce::String(row).upToFirstOccurrenceOf("_", false, false);
+            hh.set((key + "_heads").toRawUTF8(), calf ? 1.0f : 0.0f);
+            if (felt) hh.set((key + "_beater").toRawUTF8(), 1.0f);
+            hh.set("snare_buzz", 0.0f);
+            return hh.play({ { 100, kRows[(size_t) rowIndex(row)].defaultNote, vel } }, n, 256);
+        };
+        // the share of the first 50 ms above f, dB (Hann window, every bin: the low end can't leak in)
+        auto hiShare = [](const std::vector<float>& y, double f) {
+            const size_t s0 = 100, n = 2205;
+            auto pw = [&](double fq) {
+                const double w = 2 * juce::MathConstants<double>::pi * fq / 44100, c = 2 * std::cos(w);
+                double q1 = 0, q2 = 0;
+                for (size_t i = 0; i < n && s0 + i < y.size(); ++i)
+                {
+                    const double h = 0.5 - 0.5 * std::cos(2 * juce::MathConstants<double>::pi * (double) i / (double) n);
+                    const double q0 = h * y[s0 + i] + c * q1 - q2;
+                    q2 = q1; q1 = q0;
+                }
+                return q1 * q1 + q2 * q2 - c * q1 * q2;
+            };
+            const double bin = 44100.0 / (double) n;
+            double eh = 0, et = 0;
+            for (double fq = bin; fq < 20000; fq += bin) { const double e = pw(fq); et += e; if (fq >= f) eh += e; }
+            return 10 * std::log10(eh / et + 1e-30);
+        };
+        // the start: the first 0.5 ms's largest sample-to-sample step, dB
+        auto startStep = [](const std::vector<float>& y) {
+            double st = 1e-12;
+            for (size_t i = 100; i < 100 + 22; ++i) st = std::max(st, (double) std::abs(y[i] - y[i - 1]));
+            return 20 * std::log10(st);
+        };
+        juce::String darker, steps;
+        bool okDark = true, okStep = true;
+        for (const char* row : { "tom1", "tom2", "tom6", "kick1", "kick2", "snare1", "snare4" })
+        {
+            const auto s0 = play(row, 100, false, false), s1 = play(row, 100, true, false);
+            const double dd = hiShare(s1, 3000) - hiShare(s0, 3000);
+            // (the Snare: above 3 kHz mostly its wires, through their milder shelf)
+            okDark = okDark && dd < (juce::String(row).startsWith("snare") ? -5.0 : -8.0);
+            darker << row << " " << juce::String(dd, 1) << "  ";
+            for (const int v : { 20, 40 })
+            {
+                const auto q0 = play(row, v, false, false), q1 = play(row, v, true, false);
+                const double a0 = startStep(q0), a1 = startStep(q1);
+                okStep = okStep && a1 < a0 + 0.5;
+                steps << row << " v" << v << " " << juce::String(a1 - a0, 1) << "  ";
+            }
+        }
+        check(okDark, "Calftone: the attack above 3 kHz at least 8 dB darker, the snares 5 dB (" + darker.trim() + " dB)");
+        check(okStep, "Calftone: a soft hit's start no sharper than Standard's (largest step in the first 0.5 ms: " + steps.trim() + " dB)");
+        // the Standard plays as before: a drum with Calftone set back plays the same samples
+        {
+            Host ha(44100, 256), hb(44100, 256);
+            hb.set("tom3_heads", 1.0f);
+            hb.set("tom3_heads", 0.0f);
+            const auto ya = ha.play({ { 100, kRows[(size_t) rowIndex("tom3")].defaultNote, 100 } }, 22050, 256);
+            const auto yb = hb.play({ { 100, kRows[(size_t) rowIndex("tom3")].defaultNote, 100 } }, 22050, 256);
+            check(ya == yb, "Heads back at Standard: the drum plays the same samples");
+        }
+        // the snare's wires through their own, milder shelf: the calf snare's top end (8-16 kHz,
+        // the wires) less darkened than its 2-4 kHz (the head)
+        {
+            const auto s0 = play("snare1", 100, false, false), s1 = play("snare1", 100, true, false);
+            const double top = hiShare(s1, 8000) - hiShare(s0, 8000);
+            check(top > -14, "Calftone on the Snare: its wires softened less than its head (above 8 kHz " + juce::String(top, 1) + " dB)");
+        }
+        // the felt beater: the kick's attack above 1 kHz darker, the more on soft hits
+        {
+            const double h0 = hiShare(play("kick1", 110, false, false), 1000), h1 = hiShare(play("kick1", 110, false, true), 1000);
+            const double s0 = hiShare(play("kick1", 40, false, false), 1000), s1 = hiShare(play("kick1", 40, false, true), 1000);
+            check(h1 - h0 < -3 && s1 - s0 < h1 - h0, "Felt beater: the kick's attack above 1 kHz darker (v110 " + juce::String(h1 - h0, 1)
+                                                        + " dB, v40 " + juce::String(s1 - s0, 1) + " dB)");
+        }
+        // switched while a drum rings: no step (the shelf fades over 20 ms)
+        {
+            Host hh(44100, 256);
+            hh.set("snare_buzz", 0.0f);
+            const int64_t at = 4410;
+            const auto y = hh.play({ { 100, kRows[(size_t) rowIndex("tom2")].defaultNote, 120 } }, 13230, 64, 10, [&](int64_t s) {
+                if (s == at) hh.set("tom2_heads", 1.0f);
+            });
+            double before = 0, after = 0;
+            for (int64_t i = at - 441; i < at; ++i) before = std::max(before, (double) std::abs(y[(size_t) i] - y[(size_t) i - 1]));
+            for (int64_t i = at; i < at + 441; ++i) after = std::max(after, (double) std::abs(y[(size_t) i] - y[(size_t) i - 1]));
+            check(after <= before * 1.05, "Calftone switched on a ringing drum: no step (largest sample step after "
+                                             + juce::String(after / before, 2) + " x before)");
+        }
     }
     {
         // Snare Wood Hoops (Kris, 2026-11-28, render 79 D): wood changes the Snare's cross stick, at
@@ -1272,7 +1378,7 @@ int runChecks()
                   "a new editor opens at most 1104 x 736, at 3:2: " + juce::String(fe ? fe->getWidth() : 0) + " x " + juce::String(fe ? fe->getHeight() : 0));
         }
         ed.reset();
-        check(b.p->getParameters().size() == 163, "the editor adds no parameters (163)");
+        check(b.p->getParameters().size() == 175, "the editor adds no parameters (175)");
     }
     {
         // The drums through a pool (test-only thread count): the same bits as one thread, over a busy
@@ -1342,16 +1448,24 @@ double quantile(std::vector<float> v, double q)
     return v[(size_t) std::min<double>((double) v.size() - 1, q * (double) (v.size() - 1) + 0.5)];
 }
 
-int runBench(double pacedSeconds, bool oneThread, float shell)
+int runBench(double pacedSeconds, bool oneThread, float shell, bool calf)
 {
-    auto shells = [shell](Host& h) {
+    auto shells = [shell, calf](Host& h) {
         if (shell > 0)
             for (const auto& info : kDrums) h.set((juce::String(info.key) + "_shell").toRawUTF8(), shell);
+        if (calf)
+            for (size_t d = 0; d < kDrums.size(); ++d)
+            {
+                const auto& info = kDrums[d];
+                if (hasHeadChoice((int) d)) h.set((juce::String(info.key) + "_heads").toRawUTF8(), 1.0f);
+                if (! info.strikePos) h.set((juce::String(info.key) + "_beater").toRawUTF8(), 1.0f);
+            }
     };
     const auto benchStart = std::chrono::steady_clock::now();
     std::cout << "CPU on one thread: every 250 ms alternate halves of the rows are struck (all 15 drums ringing), snare buzz 0.5,\n"
                  "20 s rendered back to back\n";
     if (shell > 0) std::printf("every drum's Shell Resonance at %.2f\n", shell);
+    if (calf) std::printf("Heads at Calftone on the snares, toms and bass drums, the bass drums' Beater at Felt\n");
     std::cout << "sample rate  block   x real time   % of one core\n";
     for (double sr : { 44100.0, 48000.0, 96000.0 })
         for (int blk : { 64, 256 })
@@ -1520,13 +1634,15 @@ int main(int argc, char** argv)
         double seconds = 4.0;
         bool oneThread = false;
         float shell = 0;
+        bool calf = false;
         for (int i = 2; i < argc; ++i)
         {
             if (std::string(argv[i]) == "--seconds" && i + 1 < argc) seconds = std::atof(argv[++i]);
             else if (std::string(argv[i]) == "--one-thread") oneThread = true;
             else if (std::string(argv[i]) == "--shell" && i + 1 < argc) shell = (float) std::atof(argv[++i]);
+            else if (std::string(argv[i]) == "--calf") calf = true;
         }
-        return runBench(seconds, oneThread, shell);
+        return runBench(seconds, oneThread, shell, calf);
     }
     if (mode == "render" && argc > 3)
     {

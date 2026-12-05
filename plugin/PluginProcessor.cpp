@@ -134,6 +134,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout TympanisProcessor::createLay
             juce::NormalisableRange<float>(0.0f, 1.0f, 0.01f), 1.0f,
             A().withStringFromValueFunction(percentText)
                .withValueFromStringFunction([](const juce::String& s) { return s.retainCharacters("0123456789.-").getFloatValue() / 100.0f; })));
+        // Heads (Kris, 2026-12-05): STANDARD, as recorded (the default) or CALFTONE, a calf-style
+        // synthetic head (Drum::setCalf); the snares, toms and bass drums (not the gong drum, octobans)
+        if (hasHeadChoice((int) d))
+            group->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { pid(d, "heads"), 1 }, name + " Heads", false,
+            juce::AudioParameterBoolAttributes().withStringFromValueFunction([](bool calf, int) { return juce::String(calf ? "Calftone" : "Standard"); })));
+        // Beater (Kris, 2026-12-05): PLASTIC, as recorded (the default) or FELT, a soft fleece
+        // beater (Drum::setFeltBeater); the bass drums
+        if (! kDrums[d].strikePos)
+            group->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { pid(d, "beater"), 1 }, name + " Beater", false,
+                juce::AudioParameterBoolAttributes().withStringFromValueFunction([](bool felt, int) { return juce::String(felt ? "Felt" : "Plastic"); })));
         layout.add(std::move(group));
     }
     layout.add(std::make_unique<P>(juce::ParameterID { "snare_buzz", 1 }, "Snare Buzz",
@@ -165,6 +175,8 @@ TympanisProcessor::TympanisProcessor()
         p.snares = kDrums[d].engineOff >= 0 ? params.getRawParameterValue(pid(d, "snares")) : nullptr;
         p.wire = kDrums[d].engineOff >= 0 ? params.getRawParameterValue(pid(d, "wire_tension")) : nullptr;
         p.hoops = params.getRawParameterValue(pid(d, "hoops"));   // null but on the Snare
+        p.heads = hasHeadChoice((int) d) ? params.getRawParameterValue(pid(d, "heads")) : nullptr;
+        p.beaterType = kDrums[d].strikePos ? nullptr : params.getRawParameterValue(pid(d, "beater"));
     }
     buzzParam = params.getRawParameterValue("snare_buzz");
     mainParam = params.getRawParameterValue("main_volume");
@@ -416,6 +428,17 @@ void TympanisProcessor::applyParameters()
                 kit.drum(kDrums[d].engine).setWoodHoops(v > 0.5f);
                 kit.drum(kDrums[d].engineOff).setWoodHoops(v > 0.5f);
             }
+        // Heads: CALFTONE on every model of the drum (a snare's with its wires' own shelf); the shelf
+        // fades over 20 ms, the decay and bend follow from the next hit
+        if (p.heads != nullptr)
+            if (const float v = p.heads->load(); changed(11, v))
+        {
+            const auto& tone = kDrums[d].engineOff >= 0 ? Drum::kCalfSnare : Drum::kCalfDrum;
+            each([&](Drum& dr) { dr.setCalf(v > 0.5f, tone); });
+        }
+        // a bass drum's Beater: FELT, the fleece beater's low-pass
+        if (p.beaterType != nullptr)
+            if (const float v = p.beaterType->load(); changed(12, v)) each([&](Drum& dr) { dr.setFeltBeater(v > 0.5f); });
         // Shell Resonance: both models of a snare; the hot rows' trims follow it (kShellTrims)
         if (const float v = p.shell->load(); changed(6, v))
         {

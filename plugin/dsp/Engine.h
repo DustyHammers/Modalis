@@ -84,6 +84,29 @@ public:
     static constexpr double kWoodKnockD[5] = { 62, 78, 98, 130, 170 };        // decay rates, 1/s (40-110 ms)
     static constexpr double kWoodKnockA[5] = { 0.30, 0.26, 0.20, 0.14, 0.10 };
     void setWoodHoops(bool on) { wood_ = on; }
+    // The head type (Kris, 2026-12-05, renders head_types_calf_strong D, calf_snare_options S3;
+    // plugin only). CALFTONE, a calf-style synthetic head, against today's heads (taken as clear on
+    // the toms, kicks, gong drum and octobans, coated on the snares): the drum's output through a
+    // high shelf, hiDb above about shelfHz (a softer, warmer attack and ring; a shelf, not each
+    // partial turned down, so a hit still starts from rest: the models' click modes cancel the
+    // partials' start); from the next hit, the overtones from 2 to 4 x f_main dying overDecay times
+    // as fast and the pitch bend glide times as much. wireDb: a snare's wires through a shelf of
+    // their own (a thicker head drives them less crisply; 0: the wires through the head's shelf,
+    // the drums without wires). Switched, the shelf fades in or out over kHeadFade.
+    struct HeadTone
+    {
+        double hiDb, shelfHz, overDecay, glide, wireDb;
+    };
+    static constexpr HeadTone kCalfDrum { -22.0, 1400.0, 1.8, 0.35, 0.0 };
+    static constexpr HeadTone kCalfSnare { -22.0, 1400.0, 1.8, 0.35, -8.0 };
+    static constexpr double kHeadFade = 0.02;   // s
+    void setCalf(bool on, const HeadTone& t);
+    // A kick's felt beater (Kris, 2026-12-05, render kick_felt_beater; plugin only): a soft fleece
+    // ball, its long contact a 2nd-order low-pass on the kick's output, kFeltLowHz on the softest
+    // hit, opening kFeltOpen times at full velocity (the fleece hardens as it compresses), set by
+    // each hit; switched, it fades over kHeadFade.
+    static constexpr double kFeltLowHz = 250.0, kFeltOpen = 3.2;
+    void setFeltBeater(bool on);
     // The wood hoops' rim shot and head (Kris, 2026-11-30, render 85 B; plugin only). The rim shot:
     // its rim-only partials from 1.2 kHz (the metal hoop's ring) hoopA as loud and hoopD times as
     // fast to die, its rim-only body partials (150-800 Hz) bodyA, its contact modes clickA as loud,
@@ -216,6 +239,14 @@ private:
     const KitData* kit_ = nullptr;
     double sr_ = 44100;
     bool restrike_ = true, variation_ = true, noiseless_ = false, layerBlend_ = false, wood_ = false;
+    // the head type and the felt beater (setCalf, setFeltBeater): targets, mixes fading toward them
+    bool calf_ = false, felt_ = false, calfWires_ = false;
+    double calfMix_ = 0, feltMix_ = 0, lastVel_ = 1;
+    HeadTone calfT_ = kCalfDrum;
+    Biquad calfShelf_, wireShelf_, feltLp_;
+    std::vector<double> headBuf_, wireBuf_;
+    void setFeltCoeffs(double vel);
+    void renderHead(double* out, int n);
     std::vector<signed char> woodKind_;   // per slot: 1 the hoop's rim-only partials, 2 rim-only body, 0 else (Drum::init)
     void makeWoodKinds();
     double woodRimTrimDb() const;

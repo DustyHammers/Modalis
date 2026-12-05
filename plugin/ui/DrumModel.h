@@ -120,6 +120,8 @@ private:
     bool clear = false;
     double bright = 1;
     int ringStep = 1, pointStep = 1;
+    bool calf = false;  // a CALFTONE head: the mesh in kCalf (Kris, 2026-12-05)
+    bool ring = false;  // a calftone bass drum head's black felt and plastic ring round its edge
     double near = 0, up = 1.5707963267948966;
     std::vector<V3> rest; // kRings x kPoints
     std::vector<Pt> restScreen;
@@ -138,6 +140,8 @@ struct DrumSpec
     double headR = 0;
     bool snaresOff = false; // a snare: its throw-off's lever down (the SNARES switch off)
     bool woodHoops = false; // a snare: maple wood hoops (the Snare's HOOPS switch)
+    bool calf = false;      // its HEADS at CALFTONE (Kris, 2026-12-05): the batter head's mesh light yellow-brown
+    bool felt = false;      // a kick: its BEATER at FELT, the fleece beater on its pedal
     double beaterDrop = 0;  // a kick: its pedal's beater lowered this far (inches; its Beater Height)
 };
 
@@ -224,6 +228,8 @@ Framed frameDrum (int drum, Pt centre, double maxW, double maxH, double depthOff
 
 // The Snare's wood hoops (its HOOPS switch; Kris, 2026-11-28): on a snare, the maple wood hoops.
 void setWoodHoops (DrumSpec& spec, bool on);
+// The drum's HEADS and a kick's BEATER (Kris, 2026-12-05): calftone heads, the felt beater.
+void setHeads (DrumSpec& spec, bool calf, bool felt);
 
 // The KIT page: the drums drawn (the octobans are not drawn for now), in the approved layout.
 struct KitItem

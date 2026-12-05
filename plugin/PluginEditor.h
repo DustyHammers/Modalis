@@ -82,6 +82,10 @@ private:
 
     void attachDrum();
     void layoutTuningRows();
+    // the TUNING rows the selected drum has (Kris, 2026-12-05: a row that does nothing on a drum is
+    // left out, not greyed): the per-drum rows (kDrumTuneSpecs order), HOOPS, HEADS
+    std::array<bool, 5> drumRowShown {};
+    bool hoopsShown = false, headsShown = false, tuningPiccolo = false;
     juce::Rectangle<int> knobLabelArea (int knob) const;
     void showPopup (std::unique_ptr<juce::Component> panel, juce::Rectangle<int> bounds, std::function<void()> onClose);
     void closePopup();
@@ -165,6 +169,8 @@ private:
     std::vector<std::unique_ptr<TuneRow>> drumTuneRows;
     std::unique_ptr<TuneRow> snaresRow, wireRow; // the Snares switch and Wire Tension (snares only)
     std::unique_ptr<TuneRow> hoopsRow;           // the Snare's HOOPS switch (the Snare only)
+    std::unique_ptr<TuneRow> headsRow;           // HEADS, STANDARD / CALFTONE: last in every drum's section
+    std::unique_ptr<TuneRow> beaterRow;          // a bass drum's BEATER, PLASTIC / FELT, under HEADS
     std::unique_ptr<TuneRow> sizeSwitchRow;      // the Snare's SIZE switch, STANDARD / PICCOLO (enginePic)
     std::array<std::unique_ptr<TuneRow>, 2> kitTuneRows;
     std::unique_ptr<FooterButton> resetDrumButton, resetAllButton;
@@ -182,6 +188,7 @@ private:
     std::array<double, tympanis::kDrums.size()> shownDepthOff {}; // Size on Toms 1-4, inches off the drawn depth
     std::array<bool, tympanis::kDrums.size()> shownSnaresOff {};  // the SNARES switches off (all on to start)
     std::array<bool, tympanis::kDrums.size()> shownWoodHoops {};  // the Snare's HOOPS switch on WOOD
+    std::array<bool, tympanis::kDrums.size()> shownCalf {}, shownFelt {};  // HEADS at CALFTONE, BEATER at FELT
     int kitHitDrum = -1; // the KIT page: the drum last played since the last refresh()
     int shownLearn = -1;
     double learnStartMs = 0.0;
