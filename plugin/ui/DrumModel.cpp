@@ -1134,9 +1134,18 @@ struct DrumBuilder
                         for (double g : { 0.35, 0.6, 0.8 })
                             line (at (g, hT, t0 + 0.08 * (t1 - t0)), at (g, hT, t1 - 0.08 * (t1 - t0)), c * (0.45 * bright), 1);
                     }
-                    if (fv || face)
-                        line (at (rO, hT - ch, t0), at (rO, hT - ch, t1), c * (0.95 * bright), fv ? 2 : 1);
-                    if (fv)
+                    // the far end's hoop: beyond the shell's outline on screen it shows all round
+                    // (Kris, 2026-12-05: the bottom hoop wasn't drawn all round)
+                    auto outside = [&] (V3 p, V3 q) {
+                        const Pt a0 = cam.project (p), b0 = cam.project (q);
+                        return farEnd && ! insideConvex (shellOutline, { 0.5f * (a0.x + b0.x), 0.5f * (a0.y + b0.y) });
+                    };
+                    const bool fo = fv || outside (at (rO, hT - ch, t0), at (rO, hB + ch, t1));
+                    if (fo || face)
+                        line (at (rO, hT - ch, t0), at (rO, hT - ch, t1), c * (0.95 * bright), fo ? 2 : 1);
+                    if (fo && ! face)   // the far end: the top's outer edge past the outline
+                        line (at (rO - ch, hT, t0), at (rO - ch, hT, t1), c * (0.8 * bright), 1);
+                    if (fo)
                     {
                         // the face: grain lines, the accent band, the lower chamfer, the seam (a facet's edge)
                         for (double g : { 0.32, 0.18, -0.24, -0.36 })
