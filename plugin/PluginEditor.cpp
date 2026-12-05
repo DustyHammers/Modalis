@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include "PluginEditor.h"
 
 #include <cmath>
@@ -40,7 +41,9 @@ constexpr float kKnobEndSide = 73.0f;    // and their centres, each side
 // TUNING page: the rows' tops, the slider, the number box, the reset arrow.
 // The drum's rows are 56 apart (9 on the snares; Kris, 2026-11-26, layout A), the WHOLE KIT rows 62.
 constexpr int kTuneFirstRow = 160, kTuneRowStep = 62, kDrumRowStep = 56;
-constexpr int kKitBandTop = 682, kKitFirstRow = 742, kButtonsY = 892;
+constexpr int kKitBandTop = 682, kKitFirstRow = 742;
+static const bool kMockControls = std::getenv ("TYMPANIS_MOCK_CONTROLS") != nullptr;
+static const int kButtonsY = kMockControls ? 940 : 892;   // MOCKUP: below a third WHOLE KIT row
 constexpr float kSliderX0 = 640.0f, kSliderX1 = 1236.0f;
 constexpr float kThumbRadius = 7.0f;
 const juce::Rectangle<int> kNumberBox (1256, -3, 104, 24); // y relative to the row's top
@@ -1253,6 +1256,9 @@ const TuneRow::Spec kSnaresSpec { "snares", true, "SNARES", TuneRow::Format::onO
 // the Snare's SIZE (Kris, 2026-11-28, mockup 91): STANDARD or PICCOLO in its Size row's place
 const TuneRow::Spec kSizeSwitchSpec { "size", true, "SIZE", TuneRow::Format::onOff, false, "STANDARD", "PICCOLO", "STANDARD", "PICCOLO", 150.0f };
 const TuneRow::Spec kHoopsSpec { "hoops", true, "HOOPS", TuneRow::Format::onOff, false, "DIE-CAST", "WOOD", "DIE-CAST", "WOOD", 150.0f };
+// MOCKUP (scratch/head-types): the head type and the kicks' beater, drawn on the Snare's hoops and size switches
+const TuneRow::Spec kMockHeadsSpec { "hoops", true, "HEADS", TuneRow::Format::onOff, false, "STANDARD", "CALFTONE", "STANDARD", "CALFTONE", 150.0f };
+const TuneRow::Spec kMockBeaterSpec { "size", true, "BEATER", TuneRow::Format::onOff, false, "HARD", "FELT", "HARD", "FELT", 150.0f };
 const TuneRow::Spec kWireSpec { "wire_tension", true, "WIRE TENSION", TuneRow::Format::plain, false, "TIGHT", "LOOSE" };
 const std::array<TuneRow::Spec, 2> kKitTuneSpecs { {
     { "snare_buzz", false, "SNARE BUZZ", TuneRow::Format::plain, false, "OFF", "FULL" },
@@ -1402,6 +1408,22 @@ Content::Content (TympanisProcessor& p)
     addChildComponent (*hoopsRow);
     sizeSwitchRow = std::make_unique<TuneRow> (assets, processor.params, kSizeSwitchSpec);
     addChildComponent (*sizeSwitchRow);
+    if (kMockControls)
+    {
+        mockHeadsRow = std::make_unique<TuneRow> (assets, processor.params, kMockHeadsSpec);
+        addChildComponent (*mockHeadsRow);
+        mockHeadsRow->attach ("snare1_hoops", kKitFirstRow + 2 * kTuneRowStep);
+        mockBeaterRow = std::make_unique<TuneRow> (assets, processor.params, kMockBeaterSpec);
+        addChildComponent (*mockBeaterRow);
+        mockBeaterRow->attach ("snare1_size", kTuneFirstRow + 5 * kDrumRowStep);
+        mockFeltSwitch = std::make_unique<MiniSwitch> (assets, "FELT BEATER");
+        mockFeltSwitch->setBounds (1199, 765, 300, 40);   // centred under BEATER HEIGHT (1349)
+        mockFeltSwitch->setToggleState (true, juce::dontSendNotification);
+        // the pictures show CALFTONE and FELT (the stand-in switches set on)
+        for (auto* id : { "snare1_hoops", "snare1_size" })
+            if (auto* pp = processor.params.getParameter (id)) pp->setValueNotifyingHost (1.0f);
+        addChildComponent (*mockFeltSwitch);
+    }
     rimSwitch = std::make_unique<MiniSwitch> (assets, "RIM SHOT AT 120+");
     rimSwitch->setBounds (337, 981, 300, 40);   // centred under VELOCITY SENSITIVITY (487)
     addChildComponent (*rimSwitch);
@@ -1491,6 +1513,13 @@ void Content::showPage (int pg)
     wireRow->setVisible (tuneP && kDrums[(size_t) drum].engineOff >= 0);
     hoopsRow->setVisible (tuneP && juce::String (kDrums[(size_t) drum].key) == "snare1");
     sizeSwitchRow->setVisible (tuneP && kDrums[(size_t) drum].enginePic >= 0);
+    if (kMockControls)
+    {
+        const bool kick = juce::String (kDrums[(size_t) drum].key).startsWith ("kick");
+        mockHeadsRow->setVisible (tuneP);
+        mockBeaterRow->setVisible (tuneP && kick);
+        mockFeltSwitch->setVisible (drumP && kick);
+    }
     rimSwitch->setVisible (drumP && rimRowOf (drum) >= 0);   // the drums with a rim shot
     for (size_t i = 0; i < drumTuneRows.size(); ++i)
         if (juce::String (kDrumTuneSpecs[i].suffix) == "size" && kDrums[(size_t) drum].enginePic >= 0)

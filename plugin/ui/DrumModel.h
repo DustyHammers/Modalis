@@ -120,6 +120,10 @@ private:
     bool clear = false;
     double bright = 1;
     int ringStep = 1, pointStep = 1;
+    // MOCKUP (scratch/head-types): calf 1 mottled parchment, 2 fibres; ring: a kick's black felt and plastic ring
+    int calf = 0;
+    bool ring = false;
+    double seed = 0;
     double near = 0, up = 1.5707963267948966;
     std::vector<V3> rest; // kRings x kPoints
     std::vector<Pt> restScreen;

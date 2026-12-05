@@ -147,6 +147,10 @@ private:
     std::unique_ptr<MiniSwitch> rimSwitch;      // Rim Shots by Velocity, under VELOCITY SENSITIVITY (the drums with a rim shot)
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> rimAttachment;
     std::unique_ptr<TuneRow> sizeSwitchRow;      // the Snare's SIZE switch, STANDARD / PICCOLO (enginePic)
+    // MOCKUP (scratch/head-types, TYMPANIS_MOCK_CONTROLS): HEADS under WHOLE KIT, BEATER in a kick's
+    // section, FELT BEATER under BEATER HEIGHT; shown on existing switches' parameters, for pictures only
+    std::unique_ptr<TuneRow> mockHeadsRow, mockBeaterRow;
+    std::unique_ptr<MiniSwitch> mockFeltSwitch;
     std::array<std::unique_ptr<TuneRow>, 2> kitTuneRows;
     std::unique_ptr<FooterButton> resetDrumButton, resetAllButton;
     bool shownModified = false;

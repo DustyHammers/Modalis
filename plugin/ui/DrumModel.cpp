@@ -1,3 +1,5 @@
+#include <cstdio>
+#include <cstdlib>
 #include "DrumModel.h"
 
 #include <memory>
@@ -78,6 +80,23 @@ constexpr Rgb kRubber { 96, 92, 90 };      // the throw-off lever's grip
 constexpr Rgb kChromeD { 156, 152, 150 };
 constexpr Rgb kHead { 222, 204, 178 };     // coated head, pale cream
 constexpr Rgb kHot { 255, 238, 215 };
+// MOCKUP (scratch/head-types, Kris 2026-12-05): calf heads (TYMPANIS_MOCK_HEADS 1 mottled, 2 fibres), the
+// kick's black felt and plastic ring, the fleece beater (TYMPANIS_MOCK_FELT)
+// calftone: a light yellow-brown (Kris, 2026-12-05: the standard mesh, its own colour); TYMPANIS_MOCK_CALFCOL r,g,b
+Rgb calfColour()
+{
+    static const Rgb c = [] {
+        Rgb v { 236, 206, 140 };
+        if (const char* e = std::getenv ("TYMPANIS_MOCK_CALFCOL"))
+            std::sscanf (e, "%f,%f,%f", &v.r, &v.g, &v.b);
+        return v;
+    }();
+    return c;
+}
+constexpr Rgb kFelt { 62, 60, 58 };        // the kick head's black ring
+int mockHeads() { static const int v = std::getenv ("TYMPANIS_MOCK_HEADS") ? std::atoi (std::getenv ("TYMPANIS_MOCK_HEADS")) : 0; return v; }
+bool mockFelt() { static const bool v = std::getenv ("TYMPANIS_MOCK_FELT") != nullptr; return v; }
+constexpr double kRingIn = 0.84;           // the ring's inner edge, a fraction of the head's radius
 
 const V3 kLight = normalised ({ 0.2, -0.5, 0.85 });
 
@@ -1463,6 +1482,9 @@ struct DrumBuilder
         h.clear = s.kind == Kind::kick;
         h.bright = bright;
         h.ringStep = h.pointStep = s.kind == Kind::octo ? 2 : 1;
+        h.calf = mockHeads();
+        h.ring = h.calf > 0 && s.kind == Kind::kick;
+        h.seed = s.r * 7.31 + s.d * 3.17;
         const auto& rr = ringRadii();
         h.rest.resize ((size_t) (HeadMesh::kRings * HeadMesh::kPoints));
         h.restScreen.resize (h.rest.size());
@@ -1791,6 +1813,36 @@ void addKickPedal (DrumDrawing& out, const DrumSpec& kick, const Camera& cam, do
         // the felt beater (as before): a cylinder, its face toward the drum, its back a chrome cup;
         // the memory lock on the shaft
         circle (hub + 2.2 * dir, X, face, 0.22, dim, 10);
+        if (mockFelt())
+        {
+            // the fleece beater (Kris's photo, a VKB3-style ball, 2.6" across): its three great circles
+            // and a fuzz of short strokes round it
+            const double R = 1.3;
+            const V3 cB = tip + 0.55 * face;
+            const Rgb wool { 238, 234, 226 };
+            circle (cB, X, dir, R, wool * 0.55, 36);
+            circle (cB, X, face, R, wool * 0.45, 36);
+            circle (cB, dir, face, R, wool * 0.45, 36);
+            // the fleece: many short curled strokes lying on the ball, a soft halo at its edge
+            for (int k = 0; k < 420; ++k)
+            {
+                const double z = -1 + 2 * (k + 0.5) / 420, ph = k * 2.39996;
+                const double rr2 = std::sqrt (1 - z * z);
+                const V3 n = rr2 * std::cos (ph) * X + rr2 * std::sin (ph) * face + z * dir;
+                const V3 t1 = normalised (cross (n, std::fabs (z) < 0.9 ? dir : X)), t2 = cross (n, t1);
+                const double h1 = ((k * 7919) % 97) / 97.0, h2 = ((k * 104729) % 89) / 89.0;
+                const double ang = 2 * kPi * h1, rad = R * (1.0 + 0.08 * h2);
+                const V3 p0 = cB + rad * n, d1 = std::cos (ang) * t1 + std::sin (ang) * t2;
+                const V3 p1 = p0 + 0.16 * d1 + 0.05 * n, p2 = p1 + 0.12 * (std::cos (ang + 1.2) * t1 + std::sin (ang + 1.2) * t2);
+                const Rgb c = wool * (0.42 + 0.30 * h2);
+                seg (p0, p1, c);
+                seg (p1, p2, c * 0.85);
+            }
+            for (double o : { -0.08, 0.08 })
+                seg (tip + o * X, cB - R * face * 0.0 + o * X, alu);
+        }
+        else
+        {
         const double fr = 0.9, fl = 0.75;
         const V3 front = tip + fl * face, cup = tip - 0.45 * face;
         circle (front, X, dir, fr, kHead * 0.95, 26);
@@ -1802,6 +1854,7 @@ void addKickPedal (DrumDrawing& out, const DrumSpec& kick, const Camera& cam, do
             const V3 e = std::cos (t) * X + std::sin (t) * dir;
             seg (tip + fr * e, front + fr * e, kHead * 0.85);
             seg (cup + 0.7 * fr * e, tip + fr * e, alu * 0.7);
+        }
         }
     }
 
@@ -1892,9 +1945,32 @@ void HeadMesh::draw (const Hit* hits, int numHits, std::vector<Segment>& out, st
     }
     const double span = std::max (1.0f, ybot - ytop);
     const double b0 = clear ? 0.14 : 0.22, b1 = clear ? 0.16 : 0.34;
+    const auto& rr = ringRadii();
+    // calf: cloudy patches over the head (a smooth field of the rest position, as Kris's photos)
+    auto mottle = [&] (size_t p) {
+        const double x = dot (rest[p] - C, u) / r, y = dot (rest[p] - C, v) / r;
+        double n = 0;
+        for (int k = 0; k < 5; ++k)
+        {
+            const double ang = seed * (1.7 + k) + k * 2.399, fq = 1.6 + 1.3 * k;
+            n += std::sin (fq * (x * std::cos (ang) + y * std::sin (ang)) + seed * (k + 1)) / (1 + 0.6 * k);
+        }
+        n /= 2.6;
+        return 0.30 + 1.05 * (0.5 + 0.5 * std::tanh (2.4 * n));   // cloudy: dark patches to bright parchment
+    };
+    auto inRing = [&] (size_t p) { return ring && rr[p / (size_t) NT] >= kRingIn; };
     auto col = [&] (size_t p, size_t q) {
         const double ytl = 1 - (0.5 * (sp[p].y + sp[q].y) - ytop) / span;
-        const Rgb base = kHead * ((b0 + b1 * ytl) * bright);
+        Rgb base = kHead * ((b0 + b1 * ytl) * bright);
+        if (calf == 1)
+            base = calfColour() * ((0.22 + 0.34 * ytl) * bright);   // an opaque head, as the coated (the kicks' too)
+        else if (calf == 2)
+        {
+            const double m = 0.5 * (mottle (p) + mottle (q));
+            base = (calfColour() * m + Rgb { 150, 140, 125 } * (0.35 * (1.2 - std::min (m, 1.2)))) * ((0.24 + 0.40 * ytl) * bright);
+        }
+        if (inRing (p) && inRing (q))
+            base = kFelt * ((0.55 + 0.45 * ytl) * bright);
         const double gg = 0.5 * (glow[p] + glow[q]);
         return base + (kHot - base) * gg;
     };
@@ -1904,18 +1980,87 @@ void HeadMesh::draw (const Hit* hits, int numHits, std::vector<Segment>& out, st
     for (int i = 0; i < NR - 1; i += ringStep)
         drawn.push_back (i);
     drawn.push_back (NR - 1);
+    if (calf == 2)
+    {
+        // fibres: short strokes at hashed angles and lengths through the head (they flex with it),
+        // the edge ring kept
+        auto at = [&] (double fi, double fj) {
+            fi = std::clamp (fi, 0.0, (double) (NR - 1) - 1e-6);
+            const int i0 = (int) fi;
+            const double ti = fi - i0, jj = std::fmod (fj + 4 * NT, (double) NT);
+            const int j0 = (int) jj;
+            const double tj = jj - j0;
+            auto P = [&] (int i, int j) { return sp[(size_t) (i * NT + (j % NT))]; };
+            const Pt a0 = P (i0, j0), a1 = P (i0, j0 + 1), c0 = P (i0 + 1, j0), c1 = P (i0 + 1, j0 + 1);
+            const float x = (float) ((1 - ti) * ((1 - tj) * a0.x + tj * a1.x) + ti * ((1 - tj) * c0.x + tj * c1.x));
+            const float y = (float) ((1 - ti) * ((1 - tj) * a0.y + tj * a1.y) + ti * ((1 - tj) * c0.y + tj * c1.y));
+            return Pt { x, y };
+        };
+        auto hsh = [] (int a, int b, int c) { uint32_t h = (uint32_t) (a * 73856093) ^ (uint32_t) (b * 19349663) ^ (uint32_t) (c * 83492791);
+            h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15; return (h & 0xffffff) / 16777216.0; };
+        const int iEnd = ring ? (int) std::lround ((kRingIn - 0.04) / (0.925 / 23.0)) : NR - 1;
+        for (int i = 0; i < iEnd; i += ringStep)
+            for (int j = 0; j < NT; j += pointStep)
+            {
+                // fewer strokes near the centre, where the points crowd
+                if (hsh (i, j, 9) > 0.25 + 0.75 * rr[(size_t) i]) continue;
+                const double ang = 2 * kPi * hsh (i, j, 1), len = 0.6 + 1.1 * hsh (i, j, 2);
+                const double fi = i + hsh (i, j, 3), fj = j + hsh (i, j, 4);
+                const double di = 0.5 * len * std::cos (ang), dj = 0.5 * len * std::sin (ang) / std::max (rr[(size_t) i], 0.15);
+                const Pt pa = at (fi - di, fj - dj), pb = at (fi + di, fj + dj);
+                const size_t p = (size_t) (i * NT + j), q = (size_t) (std::min (i + 1, NR - 1) * NT + (j + 1) % NT);
+                out.push_back ({ pa, pb, col (p, q) * (0.75 + 0.5 * hsh (i, j, 5)), 1, false });
+            }
+        // the edge (and the ring band's rings)
+        for (int i = ring ? iEnd : NR - 1; i < NR; ++i)
+            for (int j = 0; j < NT; j += pointStep)
+            {
+                const size_t p = (size_t) (i * NT + j), q = (size_t) (i * NT + (j + pointStep) % NT);
+                out.push_back ({ sp[p], sp[q], col (p, q), 1, false });
+            }
+    }
+    else
+    {
     for (int i : drawn)
         for (int j = 0; j < NT; j += pointStep)
         {
             const size_t p = (size_t) (i * NT + j), q = (size_t) (i * NT + (j + pointStep) % NT);
+            if (inRing (p)) continue;
             out.push_back ({ sp[p], sp[q], col (p, q), 1, false });
         }
     for (int j = 0; j < NT; j += 2 * pointStep)
         for (size_t k = 0; k + 1 < drawn.size(); ++k)
         {
             const size_t p = (size_t) (drawn[k] * NT + j), q = (size_t) (drawn[k + 1] * NT + j);
+            if (inRing (q)) continue;
             out.push_back ({ sp[p], sp[q], col (p, q), 1, false });
         }
+    }
+    if (ring)
+    {
+        // the black felt and plastic ring: its band filled with close rings, a light line at each edge
+        const double rIn = kRingIn, rOut = 0.985;
+        auto ringAt = [&] (double fr, Rgb c) {
+            const double fi = (fr - 0.04) / (0.925 / 23.0);
+            const int i0 = std::clamp ((int) fi, 0, NR - 2);
+            const double t = std::clamp (fi - i0, 0.0, 1.0);
+            for (int j = 0; j < NT; j += pointStep)
+            {
+                auto P = [&] (int jj) {
+                    const Pt a0 = sp[(size_t) (i0 * NT + jj % NT)], a1 = sp[(size_t) ((i0 + 1) * NT + jj % NT)];
+                    return Pt { (float) (a0.x + t * (a1.x - a0.x)), (float) (a0.y + t * (a1.y - a0.y)) };
+                };
+                out.push_back ({ P (j), P (j + pointStep), c, 1, false });
+            }
+        };
+        // the felt's fill: close rings in a dark grey that still reads on the black background; the
+        // plastic's edges light, as the ring's sheen in the photo
+        for (int k = 1; k < 14; ++k)
+            ringAt (rIn + (rOut - rIn) * k / 14.0, Rgb { 92, 90, 88 } * ((0.55 + 0.25 * ((k % 3) == 0)) * bright));
+        ringAt (rIn, Rgb { 210, 206, 200 } * (0.80 * bright));
+        ringAt (rIn + 0.012, Rgb { 210, 206, 200 } * (0.40 * bright));
+        ringAt (rOut, Rgb { 210, 206, 200 } * (0.65 * bright));
+    }
 
     // the flash where the stick landed
     for (int h = 0; h < numHits; ++h)
