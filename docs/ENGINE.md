@@ -170,6 +170,18 @@ Set by the plugin (`PluginProcessor.cpp`):
   - its second rim shot layer, recorded an octave's tilt brighter than the others (400-800 Hz -11 dB, 800-1300 Hz -3 dB of its total, against about -3.7 and -8.2 for its neighbours), evened: 400-800 Hz +7.5 dB, 800-1300 Hz -5 dB, the same level (the attack's centroid over velocities 60 .. 127 now within about 70 Hz, was about 120).
 - The wires-off models (the piccolo's derived one is already evened) and every other drum are as before.
 
+## Head types and the felt beater (plugin)
+
+(Kris, 2026-12-05: "modeling drum head types ... the heads are more jazzy" with his jazz kit recordings, 12" and 18" stave toms and an 18" walnut kick with a felt beater, as the reference; prototyped on `scratch/head-types`, renders `head_types_calf_strong` D, `calf_snare_options` S3, `kick_felt_beater`.) Today's heads are taken as clear on the toms, kicks, gong drum and octobans and coated on the snares. `Drum::setCalf(on, tone)` (the plugin's Heads at Calftone, every model of the drum) gives a calf-style synthetic head:
+
+- **A darker, warmer attack and ring:** everything the drum plays (its head's partials, click modes, contact pulses and burst, and the toms' noise) through a high shelf (RBJ, slope 1) of `hiDb` -22 dB at `shelfHz` 1.4 kHz: -6 dB at 1 kHz, -11 at 1.4 kHz, -16 at 2 kHz, -20 at 2.8 kHz, -22 above. A shelf on the output, not each partial and click mode turned down: the models' click modes cancel the partials' start (a hit starts from rest), and turning them down apart broke that, so soft hits clicked (the prototype's first try). A snare's wires go through a shelf of their own, `wireDb` -8 dB (`kCalfSnare`; a thicker head drives them less crisply); the drums without wires use `kCalfDrum` (the noise with the head).
+- **From the next hit:** the overtones from 2 to 4 x f_main die `overDecay` 1.8 x as fast (ramped from 1 at 2 x f_main), the pitch bend `glide` x 0.35 (a thicker head bends less). The body as recorded.
+- Switched, the shelf fades in or out over `kHeadFade` 20 ms (a ringing drum: no step); back at Standard the drum takes the plain path again, bit for bit as before.
+
+`Drum::setFeltBeater(on)` (a bass drum's Beater at Felt): the fleece beater's long contact as a 2nd-order Butterworth low-pass on the kick's output, `kFeltLowHz` 250 Hz on the softest hit opening `kFeltOpen` 3.2 x (to 800 Hz) at full velocity (the fleece hardens as it compresses), set at each hit; it fades in or out over 20 ms; with either head.
+
+The sympathetic ring and the snare buzz (the kit's) are as before; Shell Resonance hears the drum after its head and beater. CPU: two biquads per drum (three on a snare) while on; the one-thread bench with every drum at Calftone and both beaters Felt 3.5-3.8 x real time at 44.1/48 kHz on the Linux box, against 3.4-4.3 x off (`tympanis_hosttest bench --calf`; the box's figures vary by run).
+
 ## Snare wire tension
 
 (Kris, 2026-11-26, by ear over five rounds.) Each snare's wires-on model was fitted at one strainer setting, and the wires damp its modes, most of all the low ones where the bottom head moves most: with the snares on the Snare's low head modes die about three times faster (median T60 near 214 Hz 0.30 s, against 0.87 s with them off). **Snare Wire Tension** (`Drum::setWireTension`, 0 tight .. 1 loose, plugin only) backs the strainer off from that setting, which is its tightest point:
@@ -181,7 +193,7 @@ Set by the plugin (`PluginProcessor.cpp`):
 
 ## CPU
 
-`tympanis_hosttest bench [--seconds S] [--one-thread] [--shell X]` (`--shell`: every drum's Shell Resonance at X; off by default). The hits: every 250 ms, alternate halves of the 25 rows are struck (row r when r + k is even, k the step; velocities 64-127), so all 15 drums keep ringing (the snares' wires-on models: the switches at their default; a snare switched while it rings has both models sounding for a while, one drum more); snare buzz on. Two tables (`--one-thread`: the first only, as CI runs it unless full tests are asked for):
+`tympanis_hosttest bench [--seconds S] [--one-thread] [--shell X] [--calf]` (`--shell`: every drum's Shell Resonance at X; off by default; `--calf`: every drum's Heads at Calftone, the bass drums' Beater at Felt). The hits: every 250 ms, alternate halves of the 25 rows are struck (row r when r + k is even, k the step; velocities 64-127), so all 15 drums keep ringing (the snares' wires-on models: the switches at their default; a snare switched while it rings has both models sounding for a while, one drum more); snare buzz on. Two tables (`--one-thread`: the first only, as CI runs it unless full tests are asked for):
 
 1. **One thread, back to back** (unchanged, the plugin's real-time figure): 20 s at 44.1, 48 and 96 kHz, 64- and 256-sample blocks. On a 2.1 GHz Xeon (Linux, one core): about 6x real time at 44.1 kHz, 5.5x at 48 kHz and 2.7x at 96 kHz (2026-11-26, 15 drums; about 4.7x, 4.2x and 2.2x with the 17 before).
 2. **Per block, paced** (2026-11-25): after a 1 s lead, each block starts at its deadline on a real-time thread, as in a host, and is timed (S s per case, 4 in CI), at 1, 2 and 3 threads (the drums through the pool). Per case: the block time as a % of the block (mean, p99, worst, blocks over 100 %); pool runs per block; the caller's wait in shared runs (median / p99 / max); the workers' wake-up delay (median / p99, the share that found them asleep); the workers' CPU (% of one core, spinning included). Then the bench's own time.

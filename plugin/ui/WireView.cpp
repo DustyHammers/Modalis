@@ -150,6 +150,21 @@ void WireView::setWoodHoops (const std::array<bool, wire::kDrumCount>& woodIn)
     repaint();
 }
 
+// HEADS and BEATER: as the HOOPS switch, a rebuild where the drum shown or the kit changes.
+void WireView::setHeads (const std::array<bool, wire::kDrumCount>& calfIn, const std::array<bool, wire::kDrumCount>& feltIn)
+{
+    if (calfIn == calfHeads && feltIn == feltBeaters)
+        return;
+    const auto sd = (size_t) juce::jlimit (0, wire::kDrumCount - 1, shownDrum);
+    const bool shownChanged = calfIn[sd] != calfHeads[sd] || feltIn[sd] != feltBeaters[sd];
+    calfHeads = calfIn;
+    feltBeaters = feltIn;
+    if (mode != Mode::kit && ! shownChanged)
+        return;
+    needsBuild = true;
+    repaint();
+}
+
 void WireView::strike (int d, float velocity, double rpos, double ageSeconds, bool beater, double angleDev)
 {
     if (mode == Mode::small)
@@ -285,12 +300,14 @@ void WireView::build (float scale)
             auto spec = wire::kitSpec (layout[k], depthOff[(size_t) layout[k].drum]);
             spec.snaresOff = snaresOff[(size_t) layout[k].drum];
             wire::setWoodHoops (spec, woodHoops[(size_t) layout[k].drum]);
+            wire::setHeads (spec, calfHeads[(size_t) layout[k].drum], feltBeaters[(size_t) layout[k].drum]);
             it.drawing = wire::drawDrum (spec, cam, 0.0, finish);
             if (layout[k].spec.kind == wire::Kind::kick)
             {
                 // its pedal: the fixed parts with the drum; the moving parts over the frame
                 auto ks = layout[k].spec;
                 ks.beaterDrop = beaterDrops[(size_t) layout[k].drum];
+                wire::setHeads (ks, calfHeads[(size_t) layout[k].drum], feltBeaters[(size_t) layout[k].drum]);
                 wire::addKickPedal (it.drawing, ks, cam, 0.0, 0.0, wire::PedalParts::fixed);
                 it.pedal = true;
                 it.pedalKick = ks;
@@ -316,6 +333,8 @@ void WireView::build (float scale)
         auto spec = fr.spec;
         spec.snaresOff = snaresOff[(size_t) juce::jlimit (0, wire::kDrumCount - 1, shownDrum)];
         wire::setWoodHoops (spec, woodHoops[(size_t) juce::jlimit (0, wire::kDrumCount - 1, shownDrum)]);
+        const auto sdi = (size_t) juce::jlimit (0, wire::kDrumCount - 1, shownDrum);
+        wire::setHeads (spec, calfHeads[sdi], feltBeaters[sdi]);
         it.drawing = wire::drawDrum (spec, fr.cam, 0.0, finish);
         if (big && spec.kind == wire::Kind::kick)
         {
@@ -335,6 +354,7 @@ void WireView::build (float scale)
             const auto f2 = wire::frameDrum (shownDrum, c, (D.x1 - D.x0) * sc, (D.y1 - D.y0) * sc,
                                              depthOff[(size_t) juce::jlimit (0, wire::kDrumCount - 1, shownDrum)], wire::Scale::own);
             auto s2 = f2.spec;
+            wire::setHeads (s2, calfHeads[sdi], feltBeaters[sdi]);
             it.drawing = wire::drawDrum (s2, f2.cam, 0.0, finish);
             ks = s2;
             ks.beaterDrop = beaterDrops[(size_t) juce::jlimit (0, wire::kDrumCount - 1, shownDrum)];
@@ -450,9 +470,14 @@ void WireView::applySelection()
         auto spec = wire::kitSpec (kit, depthOff[(size_t) kit.drum]);
         spec.snaresOff = snaresOff[(size_t) kit.drum];
         wire::setWoodHoops (spec, woodHoops[(size_t) kit.drum]);
+        wire::setHeads (spec, calfHeads[(size_t) kit.drum], feltBeaters[(size_t) kit.drum]);
         selDrawing = wire::drawDrum (spec, wire::kitCamera(), 1.0, finish);
         if (kit.spec.kind == wire::Kind::kick)
-            wire::addKickPedal (selDrawing, kit.spec, wire::kitCamera(), 1.0, 0.0, wire::PedalParts::fixed);
+        {
+            auto ks = kit.spec;
+            wire::setHeads (ks, calfHeads[(size_t) kit.drum], feltBeaters[(size_t) kit.drum]);
+            wire::addKickPedal (selDrawing, ks, wire::kitCamera(), 1.0, 0.0, wire::PedalParts::fixed);
+        }
         selBox = pixelBox (selDrawing.x0, selDrawing.y0, selDrawing.x1, selDrawing.y1, 14.0f);
         if (! selBox.isEmpty())
         {

@@ -84,6 +84,8 @@ void Drum::init(const DrumData* data, const KitData* kit, bool restrikeDamp, boo
     bbnorm_.assign(nbb, 0);
     burstNoise_.resize((int) nbb, 11 + crc32(d_->model));
     maxBlock_ = maxBlock;
+    headBuf_.assign((size_t) std::max(maxBlock, 1), 0.0);   // the head type's buffers (renderHead)
+    wireBuf_.assign((size_t) std::max(maxBlock, 1), 0.0);
     benv_.assign(nbb * (size_t) kBurstBlock, 0);
     vrng_.reseed(crc32(d_->model + ".json"));
     useArt(Art::Head);
@@ -160,6 +162,47 @@ void Drum::updateDecayCache()
 {
     for (int k = 0; k < K_; ++k) dmul_[(size_t) k] = decayMul(F_[(size_t) k]);
     for (size_t j = 0; j < bmul_.size(); ++j) bmul_[j] = decayMul(bandfc_[j]);
+}
+
+// RBJ high shelf, slope 1
+static void designHighShelf(Biquad& q, double db, double f0, double sr)
+{
+    const double A = std::pow(10.0, db / 40.0), w0 = 2 * kPi * f0 / sr, cw = std::cos(w0);
+    const double alpha = std::sin(w0) / 2 * std::sqrt(2.0), sa = 2 * std::sqrt(A) * alpha;
+    const double a0 = (A + 1) - (A - 1) * cw + sa;
+    q.b0 = A * ((A + 1) + (A - 1) * cw + sa) / a0;
+    q.b1 = -2 * A * ((A - 1) + (A + 1) * cw) / a0;
+    q.b2 = A * ((A + 1) + (A - 1) * cw - sa) / a0;
+    q.a1 = 2 * ((A - 1) - (A + 1) * cw) / a0;
+    q.a2 = ((A + 1) - (A - 1) * cw - sa) / a0;
+}
+
+void Drum::setCalf(bool on, const HeadTone& t)
+{
+    calfT_ = t;
+    calfWires_ = t.wireDb != 0;
+    designHighShelf(calfShelf_, t.hiDb, t.shelfHz, sr_);
+    designHighShelf(wireShelf_, t.wireDb, t.shelfHz, sr_);
+    if (on && ! calf_ && calfMix_ <= 0) { calfShelf_.reset(); wireShelf_.reset(); }
+    calf_ = on;
+}
+
+void Drum::setFeltBeater(bool on)
+{
+    if (on && ! felt_ && feltMix_ <= 0) { setFeltCoeffs(lastVel_); feltLp_.reset(); }
+    felt_ = on;
+}
+
+// The felt beater's low-pass for a hit at vel (Butterworth, 2nd order).
+void Drum::setFeltCoeffs(double vel)
+{
+    const double fc = std::min(kFeltLowHz * std::pow(kFeltOpen, clampd(vel, 0.0, 1.0)), 0.45 * sr_);
+    const double K = std::tan(kPi * fc / sr_), nrm = 1 / (1 + std::sqrt(2.0) * K + K * K);
+    feltLp_.b0 = K * K * nrm;
+    feltLp_.b1 = 2 * feltLp_.b0;
+    feltLp_.b2 = feltLp_.b0;
+    feltLp_.a1 = 2 * (K * K - 1) * nrm;
+    feltLp_.a2 = (1 - std::sqrt(2.0) * K + K * K) * nrm;
 }
 
 void Drum::setTune(double semi)
@@ -435,6 +478,9 @@ void Drum::strike(double vel, Art art)
         lastAngle_ = (variation_ && ! isKick_) ? wander * std::sqrt(-2 * std::log(u1)) * std::cos(2 * kPi * u2) : 0.0;
     }
 
+    lastVel_ = vel;
+    if (felt_) setFeltCoeffs(vel);
+
     // ---- layer interpolation
     const int nl = (int) L.size();
     const double lp = (1 - vel) * (nl - 1);
@@ -521,6 +567,9 @@ void Drum::strike(double vel, Art art)
         gw_[k] = hasGw_ ? (1 - fr) * A.glideW[k] + fr * B.glideW[k] : 1.0;
         if (woodRim && woodKind_[k] == 1) D_[k] *= wt.hoopD;
         else if (woodHead && F_[k] > 1200) D_[k] *= wt.headD;
+        // CALFTONE: the overtones from 2 to 4 x f_main die faster
+        if (calf_)
+            D_[k] *= 1 + (calfT_.overDecay - 1) * clampd((F_[k] / d_->fMain - 2) / 2, 0.0, 1.0);
     }
     // ring caps (addRingCap): the stray long rings of this articulation shortened
     for (const auto& rc : ringCaps_)
@@ -551,7 +600,8 @@ void Drum::strike(double vel, Art art)
     magDirty_ = polesDirty_ = true;
 
     // ---- tension-modulation glide (accumulates in rolls, capped)
-    const double gAmt = glideAmt_ * lugGlide_;                     // Lug Detune's character: less glide
+    double gAmt = glideAmt_ * lugGlide_;                           // Lug Detune's character: less glide
+    if (calf_) gAmt *= calfT_.glide;                               // CALFTONE: a thicker head bends less
     const double gt = ((1 - fr) * A.glideG + fr * B.glideG) * gAmt;
     tau_ = (1 - fr) * A.glideTau + fr * B.glideTau;
     if (gt > 0) gam_ = std::min(gam_ + gt, d_->glideGmax * gAmt);
@@ -680,11 +730,54 @@ double Drum::woodHoopsTrimDb() const
 void Drum::render(double* out, int n)
 {
     if (n <= 0) return;
+    if (calf_ || felt_ || calfMix_ > 0 || feltMix_ > 0)
+    {
+        renderHead(out, n);
+        return;
+    }
     renderBank(out, n);
     renderNoise(out, n);
     renderTransients(out, n);
     renderPulses(out, n);
     renderBursts(out, n);
+}
+
+// The head type and the felt beater: what the head plays (a snare's wires apart) through the felt
+// beater's low-pass and the head's shelf, each mixed in as it fades toward its setting.
+void Drum::renderHead(double* out, int n)
+{
+    if ((int) headBuf_.size() < n) { headBuf_.assign((size_t) n, 0.0); wireBuf_.assign((size_t) n, 0.0); }
+    double* hb = headBuf_.data();
+    std::fill(hb, hb + n, 0.0);
+    renderBank(hb, n);
+    if (! calfWires_) renderNoise(hb, n);
+    renderTransients(hb, n);
+    renderPulses(hb, n);
+    renderBursts(hb, n);
+    const double step = 1 / (kHeadFade * sr_);
+    const double cT = calf_ ? 1.0 : 0.0, fT = felt_ ? 1.0 : 0.0;
+    double cm = calfMix_, fm = feltMix_;
+    double* wb = wireBuf_.data();
+    if (calfWires_)
+    {
+        std::fill(wb, wb + n, 0.0);
+        renderNoise(wb, n);
+    }
+    for (int i = 0; i < n; ++i)
+    {
+        cm = cm < cT ? std::min(cm + step, cT) : std::max(cm - step, cT);
+        fm = fm < fT ? std::min(fm + step, fT) : std::max(fm - step, fT);
+        double x = hb[i];
+        if (fm > 0 || felt_) { const double y = feltLp_.tick(x); x += fm * (y - x); }
+        const double yc = calfShelf_.tick(x);
+        x += cm * (yc - x);
+        if (calfWires_) { const double w = wb[i], yw = wireShelf_.tick(w); x += w + cm * (yw - w); }
+        out[i] += x;
+    }
+    calfMix_ = cm;
+    feltMix_ = fm;
+    if (! calf_ && calfMix_ <= 0) { calfShelf_.reset(); wireShelf_.reset(); }
+    if (! felt_ && feltMix_ <= 0) feltLp_.reset();
 }
 
 void Drum::computePoles(bool all, double gam)

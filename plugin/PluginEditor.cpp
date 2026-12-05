@@ -1253,6 +1253,9 @@ const TuneRow::Spec kSnaresSpec { "snares", true, "SNARES", TuneRow::Format::onO
 // the Snare's SIZE (Kris, 2026-11-28, mockup 91): STANDARD or PICCOLO in its Size row's place
 const TuneRow::Spec kSizeSwitchSpec { "size", true, "SIZE", TuneRow::Format::onOff, false, "STANDARD", "PICCOLO", "STANDARD", "PICCOLO", 150.0f };
 const TuneRow::Spec kHoopsSpec { "hoops", true, "HOOPS", TuneRow::Format::onOff, false, "DIE-CAST", "WOOD", "DIE-CAST", "WOOD", 150.0f };
+// HEADS (Kris, 2026-12-05): every drum, last in its section; a bass drum's BEATER under it
+const TuneRow::Spec kHeadsSpec { "heads", true, "HEADS", TuneRow::Format::onOff, false, "STANDARD", "CALFTONE", "STANDARD", "CALFTONE", 150.0f };
+const TuneRow::Spec kBeaterSpec { "beater", true, "BEATER", TuneRow::Format::onOff, false, "PLASTIC", "FELT", "PLASTIC", "FELT", 150.0f };
 const TuneRow::Spec kWireSpec { "wire_tension", true, "WIRE TENSION", TuneRow::Format::plain, false, "TIGHT", "LOOSE" };
 const std::array<TuneRow::Spec, 2> kKitTuneSpecs { {
     { "snare_buzz", false, "SNARE BUZZ", TuneRow::Format::plain, false, "OFF", "FULL" },
@@ -1400,6 +1403,10 @@ Content::Content (TympanisProcessor& p)
     addChildComponent (*wireRow);
     hoopsRow = std::make_unique<TuneRow> (assets, processor.params, kHoopsSpec);
     addChildComponent (*hoopsRow);
+    headsRow = std::make_unique<TuneRow> (assets, processor.params, kHeadsSpec);
+    addChildComponent (*headsRow);
+    beaterRow = std::make_unique<TuneRow> (assets, processor.params, kBeaterSpec);
+    addChildComponent (*beaterRow);
     sizeSwitchRow = std::make_unique<TuneRow> (assets, processor.params, kSizeSwitchSpec);
     addChildComponent (*sizeSwitchRow);
     rimSwitch = std::make_unique<MiniSwitch> (assets, "RIM SHOT AT 120+");
@@ -1490,6 +1497,8 @@ void Content::showPage (int pg)
     snaresRow->setVisible (tuneP && kDrums[(size_t) drum].engineOff >= 0);
     wireRow->setVisible (tuneP && kDrums[(size_t) drum].engineOff >= 0);
     hoopsRow->setVisible (tuneP && juce::String (kDrums[(size_t) drum].key) == "snare1");
+    headsRow->setVisible (tuneP);
+    beaterRow->setVisible (tuneP && ! kDrums[(size_t) drum].strikePos);
     sizeSwitchRow->setVisible (tuneP && kDrums[(size_t) drum].enginePic >= 0);
     rimSwitch->setVisible (drumP && rimRowOf (drum) >= 0);   // the drums with a rim shot
     for (size_t i = 0; i < drumTuneRows.size(); ++i)
@@ -1601,6 +1610,10 @@ void Content::layoutTuningRows()
             drumTuneRows[i]->setGreyed (juce::String (info.key).startsWith ("kick"));
         top += kDrumRowStep;
     }
+    // HEADS last (it fits under the Snare's eight rows); a bass drum's BEATER under it
+    headsRow->attach (paramId ("heads"), top);
+    if (! info.strikePos)
+        beaterRow->attach (paramId ("beater"), top + kDrumRowStep);
 }
 
 bool Content::piccoloChosen (int d) const
@@ -1616,6 +1629,8 @@ bool Content::drumModified() const
     if (kDrums[(size_t) drum].engineOff >= 0 && (snaresRow->changed() || wireRow->changed()))
         return true;
     if (juce::String (kDrums[(size_t) drum].key) == "snare1" && hoopsRow->changed())
+        return true;
+    if (headsRow->changed() || (! kDrums[(size_t) drum].strikePos && beaterRow->changed()))
         return true;
     const bool sizeSwitch = kDrums[(size_t) drum].enginePic >= 0;
     if (sizeSwitch && sizeSwitchRow->changed())
@@ -1655,6 +1670,9 @@ void Content::resetParams (bool wholeKit)
     }
     if (juce::String (kDrums[(size_t) drum].key) == "snare1")
         hoopsRow->reset();
+    headsRow->reset();
+    if (! kDrums[(size_t) drum].strikePos)
+        beaterRow->reset();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1758,6 +1776,23 @@ void Content::refresh()
         drumView->setWoodHoops (wood);
         kitView->setWoodHoops (wood);
         smallView->setWoodHoops (wood);
+    }
+    // HEADS and BEATER: calftone heads and the felt beater drawn on every page
+    std::array<bool, kDrums.size()> calf {}, felt {};
+    for (size_t d = 0; d < kDrums.size(); ++d)
+    {
+        if (auto* v = processor.params.getRawParameterValue (juce::String (kDrums[d].key) + "_heads"))
+            calf[d] = v->load() > 0.5f;
+        if (auto* v = processor.params.getRawParameterValue (juce::String (kDrums[d].key) + "_beater"))
+            felt[d] = v->load() > 0.5f;
+    }
+    if (calf != shownCalf || felt != shownFelt)
+    {
+        shownCalf = calf;
+        shownFelt = felt;
+        drumView->setHeads (calf, felt);
+        kitView->setHeads (calf, felt);
+        smallView->setHeads (calf, felt);
     }
     {
         // the bass drums' Beater Height: the KIT page's pedals follow it

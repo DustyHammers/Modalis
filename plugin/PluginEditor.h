@@ -144,6 +144,8 @@ private:
     std::vector<std::unique_ptr<TuneRow>> drumTuneRows;
     std::unique_ptr<TuneRow> snaresRow, wireRow; // the Snares switch and Wire Tension (snares only)
     std::unique_ptr<TuneRow> hoopsRow;           // the Snare's HOOPS switch (the Snare only)
+    std::unique_ptr<TuneRow> headsRow;           // HEADS, STANDARD / CALFTONE: last in every drum's section
+    std::unique_ptr<TuneRow> beaterRow;          // a bass drum's BEATER, PLASTIC / FELT, under HEADS
     std::unique_ptr<MiniSwitch> rimSwitch;      // Rim Shots by Velocity, under VELOCITY SENSITIVITY (the drums with a rim shot)
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> rimAttachment;
     std::unique_ptr<TuneRow> sizeSwitchRow;      // the Snare's SIZE switch, STANDARD / PICCOLO (enginePic)
@@ -163,6 +165,7 @@ private:
     std::array<double, tympanis::kDrums.size()> shownDepthOff {}; // Size on Toms 1-4, inches off the drawn depth
     std::array<bool, tympanis::kDrums.size()> shownSnaresOff {};  // the SNARES switches off (all on to start)
     std::array<bool, tympanis::kDrums.size()> shownWoodHoops {};  // the Snare's HOOPS switch on WOOD
+    std::array<bool, tympanis::kDrums.size()> shownCalf {}, shownFelt {};  // HEADS at CALFTONE, BEATER at FELT
     int kitHitDrum = -1; // the KIT page: the drum last played since the last refresh()
     int shownLearn = -1;
     double learnStartMs = 0.0;
