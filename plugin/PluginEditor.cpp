@@ -43,7 +43,7 @@ constexpr float kKnobEndSide = 73.0f;    // and their centres, each side
 constexpr int kTuneFirstRow = 160, kTuneRowStep = 62, kDrumRowStep = 56;
 constexpr int kKitBandTop = 682, kKitFirstRow = 742;
 static const bool kMockControls = std::getenv ("TYMPANIS_MOCK_CONTROLS") != nullptr;
-static const int kButtonsY = kMockControls ? 940 : 892;   // MOCKUP: below a third WHOLE KIT row
+constexpr int kButtonsY = 892;
 constexpr float kSliderX0 = 640.0f, kSliderX1 = 1236.0f;
 constexpr float kThumbRadius = 7.0f;
 const juce::Rectangle<int> kNumberBox (1256, -3, 104, 24); // y relative to the row's top
@@ -1258,7 +1258,7 @@ const TuneRow::Spec kSizeSwitchSpec { "size", true, "SIZE", TuneRow::Format::onO
 const TuneRow::Spec kHoopsSpec { "hoops", true, "HOOPS", TuneRow::Format::onOff, false, "DIE-CAST", "WOOD", "DIE-CAST", "WOOD", 150.0f };
 // MOCKUP (scratch/head-types): the head type and the kicks' beater, drawn on the Snare's hoops and size switches
 const TuneRow::Spec kMockHeadsSpec { "hoops", true, "HEADS", TuneRow::Format::onOff, false, "STANDARD", "CALFTONE", "STANDARD", "CALFTONE", 150.0f };
-const TuneRow::Spec kMockBeaterSpec { "size", true, "BEATER", TuneRow::Format::onOff, false, "HARD", "FELT", "HARD", "FELT", 150.0f };
+const TuneRow::Spec kMockBeaterSpec { "size", true, "BEATER", TuneRow::Format::onOff, false, "PLASTIC", "FELT", "PLASTIC", "FELT", 150.0f };
 const TuneRow::Spec kWireSpec { "wire_tension", true, "WIRE TENSION", TuneRow::Format::plain, false, "TIGHT", "LOOSE" };
 const std::array<TuneRow::Spec, 2> kKitTuneSpecs { {
     { "snare_buzz", false, "SNARE BUZZ", TuneRow::Format::plain, false, "OFF", "FULL" },
@@ -1412,12 +1412,13 @@ Content::Content (TympanisProcessor& p)
     {
         mockHeadsRow = std::make_unique<TuneRow> (assets, processor.params, kMockHeadsSpec);
         addChildComponent (*mockHeadsRow);
-        mockHeadsRow->attach ("snare1_hoops", kKitFirstRow + 2 * kTuneRowStep);
+
         mockBeaterRow = std::make_unique<TuneRow> (assets, processor.params, kMockBeaterSpec);
         addChildComponent (*mockBeaterRow);
-        mockBeaterRow->attach ("snare1_size", kTuneFirstRow + 5 * kDrumRowStep);
+
         mockFeltSwitch = std::make_unique<MiniSwitch> (assets, "FELT BEATER");
         mockFeltSwitch->setBounds (1199, 765, 300, 40);   // centred under BEATER HEIGHT (1349)
+        mockFeltSwitch->setVisible (false);
         mockFeltSwitch->setToggleState (true, juce::dontSendNotification);
         // the pictures show CALFTONE and FELT (the stand-in switches set on)
         for (auto* id : { "snare1_hoops", "snare1_size" })
@@ -1518,7 +1519,7 @@ void Content::showPage (int pg)
         const bool kick = juce::String (kDrums[(size_t) drum].key).startsWith ("kick");
         mockHeadsRow->setVisible (tuneP);
         mockBeaterRow->setVisible (tuneP && kick);
-        mockFeltSwitch->setVisible (drumP && kick);
+        mockFeltSwitch->setVisible (false);   // Kris: the beater on TUNING
     }
     rimSwitch->setVisible (drumP && rimRowOf (drum) >= 0);   // the drums with a rim shot
     for (size_t i = 0; i < drumTuneRows.size(); ++i)
@@ -1629,6 +1630,14 @@ void Content::layoutTuningRows()
         if (juce::String (spec.suffix) == "lug_detune")
             drumTuneRows[i]->setGreyed (juce::String (info.key).startsWith ("kick"));
         top += kDrumRowStep;
+    }
+    if (kMockControls)
+    {
+        // MOCKUP: the drum's HEADS last in its section; a kick's BEATER under it
+        mockHeadsRow->attach ("snare1_hoops", top);
+        top += kDrumRowStep;
+        if (juce::String (info.key).startsWith ("kick"))
+            mockBeaterRow->attach ("snare1_size", top);
     }
 }
 
