@@ -21,7 +21,8 @@
 //   tuning-snare1-off.png   the same with the switch off (the throw-off's lever down)
 //   tuning-snare4.png       TUNING page, the Popcorn Snare
 //   tuning-snare1-wood.png, drum-snare1-wood.png, kit-snare1-wood.png: the Snare's HOOPS on WOOD
-//   drum-snare1-rim-by-vel.png: the Snare's RIM SHOT AT 120+ switch on
+//   settings-velocity.png   SETTINGS scrolled to the end: VELOCITY (the Snare's and Tom 3's RIM SHOT AT 120+ on, Tom 3 at 70 %)
+//   settings-scroll-mid.png SETTINGS scrolled part way: the MIDI MAP and VELOCITY cut cleanly under the header
 //   kit-toms-shallow.png    KIT page, Toms 1-4 at their shallowest (Size -4"): lower on the kicks
 //   drum-tom1-shallow.png   DRUM page, Tom 1 at 6" deep
 //   tuning-tom1-shallow.png TUNING page, the same
@@ -230,14 +231,6 @@ int main (int argc, char** argv)
         save (*e, dir.getChildFile ("tuning-snare4.png"));
     }
     {
-        // Rim Shots by Velocity on: the small switch under VELOCITY SENSITIVITY lit
-        auto* rv = processor.params.getParameter ("snare1_rim_by_vel");
-        rv->setValueNotifyingHost (1.0f);
-        auto e = open (Content::drumPage, drumOf ("snare1"));
-        save (*e, dir.getChildFile ("drum-snare1-rim-by-vel.png"));
-        rv->setValueNotifyingHost (rv->getDefaultValue());
-    }
-    {
         // the Snare's HOOPS switch on WOOD: maple wood hoops on every page
         auto* wh = processor.params.getParameter ("snare1_hoops");
         wh->setValueNotifyingHost (1.0f);
@@ -288,6 +281,17 @@ int main (int argc, char** argv)
         // then Brown Fade, then Violet Shade: the pages follow it
         auto e = open (Content::settingsPage, drumOf ("tom3"));
         save (*e, dir.getChildFile ("settings.png"));
+        // scrolled to VELOCITY (the Snare's and Tom 3's RIM SHOT AT 120+ on, Tom 3 at 70 %), then part way
+        processor.params.getParameter ("snare1_rim_by_vel")->setValueNotifyingHost (1.0f);
+        processor.params.getParameter ("tom3_rim_by_vel")->setValueNotifyingHost (1.0f);
+        processor.params.getParameter ("tom3_vel_sens")->setValueNotifyingHost (0.7f);
+        e->content().setSettingsScroll (e->content().settingsScrollMax());
+        save (*e, dir.getChildFile ("settings-velocity.png"));
+        e->content().setSettingsScroll (263);
+        save (*e, dir.getChildFile ("settings-scroll-mid.png"));
+        e->content().setSettingsScroll (0);
+        for (auto* id : { "snare1_rim_by_vel", "tom3_rim_by_vel", "tom3_vel_sens" })
+            processor.params.getParameter (id)->setValueNotifyingHost (processor.params.getParameter (id)->getDefaultValue());
         // the MIDI MAP: a grid note menu open (the Snare's rim shot), the PRESET list
         for (int r = 0; r < (int) tympanis::kRows.size(); ++r)
             if (juce::String (tympanis::kRows[(size_t) r].id) == "snare1_rim")
