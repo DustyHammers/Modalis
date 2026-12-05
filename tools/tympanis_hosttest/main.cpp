@@ -6,7 +6,7 @@
 //                                      then per block, paced, at 1-3 threads (S s per case, 4);
 //                                      --one-thread: the one-thread table only;
 //                                      --shell X: every drum's Shell Resonance at X (default 0, off)
-//                                      --calf: every drum's Heads at Calftone, the bass drums' Beater at Felt
+//                                      --calf: Heads at Calftone (the snares, toms and bass drums), the bass drums' Beater at Felt
 //   tympanis_hosttest render SEQ OUT   play SEQ (JSON: sample_rate, duration, block,
 //                                      events [[time_s, row_id, velocity 1..127], ...])
 //                                      through processBlock and write a 24-bit stereo WAV
@@ -129,8 +129,8 @@ int runChecks()
     {
         Host h(44100, 256);
         check(h.p->isKitLoaded(), "baked kit loads" + (h.p->isKitLoaded() ? juce::String() : ": " + h.p->getLoadError()));
-        check(h.p->getParameters().size() == 180,
-              "180 host parameters (15 x tune, lug detune, decay, size (the Snare's Standard / Piccolo), shell resonance, level, pan, velocity sensitivity, heads; 13 x strike position, hit variation; 2 x beater height, beater; "
+        check(h.p->getParameters().size() == 175,
+              "175 host parameters (15 x tune, lug detune, decay, size (the Snare's Standard / Piccolo), shell resonance, level, pan, velocity sensitivity; 13 x strike position, hit variation; 10 x heads; 2 x beater height, beater; "
               "2 x snares on/off, wire tension; 8 x rim shots by velocity; the Snare's wood hoops; snare buzz; main volume): "
                   + juce::String(h.p->getParameters().size()));
         check(h.p->params.getParameter("kick1_strike_pos") == nullptr && h.p->params.getParameter("tom1_strike_pos") != nullptr,
@@ -610,11 +610,12 @@ int runChecks()
             Host hh(44100, 256);
             auto* hp = hh.p->params.getParameter(juce::String(kDrums[d].key) + "_heads");
             auto* bp = hh.p->params.getParameter(juce::String(kDrums[d].key) + "_beater");
-            names = names && hp != nullptr && hp->getDefaultValue() < 0.5f && hp->getName(64) == juce::String(kDrums[d].name) + " Heads"
+            names = names && (hasHeadChoice((int) d) ? (hp != nullptr && hp->getDefaultValue() < 0.5f && hp->getName(64) == juce::String(kDrums[d].name) + " Heads")
+                                                     : hp == nullptr)
                     && (kDrums[d].strikePos ? bp == nullptr : (bp != nullptr && bp->getDefaultValue() < 0.5f));
             if (! names) break;
         }
-        check(names, "Heads on every drum (Standard by default), Beater on the bass drums (Plastic by default)");
+        check(names, "Heads on the snares, toms and bass drums (Standard by default; none on the gong drum and octobans), Beater on the bass drums (Plastic by default)");
         auto play = [](const char* row, int vel, bool calf, bool felt, int64_t n = 22050) {
             Host hh(44100, 256);
             const juce::String key = juce::String(row).upToFirstOccurrenceOf("_", false, false);
@@ -650,12 +651,12 @@ int runChecks()
         };
         juce::String darker, steps;
         bool okDark = true, okStep = true;
-        for (const char* row : { "tom2", "tom6", "kick1", "snare1", "gong", "octo2" })
+        for (const char* row : { "tom1", "tom2", "tom6", "kick1", "kick2", "snare1", "snare4" })
         {
             const auto s0 = play(row, 100, false, false), s1 = play(row, 100, true, false);
             const double dd = hiShare(s1, 3000) - hiShare(s0, 3000);
             // (the Snare: above 3 kHz mostly its wires, through their milder shelf)
-            okDark = okDark && dd < (juce::String(row) == "snare1" ? -5.0 : -8.0);
+            okDark = okDark && dd < (juce::String(row).startsWith("snare") ? -5.0 : -8.0);
             darker << row << " " << juce::String(dd, 1) << "  ";
             for (const int v : { 20, 40 })
             {
@@ -665,7 +666,7 @@ int runChecks()
                 steps << row << " v" << v << " " << juce::String(a1 - a0, 1) << "  ";
             }
         }
-        check(okDark, "Calftone: the attack above 3 kHz at least 8 dB darker, the Snare 5 dB (" + darker.trim() + " dB)");
+        check(okDark, "Calftone: the attack above 3 kHz at least 8 dB darker, the snares 5 dB (" + darker.trim() + " dB)");
         check(okStep, "Calftone: a soft hit's start no sharper than Standard's (largest step in the first 0.5 ms: " + steps.trim() + " dB)");
         // the Standard plays as before: a drum with Calftone set back plays the same samples
         {
@@ -1377,7 +1378,7 @@ int runChecks()
                   "a new editor opens at most 1104 x 736, at 3:2: " + juce::String(fe ? fe->getWidth() : 0) + " x " + juce::String(fe ? fe->getHeight() : 0));
         }
         ed.reset();
-        check(b.p->getParameters().size() == 180, "the editor adds no parameters (180)");
+        check(b.p->getParameters().size() == 175, "the editor adds no parameters (175)");
     }
     {
         // The drums through a pool (test-only thread count): the same bits as one thread, over a busy
@@ -1453,9 +1454,10 @@ int runBench(double pacedSeconds, bool oneThread, float shell, bool calf)
         if (shell > 0)
             for (const auto& info : kDrums) h.set((juce::String(info.key) + "_shell").toRawUTF8(), shell);
         if (calf)
-            for (const auto& info : kDrums)
+            for (size_t d = 0; d < kDrums.size(); ++d)
             {
-                h.set((juce::String(info.key) + "_heads").toRawUTF8(), 1.0f);
+                const auto& info = kDrums[d];
+                if (hasHeadChoice((int) d)) h.set((juce::String(info.key) + "_heads").toRawUTF8(), 1.0f);
                 if (! info.strikePos) h.set((juce::String(info.key) + "_beater").toRawUTF8(), 1.0f);
             }
     };
@@ -1463,7 +1465,7 @@ int runBench(double pacedSeconds, bool oneThread, float shell, bool calf)
     std::cout << "CPU on one thread: every 250 ms alternate halves of the rows are struck (all 15 drums ringing), snare buzz 0.5,\n"
                  "20 s rendered back to back\n";
     if (shell > 0) std::printf("every drum's Shell Resonance at %.2f\n", shell);
-    if (calf) std::printf("every drum's Heads at Calftone, the bass drums' Beater at Felt\n");
+    if (calf) std::printf("Heads at Calftone on the snares, toms and bass drums, the bass drums' Beater at Felt\n");
     std::cout << "sample rate  block   x real time   % of one core\n";
     for (double sr : { 44100.0, 48000.0, 96000.0 })
         for (int blk : { 64, 256 })

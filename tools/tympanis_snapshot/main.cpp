@@ -20,6 +20,7 @@
 //   tuning-snare1.png       TUNING page, the Snare: its SNARES switch on (Size greyed out)
 //   tuning-snare1-off.png   the same with the switch off (the throw-off's lever down)
 //   tuning-snare4.png       TUNING page, the Popcorn Snare
+//   tuning-gong.png         TUNING page, the gong drum (no SIZE, no HEADS)
 //   tuning-snare1-wood.png, drum-snare1-wood.png, kit-snare1-wood.png: the Snare's HOOPS on WOOD
 //   kit-calftone.png, tuning-kick1-calftone.png, drum-kick1-calftone.png, drum-tom3-calftone.png,
 //   tuning-snare1-calftone.png: HEADS at CALFTONE on the toms, kicks and Snare (the Popcorn Snare,
@@ -232,6 +233,11 @@ int main (int argc, char** argv)
     {
         auto e = open (Content::tuningPage, drumOf ("snare4"));
         save (*e, dir.getChildFile ("tuning-snare4.png"));
+    }
+    {
+        // the gong drum's TUNING: no SIZE, no HEADS (left out, not greyed: Kris, 2026-12-05)
+        auto e = open (Content::tuningPage, drumOf ("gong"));
+        save (*e, dir.getChildFile ("tuning-gong.png"));
     }
     {
         // the Snare's HOOPS switch on WOOD: maple wood hoops on every page

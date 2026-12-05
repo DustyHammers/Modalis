@@ -82,6 +82,10 @@ private:
 
     void attachDrum();
     void layoutTuningRows();
+    // the TUNING rows the selected drum has (Kris, 2026-12-05: a row that does nothing on a drum is
+    // left out, not greyed): the per-drum rows (kDrumTuneSpecs order), HOOPS, HEADS
+    std::array<bool, 5> drumRowShown {};
+    bool hoopsShown = false, headsShown = false, tuningPiccolo = false;
     juce::Rectangle<int> knobLabelArea (int knob) const;
     void showPopup (std::unique_ptr<juce::Component> panel, juce::Rectangle<int> bounds, std::function<void()> onClose);
     void closePopup();
