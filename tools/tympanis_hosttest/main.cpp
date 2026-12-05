@@ -616,11 +616,12 @@ int runChecks()
             if (! names) break;
         }
         check(names, "Heads on the snares, toms and bass drums (Standard by default; none on the gong drum and octobans), Beater on the bass drums (Plastic by default)");
-        auto play = [](const char* row, int vel, bool calf, bool felt, int64_t n = 22050) {
+        auto play = [](const char* row, int vel, bool calf, bool felt, int64_t n = 22050, bool wiresOff = false) {
             Host hh(44100, 256);
             const juce::String key = juce::String(row).upToFirstOccurrenceOf("_", false, false);
             hh.set((key + "_heads").toRawUTF8(), calf ? 1.0f : 0.0f);
             if (felt) hh.set((key + "_beater").toRawUTF8(), 1.0f);
+            if (wiresOff) hh.set((key + "_snares").toRawUTF8(), 0.0f);
             hh.set("snare_buzz", 0.0f);
             return hh.play({ { 100, kRows[(size_t) rowIndex(row)].defaultNote, vel } }, n, 256);
         };
@@ -653,21 +654,25 @@ int runChecks()
         bool okDark = true, okStep = true;
         for (const char* row : { "tom1", "tom2", "tom6", "kick1", "kick2", "snare1", "snare4" })
         {
-            const auto s0 = play(row, 100, false, false), s1 = play(row, 100, true, false);
+            // (the snares with their wires off: above 3 kHz the wires, which follow the head's motion,
+            // not its contact)
+            const bool sn = juce::String(row).startsWith("snare");
+            const auto s0 = play(row, 100, false, false, 22050, sn), s1 = play(row, 100, true, false, 22050, sn);
             const double dd = hiShare(s1, 3000) - hiShare(s0, 3000);
-            // (the Snare: above 3 kHz mostly its wires, through their milder shelf)
-            okDark = okDark && dd < (juce::String(row).startsWith("snare") ? -5.0 : -8.0);
+            okDark = okDark && dd < -8.0;
             darker << row << " " << juce::String(dd, 1) << "  ";
             for (const int v : { 20, 40 })
             {
                 const auto q0 = play(row, v, false, false), q1 = play(row, v, true, false);
                 const double a0 = startStep(q0), a1 = startStep(q1);
-                okStep = okStep && a1 < a0 + 0.5;
+                // (or below -60 dBFS: the contact's own decay, a smooth rise from rest, may be a little
+                // steeper than a very soft Standard start without being a click)
+                okStep = okStep && a1 < std::max(a0 + 0.5, -60.0);
                 steps << row << " v" << v << " " << juce::String(a1 - a0, 1) << "  ";
             }
         }
-        check(okDark, "Calftone: the attack above 3 kHz at least 8 dB darker, the snares 5 dB (" + darker.trim() + " dB)");
-        check(okStep, "Calftone: a soft hit's start no sharper than Standard's (largest step in the first 0.5 ms: " + steps.trim() + " dB)");
+        check(okDark, "Calftone: the attack above 3 kHz at least 8 dB darker (the snares with their wires off) (" + darker.trim() + " dB)");
+        check(okStep, "Calftone: a soft hit's start no sharper than Standard's or below -60 dBFS (largest step in the first 0.5 ms against Standard's: " + steps.trim() + " dB)");
         // the Standard plays as before: a drum with Calftone set back plays the same samples
         {
             Host ha(44100, 256), hb(44100, 256);
@@ -677,8 +682,8 @@ int runChecks()
             const auto yb = hb.play({ { 100, kRows[(size_t) rowIndex("tom3")].defaultNote, 100 } }, 22050, 256);
             check(ya == yb, "Heads back at Standard: the drum plays the same samples");
         }
-        // the snare's wires through their own, milder shelf: the calf snare's top end (8-16 kHz,
-        // the wires) less darkened than its 2-4 kHz (the head)
+        // the snare's wires follow the head's motion, not the stick's contact: the calf snare's top end
+        // (8-16 kHz, the wires) far less darkened than its head
         {
             const auto s0 = play("snare1", 100, false, false), s1 = play("snare1", 100, true, false);
             const double top = hiShare(s1, 8000) - hiShare(s0, 8000);
@@ -691,7 +696,7 @@ int runChecks()
             check(h1 - h0 < -3 && s1 - s0 < h1 - h0, "Felt beater: the kick's attack above 1 kHz darker (v110 " + juce::String(h1 - h0, 1)
                                                         + " dB, v40 " + juce::String(s1 - s0, 1) + " dB)");
         }
-        // switched while a drum rings: no step (the shelf fades over 20 ms)
+        // switched while a drum rings: no step (the change waits for the next hit)
         {
             Host hh(44100, 256);
             hh.set("snare_buzz", 0.0f);

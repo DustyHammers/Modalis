@@ -1,4 +1,5 @@
 #include "Engine.h"
+
 #include "Shell.h"
 
 #include "JobPool.h"
@@ -84,8 +85,6 @@ void Drum::init(const DrumData* data, const KitData* kit, bool restrikeDamp, boo
     bbnorm_.assign(nbb, 0);
     burstNoise_.resize((int) nbb, 11 + crc32(d_->model));
     maxBlock_ = maxBlock;
-    headBuf_.assign((size_t) std::max(maxBlock, 1), 0.0);   // the head type's buffers (renderHead)
-    wireBuf_.assign((size_t) std::max(maxBlock, 1), 0.0);
     benv_.assign(nbb * (size_t) kBurstBlock, 0);
     vrng_.reseed(crc32(d_->model + ".json"));
     useArt(Art::Head);
@@ -99,6 +98,17 @@ void Drum::init(const DrumData* data, const KitData* kit, bool restrikeDamp, boo
 void Drum::prepare(double sampleRate)
 {
     sr_ = sampleRate;
+    // the softer contact's buffers (strike): its force up to 25 ms; the one-shot ring a power of two
+    // past 80 ms
+    contactF_.assign((size_t) (0.025 * sr_) + 2, 0.0);
+    contactB_.assign(contactF_.size() + 1, 0.0);
+    {
+        int L = 1;
+        while (L < (int) (0.08 * sr_)) L <<= 1;
+        oneShot_.assign((size_t) L, 0.0);
+        oneShotPos_ = 0;
+        oneShotLeft_ = 0;
+    }
     designBands();
     for (size_t j = 0; j < bbp_.size(); ++j)
     {
@@ -164,45 +174,76 @@ void Drum::updateDecayCache()
     for (size_t j = 0; j < bmul_.size(); ++j) bmul_[j] = decayMul(bandfc_[j]);
 }
 
-// RBJ high shelf, slope 1
-static void designHighShelf(Biquad& q, double db, double f0, double sr)
-{
-    const double A = std::pow(10.0, db / 40.0), w0 = 2 * kPi * f0 / sr, cw = std::cos(w0);
-    const double alpha = std::sin(w0) / 2 * std::sqrt(2.0), sa = 2 * std::sqrt(A) * alpha;
-    const double a0 = (A + 1) - (A - 1) * cw + sa;
-    q.b0 = A * ((A + 1) + (A - 1) * cw + sa) / a0;
-    q.b1 = -2 * A * ((A - 1) + (A + 1) * cw) / a0;
-    q.b2 = A * ((A + 1) + (A - 1) * cw - sa) / a0;
-    q.a1 = 2 * ((A - 1) - (A + 1) * cw) / a0;
-    q.a2 = ((A + 1) - (A - 1) * cw - sa) / a0;
-}
-
 void Drum::setCalf(bool on, const HeadTone& t)
 {
     calfT_ = t;
-    calfWires_ = t.wireDb != 0;
-    designHighShelf(calfShelf_, t.hiDb, t.shelfHz, sr_);
-    designHighShelf(wireShelf_, t.wireDb, t.shelfHz, sr_);
-    if (on && ! calf_ && calfMix_ <= 0) { calfShelf_.reset(); wireShelf_.reset(); }
     calf_ = on;
 }
 
-void Drum::setFeltBeater(bool on)
+// The softer contact (setCalf, setFeltBeater): a striker of mass m arriving at v0 on a viscoelastic
+// contact, F = K d^p (1 + lam d') (Hunt-Crossley), with a felt (Kf, pf, lamf) in series if Kf > 0
+// (the same force through both: the compression split by bisection), the head as recorded. Integrated
+// at 8 x the sample rate until the striker leaves (at most 25 ms); contactF_ gets the force per
+// sample, scaled to a unit impulse. Returns its length in samples (0: no contact).
+int Drum::contactPulse(double m, double v0, double K, double p, double lam, double Kf, double pf, double lamf)
 {
-    if (on && ! felt_ && feltMix_ <= 0) { setFeltCoeffs(lastVel_); feltLp_.reset(); }
-    felt_ = on;
+    constexpr int sub = 8;
+    const double dt = 1 / (sr_ * sub);
+    const int nMax = (int) contactF_.size();
+    double x = 0, v = v0, acc = 0, total = 0;
+    int n = 0, k = 0;
+    bool started = false;
+    const auto force = [&](double d, double dv) {
+        if (d <= 0) return 0.0;
+        if (Kf <= 0) return std::max(K * std::pow(d, p) * (1 + lam * dv), 0.0);
+        double lo = 0, hi = d;
+        for (int it = 0; it < 24; ++it)
+        {
+            const double mid = 0.5 * (lo + hi);
+            if (K * std::pow(mid, p) > Kf * std::pow(d - mid, pf)) hi = mid; else lo = mid;
+        }
+        const double dp = lo, df = d - lo;
+        // the two layers' rates of compression share d' as their stiffnesses do
+        const double kp = K * p * std::pow(std::max(dp, 1e-12), p - 1), kf = Kf * pf * std::pow(std::max(df, 1e-12), pf - 1);
+        const double dvp = dv * kf / (kp + kf), dvf = dv - dvp;
+        return std::max(std::min(K * std::pow(dp, p) * (1 + lam * dvp), Kf * std::pow(df, pf) * (1 + lamf * dvf)), 0.0);
+    };
+    while (n < nMax)
+    {
+        const double f = force(x, v);
+        v -= f / m * dt;
+        x += v * dt;
+        acc += f;
+        if (f > 0) started = true;
+        if (++k == sub)
+        {
+            contactF_[(size_t) n++] = acc / sub;
+            total += acc / sub;
+            acc = 0;
+            k = 0;
+        }
+        if (started && (x <= 0 || (f <= 0 && v < 0))) break;
+    }
+    if (k > 0 && n < nMax) { contactF_[(size_t) n++] = acc / sub; total += acc / sub; }
+    if (total <= 0) return 0;
+    const double norm = sr_ / total;   // unit impulse: sum f dt = 1
+    for (int i = 0; i < n; ++i) contactF_[(size_t) i] *= norm;
+    return n;
 }
 
-// The felt beater's low-pass for a hit at vel (Butterworth, 2nd order).
-void Drum::setFeltCoeffs(double vel)
+// What the driven modes play before the striker leaves, less their free ring (strike), added once.
+void Drum::renderOneShot(double* out, int n)
 {
-    const double fc = std::min(kFeltLowHz * std::pow(kFeltOpen, clampd(vel, 0.0, 1.0)), 0.45 * sr_);
-    const double K = std::tan(kPi * fc / sr_), nrm = 1 / (1 + std::sqrt(2.0) * K + K * K);
-    feltLp_.b0 = K * K * nrm;
-    feltLp_.b1 = 2 * feltLp_.b0;
-    feltLp_.b2 = feltLp_.b0;
-    feltLp_.a1 = 2 * (K * K - 1) * nrm;
-    feltLp_.a2 = (1 - std::sqrt(2.0) * K + K * K) * nrm;
+    if (oneShotLeft_ <= 0) return;
+    const int L = (int) oneShot_.size(), m = std::min(n, oneShotLeft_);
+    for (int i = 0; i < m; ++i)
+    {
+        double& v = oneShot_[(size_t) ((oneShotPos_ + i) & (L - 1))];
+        out[i] += v;
+        v = 0;
+    }
+    oneShotPos_ = (oneShotPos_ + n) & (L - 1);
+    oneShotLeft_ -= n;
 }
 
 void Drum::setTune(double semi)
@@ -478,8 +519,51 @@ void Drum::strike(double vel, Art art)
         lastAngle_ = (variation_ && ! isKick_) ? wander * std::sqrt(-2 * std::log(u1)) * std::cos(2 * kPi * u2) : 0.0;
     }
 
-    lastVel_ = vel;
-    if (felt_) setFeltCoeffs(vel);
+    // CALFTONE and the felt beater, modelled (setCalf, setFeltBeater): the softer contact's force at
+    // this hit (the head's strike only), and what calf's heavier head changes (not a rim shot's hoop parts)
+    const bool calfOn = calf_, feltOn = felt_ && isKick_;
+    const bool calfHead = calfOn && art != Art::Side;          // the heavier head, its loss (partials)
+    const double mu = calfHead ? calfT_.massRatio : 1.0;
+    int nC = 0;
+    if (art == Art::Head && (calfOn || feltOn) && ! contactF_.empty())
+    {
+        const double R = isKick_ ? kBeaterFace : kStickTip;
+        const double m = isKick_ ? (feltOn ? kFeltMass : kBeaterMass) : kStickMass;
+        const double v0 = isKick_ ? kBeaterVmin + (kBeaterVmax - kBeaterVmin) * clampd(vel, 0.0, 1.0)
+                                  : kStickVmin + (kStickVmax - kStickVmin) * clampd(vel, 0.0, 1.0);
+        const double Kp = 4.0 / 3.0 * calfT_.padE / (1 - kPadPoisson * kPadPoisson) * std::sqrt(R);
+        if (calfOn && feltOn) nC = contactPulse(m, v0, Kp, kPadP, kPadLambda, kFeltK, kFeltP, kFeltLambda);
+        else if (calfOn) nC = contactPulse(m, v0, Kp, kPadP, kPadLambda, 0, 0, 0);
+        else nC = contactPulse(m, v0, kFeltK, kFeltP, kFeltLambda, 0, 0, 0);
+    }
+    const bool driven = nC > 0;
+    const double dtC = 1 / sr_;
+    const int Lmask = oneShot_.empty() ? 0 : (int) oneShot_.size() - 1;
+    // a mode of per-sample pole p under the contact's force: contactB_[j] = B(j - 1), B(n) = sum over
+    // m > n of f[m] q^(m - n - 1), q = 1 / p; returns F = dt B(-1) (its recorded amplitude's factor)
+    const auto drive = [&](C pz) {
+        const C q = 1.0 / pz;
+        C b = 0;
+        contactB_[(size_t) nC] = 0;
+        for (int n = nC - 1; n >= 0; --n) { b = contactF_[(size_t) n] + q * b; contactB_[(size_t) n] = b; }
+        return dtC * b;
+    };
+    // its one-shot (after drive): what it plays while driven less its free ring, -Re(A dt B(n)) for the
+    // bank's modes (they step before their first output), -Re(A dt B(n) / p) for the transients'
+    const auto oneShotMode = [&](C Arec, C pz, bool bank) {
+        const C kk = bank ? Arec * dtC : Arec * dtC / pz;
+        for (int n = 0; n < nC; ++n)
+            oneShot_[(size_t) ((oneShotPos_ + n) & Lmask)] -= (kk * contactB_[(size_t) n + 1]).real();
+    };
+    // |F| at a frequency (the noise bands, the burst)
+    const auto Fmag = [&](double f) {
+        const C w = std::exp(C(0, -2 * kPi * f / sr_));
+        C acc = 0, e = 1;
+        for (int n = 0; n < nC; ++n) { acc += contactF_[(size_t) n] * e; e *= w; }
+        return std::abs(acc) * dtC;
+    };
+    const auto modePole = [&](double f, double d) { return std::exp(C(-d, 2 * kPi * f) / sr_); };
+    double eRec = 0, eNew = 0;   // the head partials' energy before and after (a snare's wires follow it)
 
     // ---- layer interpolation
     const int nl = (int) L.size();
@@ -541,6 +625,36 @@ void Drum::strike(double vel, Art art)
             amp[k] *= woodKind_[k] == 1 ? wt.hoopA : (woodKind_[k] == 2 ? wt.bodyA : 1.0);
         else if (woodHead && A.freq[k] > 1500)
             amp[k] *= std::pow(10.0, wt.headHiDb * std::min((A.freq[k] - 1500) / 1500.0, 1.0) / 20.0);
+        if (calfHead && ! (art == Art::Rim && woodKind_[k] != 0))
+        {
+            // the head's partial: the heavier head, and (the head's strike) driven by the softer contact
+            const double a0 = amp[k];
+            amp[k] /= mu;
+            if (driven)
+            {
+                const double f = ((1 - fr) * A.freq[k] + fr * B.freq[k]) * tune_;
+                const double dk = (1 - fr) * A.decay[k] + fr * B.decay[k] + kPi * calfT_.loss * f;
+                const C pz = modePole(f, dk), Arec = cpol(amp[k], ph[k]);
+                const C An = Arec * drive(pz);
+                oneShotMode(Arec, pz, true);
+                amp[k] = std::abs(An);
+                ph[k] = amp[k] > 0 ? std::arg(An) : ph[k];
+            }
+            eRec += a0 * a0;
+            eNew += amp[k] * amp[k];
+        }
+        else if (driven)
+        {
+            // the felt beater alone on a Standard head
+            const double f = ((1 - fr) * A.freq[k] + fr * B.freq[k]) * tune_, dk = (1 - fr) * A.decay[k] + fr * B.decay[k];
+            const C pz = modePole(f, dk), Arec = cpol(amp[k], ph[k]);
+            const C An = Arec * drive(pz);
+            oneShotMode(Arec, pz, true);
+            eRec += amp[k] * amp[k];
+            amp[k] = std::abs(An);
+            ph[k] = amp[k] > 0 ? std::arg(An) : ph[k];
+            eNew += amp[k] * amp[k];
+        }
     }
     // new hit's mode amplitudes; with uneven lug tension the split pairs share them by strike angle
     if (lug_ > 0 && S > 0)
@@ -567,9 +681,9 @@ void Drum::strike(double vel, Art art)
         gw_[k] = hasGw_ ? (1 - fr) * A.glideW[k] + fr * B.glideW[k] : 1.0;
         if (woodRim && woodKind_[k] == 1) D_[k] *= wt.hoopD;
         else if (woodHead && F_[k] > 1200) D_[k] *= wt.headD;
-        // CALFTONE: the overtones from 2 to 4 x f_main die faster
-        if (calf_)
-            D_[k] *= 1 + (calfT_.overDecay - 1) * clampd((F_[k] / d_->fMain - 2) / 2, 0.0, 1.0);
+        // CALFTONE: the head's internal loss (not a rim shot's hoop partials)
+        if (calfOn && ! (art == Art::Rim && woodKind_[k] != 0))
+            D_[k] += kPi * calfT_.loss * F_[k] * tune_;
     }
     // ring caps (addRingCap): the stray long rings of this articulation shortened
     for (const auto& rc : ringCaps_)
@@ -601,7 +715,7 @@ void Drum::strike(double vel, Art art)
 
     // ---- tension-modulation glide (accumulates in rolls, capped)
     double gAmt = glideAmt_ * lugGlide_;                           // Lug Detune's character: less glide
-    if (calf_) gAmt *= calfT_.glide;                               // CALFTONE: a thicker head bends less
+    if (calfOn) gAmt /= calfT_.massRatio * calfT_.massRatio;     // CALFTONE: a heavier head stretches less
     const double gt = ((1 - fr) * A.glideG + fr * B.glideG) * gAmt;
     tau_ = (1 - fr) * A.glideTau + fr * B.glideTau;
     if (gt > 0) gam_ = std::min(gam_ + gt, d_->glideGmax * gAmt);
@@ -615,8 +729,14 @@ void Drum::strike(double vel, Art art)
         // Wire Tension: looser, the wires softer (backed off the head) and a little longer
         const double looseL = wireT_ > 0 ? std::pow(10.0, -looseDb_ * std::pow(wireT_, 1.5) / 20.0) : 1.0;
         const double looseD = 1 - kWireLooseDecay * wireT_;
+        // a snare's wires follow the head's motion (its partials' rms); the others' noise is the head's own
+        // (the heavier head, the force's spectrum at the band)
+        const bool wires = ! wireShare_.empty();   // a wires-on model (setWireShares)
+        const double sn = (calfHead || driven) ? (wires ? (eRec > 0 ? std::sqrt(eNew / eRec) : 1.0)
+                                                         : (driven ? Fmag(bandfc_[j]) : 1.0) / mu)
+                                               : 1.0;
         env_[j] += gain * std::exp((1 - fr) * std::log(A.noisePeak[j] + 1e-12) + fr * std::log(B.noisePeak[j] + 1e-12)) * noiseMix_
-                   * looseL;
+                   * looseL * sn;
         nd_[j] = ((1 - fr) * A.noiseDecay[j] + fr * B.noiseDecay[j]) * looseD / wireSus_;
     }
     noiseActive_ = true;
@@ -649,6 +769,13 @@ void Drum::strike(double vel, Art art)
                     tr.f[q] = wood ? m[0] * kWoodClickF : m[0];
                     tr.d[q] = wood ? m[1] * kWoodClickDecay : m[1];
                     tr.c[q] = cpol(g * m[2] * (wood && m[0] > 2500 ? kWoodBright : 1.0), m[3]);
+                    if (driven)
+                    {
+                        // the head's click modes: the heavier head, driven as the partials
+                        const C Arec = tr.c[q] / mu, pz = modePole(tr.f[q] * tune_, tr.d[q]);
+                        tr.c[q] = Arec * drive(pz);
+                        oneShotMode(Arec, pz, false);
+                    }
                 }
                 if (wood || woodRim)
                 {
@@ -677,6 +804,19 @@ void Drum::strike(double vel, Art art)
                 pu.tc = (wood || woodRim) ? p[0] * ct : p[0];
                 pu.fp = (wood || woodRim) ? p[1] / ct : p[1];
                 pu.a = g * p[2];
+                if (driven)
+                {
+                    // the head's contact pulse, convolved with the softer contact's force (one-shot)
+                    const double cpf = kPi * pu.fp, amp0 = pu.a / mu;
+                    const int len = std::min((int) ((pu.tc + 3.0 / pu.fp) * sr_) + 1, Lmask / 2 - nC);
+                    for (int t = 0; t < len; ++t)
+                    {
+                        const double tt = t / sr_ - pu.tc, u = cpf * cpf * tt * tt, r = amp0 * (1 - 2 * u) * std::exp(-u) * dtC;
+                        for (int n = 0; n < nC; ++n) oneShot_[(size_t) ((oneShotPos_ + t + n) & Lmask)] += r * contactF_[(size_t) n];
+                    }
+                    oneShotLeft_ = std::max(oneShotLeft_, len + nC);
+                    pu.a = 0;
+                }
                 pu.pos = 0;
             }
         }
@@ -686,7 +826,8 @@ void Drum::strike(double vel, Art art)
             bu.pos = 0;
             for (size_t j = 0; j < A.trBurst.size(); ++j)
             {
-                bu.pk[j] = gain * clickMix_ * std::exp((1 - fr) * std::log(A.trBurst[j][0] + 1e-12) + fr * std::log(B.trBurst[j][0] + 1e-12));
+                bu.pk[j] = gain * clickMix_ * std::exp((1 - fr) * std::log(A.trBurst[j][0] + 1e-12) + fr * std::log(B.trBurst[j][0] + 1e-12))
+                           * (driven ? Fmag(std::sqrt(kit_->burstBands[j][0] * kit_->burstBands[j][1])) / mu : 1.0);
                 bu.tp[j] = (1 - fr) * A.trBurst[j][1] + fr * B.trBurst[j][1];
                 bu.dd[j] = ((1 - fr) * A.trBurst[j][2] + fr * B.trBurst[j][2]) * (wood ? kWoodClickDecay : (woodRim ? wt.clickD : 1.0));
                 bu.decaying[j] = false;
@@ -694,6 +835,7 @@ void Drum::strike(double vel, Art art)
             }
         }
     }
+    if (driven) oneShotLeft_ = std::max(oneShotLeft_, nC);
 }
 
 // (Drum::init) The rim shot's own partials: a slot the head never plays (at most 1/10 of the rim shot's
@@ -730,54 +872,12 @@ double Drum::woodHoopsTrimDb() const
 void Drum::render(double* out, int n)
 {
     if (n <= 0) return;
-    if (calf_ || felt_ || calfMix_ > 0 || feltMix_ > 0)
-    {
-        renderHead(out, n);
-        return;
-    }
     renderBank(out, n);
     renderNoise(out, n);
     renderTransients(out, n);
     renderPulses(out, n);
     renderBursts(out, n);
-}
-
-// The head type and the felt beater: what the head plays (a snare's wires apart) through the felt
-// beater's low-pass and the head's shelf, each mixed in as it fades toward its setting.
-void Drum::renderHead(double* out, int n)
-{
-    if ((int) headBuf_.size() < n) { headBuf_.assign((size_t) n, 0.0); wireBuf_.assign((size_t) n, 0.0); }
-    double* hb = headBuf_.data();
-    std::fill(hb, hb + n, 0.0);
-    renderBank(hb, n);
-    if (! calfWires_) renderNoise(hb, n);
-    renderTransients(hb, n);
-    renderPulses(hb, n);
-    renderBursts(hb, n);
-    const double step = 1 / (kHeadFade * sr_);
-    const double cT = calf_ ? 1.0 : 0.0, fT = felt_ ? 1.0 : 0.0;
-    double cm = calfMix_, fm = feltMix_;
-    double* wb = wireBuf_.data();
-    if (calfWires_)
-    {
-        std::fill(wb, wb + n, 0.0);
-        renderNoise(wb, n);
-    }
-    for (int i = 0; i < n; ++i)
-    {
-        cm = cm < cT ? std::min(cm + step, cT) : std::max(cm - step, cT);
-        fm = fm < fT ? std::min(fm + step, fT) : std::max(fm - step, fT);
-        double x = hb[i];
-        if (fm > 0 || felt_) { const double y = feltLp_.tick(x); x += fm * (y - x); }
-        const double yc = calfShelf_.tick(x);
-        x += cm * (yc - x);
-        if (calfWires_) { const double w = wb[i], yw = wireShelf_.tick(w); x += w + cm * (yw - w); }
-        out[i] += x;
-    }
-    calfMix_ = cm;
-    feltMix_ = fm;
-    if (! calf_ && calfMix_ <= 0) { calfShelf_.reset(); wireShelf_.reset(); }
-    if (! felt_ && feltMix_ <= 0) feltLp_.reset();
+    renderOneShot(out, n);
 }
 
 void Drum::computePoles(bool all, double gam)
