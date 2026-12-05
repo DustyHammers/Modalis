@@ -129,9 +129,9 @@ int runChecks()
     {
         Host h(44100, 256);
         check(h.p->isKitLoaded(), "baked kit loads" + (h.p->isKitLoaded() ? juce::String() : ": " + h.p->getLoadError()));
-        check(h.p->getParameters().size() == 175,
-              "175 host parameters (15 x tune, lug detune, decay, size (the Snare's Standard / Piccolo), shell resonance, level, pan, velocity sensitivity; 13 x strike position, hit variation; 10 x heads; 2 x beater height, beater; "
-              "2 x snares on/off, wire tension; 8 x rim shots by velocity; the Snare's wood hoops; snare buzz; main volume): "
+        check(h.p->getParameters().size() == 181,
+              "181 host parameters (15 x tune, lug detune, decay, size (the Snare's Standard / Piccolo), shell resonance, level, pan, velocity sensitivity; 13 x strike position, hit variation; 10 x heads; 2 x beater height, beater; "
+              "2 x snares on/off, wire tension; 8 x rim shots by velocity; 7 x wood hoops (the Snare, the toms); snare buzz; main volume): "
                   + juce::String(h.p->getParameters().size()));
         check(h.p->params.getParameter("kick1_strike_pos") == nullptr && h.p->params.getParameter("tom1_strike_pos") != nullptr,
               "no strike position on the bass drums");
@@ -284,8 +284,24 @@ int runChecks()
                 // Snare Wood Hoops (Kris, 2026-11-28): the Snare only, die-cast by default
                 auto* wh = h.p->params.getParameter("snare1_hoops");
                 check(wh != nullptr && wh->getDefaultValue() < 0.5f && wh->getName(64) == "Snare Wood Hoops"
-                          && h.p->params.getParameter("snare4_hoops") == nullptr && h.p->params.getParameter("tom3_hoops") == nullptr,
-                      "Snare Wood Hoops on the Snare only, die-cast by default");
+                          && h.p->params.getParameter("snare4_hoops") == nullptr,
+                      "Snare Wood Hoops on the Snare (not the Popcorn Snare), die-cast by default");
+                // the toms' Wood Hoops (Kris, 2026-12-05): purpleheart, the rack and floor toms only, die-cast by default
+                int toms = 0;
+                bool tomsOk = true;
+                for (const auto& d : kDrums)
+                {
+                    auto* th = h.p->params.getParameter(juce::String(d.key) + "_hoops");
+                    if (juce::String(d.key).startsWith("tom"))
+                    {
+                        toms += th != nullptr ? 1 : 0;
+                        tomsOk = tomsOk && th != nullptr && th->getDefaultValue() < 0.5f && th->getText(1.0f, 32) == "Purpleheart"
+                                 && th->getName(64) == juce::String(d.name) + " Wood Hoops";
+                    }
+                    else if (juce::String(d.key) != "snare1")
+                        tomsOk = tomsOk && th == nullptr;
+                }
+                check(toms == 6 && tomsOk, "Wood Hoops (Purpleheart) on the 6 rack and floor toms, die-cast by default; none on the gong drum, octobans, kicks, Popcorn Snare");
             }
             // Snare Wire Tension (Kris, 2026-11-26): the same two drums, 0 tight (as recorded, default) .. 1 loose
             int wires = 0;
@@ -764,6 +780,30 @@ int runChecks()
             check(std::abs(lvlHead) < 0.5 && hiHead < -0.1, "Wood Hoops: the Snare's head a little darker (1.5-3 kHz "
                                                                 + juce::String(hiHead, 2) + " dB) at its loudness ("
                                                                 + juce::String(lvlHead, 2) + " dB)");
+            // the toms' purpleheart (Kris, 2026-12-05, render tom_hoops_B_purpleheart): each tom's rim shot
+            // changes at its die-cast loudness (level-matched over velocities 0.3 .. 1; here 60/90/120)
+            juce::String tomLv;
+            bool tomOk = true;
+            for (const char* t : { "tom1", "tom2", "tom3", "tom4", "tom5", "tom6" })
+            {
+                double lv = 0;
+                bool differs = true;
+                for (const int v : vels)
+                {
+                    auto playT = [&](bool wood) {
+                        Host hh(44100, 256);
+                        hh.set((juce::String(t) + "_hoops").toRawUTF8(), wood ? 1.0f : 0.0f);
+                        hh.set((juce::String(t) + "_hit_variation").toRawUTF8(), 0.0f);
+                        return hh.play({ { 100, kRows[(size_t) rowIndex((juce::String(t) + "_rim").toRawUTF8())].defaultNote, v } }, 44100, 256);
+                    };
+                    const auto r0 = playT(false), r1 = playT(true);
+                    differs = differs && r0 != r1;
+                    lv += (rms(r1) - rms(r0)) / 3;
+                }
+                tomOk = tomOk && differs && std::abs(lv) < 1.5;
+                tomLv << t << " " << juce::String(lv, 2) << "  ";
+            }
+            check(tomOk, "Wood Hoops: each tom's purpleheart rim shot changes, at its die-cast loudness (" + tomLv.trim() + " dB)");
         }
     }
     {
@@ -1383,7 +1423,7 @@ int runChecks()
                   "a new editor opens at most 1104 x 736, at 3:2: " + juce::String(fe ? fe->getWidth() : 0) + " x " + juce::String(fe ? fe->getHeight() : 0));
         }
         ed.reset();
-        check(b.p->getParameters().size() == 175, "the editor adds no parameters (175)");
+        check(b.p->getParameters().size() == 181, "the editor adds no parameters (181)");
     }
     {
         // The drums through a pool (test-only thread count): the same bits as one thread, over a busy

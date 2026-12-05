@@ -78,6 +78,10 @@ constexpr Rgb kRubber { 96, 92, 90 };      // the throw-off lever's grip
 constexpr Rgb kChromeD { 156, 152, 150 };
 constexpr Rgb kHead { 222, 204, 178 };     // coated head, pale cream
 constexpr Rgb kHot { 255, 238, 215 };
+// the wood hoops (Kris, 2026-12-05, mockups on scratch/wood-hoops-2): the Snare's segmented maple
+// blocks in two tones and the toms' purpleheart (shade B, darker and browner)
+constexpr Rgb kMaple { 196, 146, 96 }, kMapleDark { 132, 88, 54 };
+constexpr Rgb kPurpleheart { 118, 62, 92 };
 constexpr Rgb kCalf { 236, 206, 140 };     // calftone head, light yellow-brown (Kris, 2026-12-05, colour A)
 constexpr Rgb kRingFill { 92, 90, 88 };    // the calftone bass drum head's black felt and plastic ring
 constexpr Rgb kRingEdge { 210, 206, 200 };
@@ -485,6 +489,7 @@ struct DrumBuilder
     Finish fin;
     // a snare with maple wood hoops (the Snare's HOOPS switch; Kris, 2026-11-28)
     bool woodSnare = false;
+    bool woodTom = false;   // a rack or floor tom's purpleheart hoops (its HOOPS switch)
     // the Snare at PICCOLO (14" x 3": the only snare drawn under 4" deep; Kris, 2026-11-28, mockup
     // 91): single lugs, each taking both hoops' rods; die-cast hoops only
     bool piccolo = false;
@@ -498,6 +503,7 @@ struct DrumBuilder
     DrumBuilder (const DrumSpec& spec, const Camera& camera, double sel, Finish finish, bool grain)
         : s (spec), cam (camera), bright (1.0 + 0.35 * sel), pal (paletteOf (finish)), withGrain (grain), fin (finish),
           woodSnare (spec.kind == Kind::snare && spec.woodHoops && ! (spec.r > 6.0 && spec.d < 4.0)),
+          woodTom ((spec.kind == Kind::tom || spec.kind == Kind::floor) && spec.woodHoops),
           piccolo (spec.kind == Kind::snare && spec.r > 6.0 && spec.d < 4.0)
     {
         C = s.C;
@@ -626,7 +632,11 @@ struct DrumBuilder
     void shell()
     {
         // the hoops cover the shell's ends (not the gong drum's: its hoop stands off the shell)
-        const double cov = s.kind != Kind::kick && s.kind != Kind::gong ? 0.45 : 0.0;
+        // a wood hoop reaches further down over the shell: the grain stops under its lower edge
+        // (Kris, 2026-12-05: green lines showed through the wood hoops)
+        const bool woodHoop = woodSnare || woodTom;
+        const double cov = woodTom ? 0.50 * 1.35 + 0.03 : woodSnare ? 0.55
+                         : s.kind != Kind::kick && s.kind != Kind::gong ? 0.45 : 0.0;
         const bool two = s.kind != Kind::octo && s.kind != Kind::gong;
         const double x0 = cov / d, x1 = 1 - (two ? cov / d : 0.0);
         if (withGrain)
@@ -657,8 +667,10 @@ struct DrumBuilder
                        cam.project (C - (double) g.h1 * a + r * ((double) g.c1 * u + (double) g.s1 * v)), c);
             }
         }
-        // the shell's two end edges (the batter edge all round when the head faces the camera)
-        for (int e = 0; e < 2; ++e)
+        // the shell's two end edges (the batter edge all round when the head faces the camera); under a
+        // wood hoop they're inside it, covered by the head's collar, so not drawn (they showed through
+        // between the hoop and the head, Kris 2026-12-05)
+        for (int e = 0; e < 2 && ! woodHoop; ++e)
         {
             const double off = e == 0 ? 0.0 : -d, kcol = e == 0 ? 0.8 : 0.55;
             const Palette pe = palAt (e == 0 ? 0.0 : 1.0);
@@ -1080,25 +1092,135 @@ struct DrumBuilder
                 prevP = P;
             }
         };
+        const bool purpleTom = woodTom;
+        const double kd = purpleTom ? 1.35 : 1.0;   // the purpleheart hoop: the die-cast shape, thicker
         for (auto [off, sgn] : ends)
         {
             const bool face = vis (C + off * a, sgn * a);
             farEnd = ! face;
             if (woodSnare)
             {
-                // maple wood hoops (Kris, 2026-11-28, his photo; mockups 75-78), always maple
-                // brown whatever the shell's finish (one hue, no line brighter than it: the sum of the
-                // finish colours ran yellow and orange), 0.85" thick and 1.3" tall, set low over the
-                // shell toward the lugs (0.7" above its end, 0.6" below), plies along the face, the
-                // inner top edge rounded; the rods pass through it, their washers and heads on top
-                const Rgb wood { 172, 126, 84 };   // under 255 even selected on the KIT page (x 1.35)
-                hoopLine (0.00, 0, 0.55, 0, off, sgn, wood * 0.8, 1, face);     // inner edge, below the round
-                hoopLine (0.15, 0, 0.70, 0, off, sgn, wood * 1.0, 2, face);     // top, past the round
-                hoopLine (0.85, 0, 0.70, 0, off, sgn, wood * 0.95, 2, face);    // top, outer edge
-                hoopLine (0.85, 0, 0.27, 0, off, sgn, wood * 0.7, 1, false);    // a ply line on the face
-                hoopLine (0.85, 0, -0.17, 0, off, sgn, wood * 0.7, 1, false);   // another
-                hoopLine (0.85, 0, -0.60, 0, off, sgn, wood * 0.85, 1, false);  // the face's lower edge
-                hoopLine (0.00, 0, -0.60, 0, off, sgn, wood * 0.55, 1, false);  // the lower edge inside
+                // the Snare's maple wood hoops, segmented (Kris, 2026-12-05, from his photo of a stave hoop): blocks round the hoop, each with a flat
+                // outer face (the facets), seams between them, a darker accent band along the face,
+                // chamfered edges; the rods through countersunk holes in the top (drawn with the lugs)
+                const int NF = std::max (12, (int) std::lround (2 * kPi * r / 2.2));
+                const double rI = 0.0, rO = 1.05, hT = 0.60, hB = -0.52, ch = 0.10;   // 1.12 in tall (was 1.46 in, Kris 2026-12-05)
+                auto at = [&] (double rr, double h, double t) { return C + (off + sgn * h) * a + (r + rr) * normalAt (t); };
+                auto tone = [&] (int k) { return (k % 2) ? kMaple * 0.92 : kMaple * 1.0; };
+                for (int k = 0; k < NF; ++k)
+                {
+                    const double t0 = 2 * kPi * k / NF + 0.13, t1 = 2 * kPi * (k + 1) / NF + 0.13, tm = 0.5 * (t0 + t1);
+                    // the facet's corners lie on the circle of radius r + rO; its face is flat between them
+                    const bool fv = vis (at (rO, 0.0, tm), normalAt (tm));
+                    const Rgb c = tone (k);
+                    // the top: inner edge (round), the chamfer's two edges (flat)
+                    if (face)
+                    {
+                        const int seg = 6;
+                        for (int q = 0; q < seg; ++q)
+                        {
+                            const double ta = t0 + (t1 - t0) * q / seg, tb = t0 + (t1 - t0) * (q + 1) / seg;
+                            line (at (rI + 0.08, hT - 0.04, ta), at (rI + 0.08, hT - 0.04, tb), c * (0.85 * bright), 1);
+                        }
+                        line (at (rO - ch, hT, t0), at (rO - ch, hT, t1), c * (1.0 * bright), 2);
+                        // the seam across the top between blocks
+                        line (at (rI + 0.08, hT - 0.04, t0), at (rO - ch, hT, t0), kMapleDark * (0.9 * bright), 1);
+                        // grain on the top, along the block
+                        for (double g : { 0.35, 0.6, 0.8 })
+                            line (at (g, hT, t0 + 0.08 * (t1 - t0)), at (g, hT, t1 - 0.08 * (t1 - t0)), c * (0.45 * bright), 1);
+                    }
+                    // the far end's hoop: beyond the shell's outline on screen it shows all round
+                    // (Kris, 2026-12-05: the bottom hoop wasn't drawn all round)
+                    auto outside = [&] (V3 p, V3 q) {
+                        const Pt a0 = cam.project (p), b0 = cam.project (q);
+                        return farEnd && ! insideConvex (shellOutline, { 0.5f * (a0.x + b0.x), 0.5f * (a0.y + b0.y) });
+                    };
+                    const bool fo = fv || outside (at (rO, hT - ch, t0), at (rO, hB + ch, t1));
+                    if (fo || face)
+                        line (at (rO, hT - ch, t0), at (rO, hT - ch, t1), c * (0.95 * bright), fo ? 2 : 1);
+                    if (fo && ! face)   // the far end: the top's outer edge past the outline
+                        line (at (rO - ch, hT, t0), at (rO - ch, hT, t1), c * (0.8 * bright), 1);
+                    if (fo)
+                    {
+                        // the face: grain lines, the accent band, the lower chamfer, the seam (a facet's edge)
+                        for (double g : { 0.32, 0.18, -0.24, -0.36 })
+                            line (at (rO, g, t0 + 0.04 * (t1 - t0)), at (rO, g, t1 - 0.04 * (t1 - t0)), c * (0.5 * bright), 1);
+                        line (at (rO, 0.05, t0), at (rO, 0.05, t1), kMapleDark * (0.95 * bright), 1);
+                        line (at (rO, -0.08, t0), at (rO, -0.08, t1), kMapleDark * (0.95 * bright), 1);
+                        line (at (rO, hB + ch, t0), at (rO, hB + ch, t1), c * (0.8 * bright), 1);
+                        line (at (rO - ch, hB, t0), at (rO - ch, hB, t1), c * (0.6 * bright), 1);
+                        line (at (rO, hT - ch, t0), at (rO, hB + ch, t0), kMapleDark * (0.9 * bright), 1);
+                    }
+                }
+            }
+            else if (purpleTom)
+            {
+                // purpleheart, segmented (Kris, 2026-12-05: "this design but segmented as well, the
+                // bottoms should also be flat"): the die-cast hoop's two tiers, 1.35 x, built of blocks
+                // in two tones of the wood; the outer face flat on each block (the facets), no ears, the
+                // lower edge level all round; the rods through the outer tier (drawn with the lugs)
+                const Rgb pw = kPurpleheart;
+                const int NF = std::max (12, (int) std::lround (2 * kPi * r / 2.2));
+                const double rO = 0.80 * kd, hB = -0.50 * kd, ch = 0.08 * kd, hO = 0.16 * kd;
+                // the top's profile, inside to out: the inner tier's edge, crown and outer edge, the step down,
+                // the outer tier's top to its chamfer
+                const std::array<std::pair<double, double>, 6> prof { { { 0.03 * kd, 0.52 * kd }, { 0.13 * kd, 0.58 * kd }, { 0.24 * kd, 0.50 * kd },
+                                                                         { 0.27 * kd, 0.20 * kd }, { 0.32 * kd, hO }, { rO - ch, hO } } };
+                auto at = [&] (double rr, double h, double t) { return C + (off + sgn * h) * a + (r + rr) * normalAt (t); };
+                auto arc = [&] (double rr, double h, double t0, double t1, Rgb c, float th) {
+                    const int seg = 6;
+                    for (int q = 0; q < seg; ++q)
+                        line (at (rr, h, t0 + (t1 - t0) * q / seg), at (rr, h, t0 + (t1 - t0) * (q + 1) / seg), c, th);
+                };
+                for (int k = 0; k < NF; ++k)
+                {
+                    const double t0 = 2 * kPi * k / NF + 0.13, t1 = 2 * kPi * (k + 1) / NF + 0.13, tm = 0.5 * (t0 + t1);
+                    const bool fv = vis (at (rO, 0.0, tm), normalAt (tm));
+                    const Rgb c = (k % 2) ? pw * 0.74 : pw * 1.0;
+                    if (face)
+                    {
+                        const float w[6] { 1, 2, 1, 1, 1, 2 };
+                        const double kb[6] { 0.75, 1.0, 0.8, 0.5, 0.75, 1.0 };
+                        for (size_t j = 0; j < prof.size(); ++j)
+                        {
+                            const auto [rr, h] = prof[j];
+                            if (j + 1 == prof.size())
+                                line (at (rr, h, t0), at (rr, h, t1), c * (kb[j] * bright), w[j]);   // the chamfer's edge: flat
+                            else
+                                arc (rr, h, t0, t1, c * (kb[j] * bright), w[j]);
+                        }
+                        // the seam across the top between blocks, following the profile
+                        for (size_t j = 0; j + 1 < prof.size(); ++j)
+                            line (at (prof[j].first, prof[j].second, t0), at (prof[j + 1].first, prof[j + 1].second, t0), pw * (0.85 * bright), 1);
+                        // grain along the outer tier's top
+                        for (double g : { 0.50, 0.70, 0.88 })
+                            line (at (g * kd, hO, t0 + 0.08 * (t1 - t0)), at (g * kd, hO, t1 - 0.08 * (t1 - t0)), c * (0.42 * bright), 1);
+                    }
+                    // the far end's hoop: beyond the shell's outline on screen it shows all round, as the
+                    // die-cast hoops do (Kris, 2026-12-05: the bottom hoops weren't drawn all round)
+                    auto outside = [&] (V3 p, V3 q) {
+                        const Pt a0 = cam.project (p), b0 = cam.project (q);
+                        return farEnd && ! insideConvex (shellOutline, { 0.5f * (a0.x + b0.x), 0.5f * (a0.y + b0.y) });
+                    };
+                    const bool fo = fv || outside (at (rO, hO - ch, t0), at (rO, hB + ch, t1));
+                    if (fo || face)
+                        line (at (rO, hO - ch, t0), at (rO, hO - ch, t1), c * (0.95 * bright), fo ? 2 : 1);
+                    if (fo)
+                    {
+                        // the face: grain, the flat lower edge and its chamfer, the seam
+                        for (double g : { -0.06, -0.18, -0.28 })
+                            line (at (rO, g * kd, t0 + 0.04 * (t1 - t0)), at (rO, g * kd, t1 - 0.04 * (t1 - t0)), c * (0.55 * bright), 1);
+                        line (at (rO, hB + ch, t0), at (rO, hB + ch, t1), c * (1.0 * bright), 2);
+                        line (at (rO - ch, hB, t0), at (rO - ch, hB, t1), c * (0.65 * bright), 1);
+                        line (at (rO, hO - ch, t0), at (rO, hB + ch, t0), pw * (0.9 * bright), 1);
+                        if (! face)   // the far end: the outer tier's top edge and the crown past the outline
+                        {
+                            line (at (rO - ch, hO, t0), at (rO - ch, hO, t1), c * (0.8 * bright), 1);
+                            if (outside (at (0.13 * kd, 0.58 * kd, t0), at (0.13 * kd, 0.58 * kd, t1)))
+                                line (at (0.13 * kd, 0.58 * kd, t0), at (0.13 * kd, 0.58 * kd, t1), c * (0.9 * bright), 1);
+                        }
+                    }
+                }
             }
             else if (s.kind == Kind::octo)
             {
@@ -1123,41 +1245,55 @@ struct DrumBuilder
             {
                 V3 n, tg, ax;
                 frame (t, sgn, n, tg, ax);
-                const V3 e0 = C + off * a + (r + (s.kind == Kind::octo ? 0.45 : 0.62)) * n;
+                const V3 e0 = C + off * a + (r + (s.kind == Kind::octo ? 0.45 : 0.62 * kd)) * n;
                 const V3 vd = cam.pos - e0;
                 const double f = dot (vd, n) / length (vd);
                 // the wood hoops' rod heads sit on the hoop's top: seen all round where it faces the camera
-                if (f < -0.35 && ! (woodSnare && face))
+                if (f < -0.35 && ! ((woodSnare || purpleTom) && face))
                     continue;
-                const bool sideLayer = f <= 0.1 && ! (woodSnare && face);
+                const bool sideLayer = f <= 0.1 && ! ((woodSnare || purpleTom) && face);
                 const Rgb cc = chromeCol (n);
-                if (woodSnare)
+                if (woodSnare || purpleTom)
                 {
-                    // the washer and rod head on the wood hoop's top, the rod down through it to the lug
-                    const V3 rcw = C + off * a + (r + 0.5) * n + 0.7 * ax;
-                    struct W { double hh, rad, k; };
-                    for (const W& q : { W { 0.0, 0.24, 0.75 }, W { 0.05, 0.16, 1.0 }, W { 0.3, 0.16, 1.0 } })
-                    {
-                        const int np = q.hh > 0 ? 7 : 17;
+                    // the rod comes up through a hole in the hoop's top and stands proud of it
+                    // (Kris, 2026-12-05: "the tuning lugs should protrude through more"): the hole's dark
+                    // rim, a washer on the wood, the rod head a tall six-sided column with a rounded cap;
+                    // below the hoop the rod runs down to the lug
+                    const double hT = purpleTom ? 0.16 * kd : 0.60;          // the top the rod comes through
+                    const double rr = purpleTom ? 0.56 * kd : 0.5;           // its radius on the hoop
+                    const double hBot = purpleTom ? -0.50 * kd : -0.52;
+                    const V3 hc = C + off * a + (r + rr) * n + hT * ax;
+                    const Rgb wd = purpleTom ? kPurpleheart : kMaple;
+                    auto ring = [&] (V3 c0, double rad, int np, double ph, Rgb col) {
                         std::vector<V3> pts;
                         for (int i = 0; i < np; ++i)
                         {
-                            const double x = 2 * kPi * i / (np - 1) + 0.4;
-                            pts.push_back (rcw + q.hh * ax + q.rad * (std::cos (x) * n + std::sin (x) * tg));
+                            const double x = 2 * kPi * i / (np - 1) + ph;
+                            pts.push_back (c0 + rad * (std::cos (x) * n + std::sin (x) * tg));
                         }
-                        poly (pts, cc * (q.k * bright), 1, sideLayer);
-                    }
-                    for (double x : { 0.4, 0.4 + 2 * kPi / 3, 0.4 + 4 * kPi / 3 })
+                        poly (pts, col * bright, 1, sideLayer);
+                    };
+                    // the Snare (Kris, 2026-12-05, "recessed into the hoop more"): the head sits down a
+                    // counterbore, its washer 0.24 in below the wood, about 0.16 in of it above
+                    const double sink = purpleTom ? 0.0 : 0.24;
+                    ring (hc, 0.27, 17, 0.0, wd * 0.45);                       // the hole's rim, dark
+                    if (sink > 0)
+                        ring (hc - sink * ax, 0.25, 17, 0.0, wd * 0.25);       // the counterbore's floor, darker
+                    ring (hc + (0.03 - sink) * ax, 0.22, 17, 0.0, cc * 0.75);  // the washer
+                    const double hh = 0.46 - (purpleTom ? 0.0 : 0.06) - sink;  // the head's top, above the wood
+                    ring (hc + (0.06 - sink) * ax, 0.15, 7, 0.4, cc * 0.95);   // the head's foot (six sides)
+                    ring (hc + hh * ax, 0.15, 7, 0.4, cc * 1.0);              // its top
+                    ring (hc + (hh + 0.05) * ax, 0.09, 13, 0.0, cc * 0.9);    // the rounded cap
+                    for (int e = 0; e < 6; ++e)
                     {
-                        const V3 pp = rcw + 0.16 * (std::cos (x) * n + std::sin (x) * tg);
-                        line (pp + 0.05 * ax, pp + 0.3 * ax, cc * (0.9 * bright), 1, sideLayer);
+                        const double x = 0.4 + 2 * kPi * e / 6;
+                        const V3 pp = hc + 0.15 * (std::cos (x) * n + std::sin (x) * tg);
+                        line (pp + (0.06 - sink) * ax, pp + hh * ax, cc * ((e % 2 ? 0.7 : 0.95) * bright), 1, sideLayer);
                     }
                     const double Lg = std::min (1.7, 0.9 + 0.1 * d);
                     V3 end;
-                    // the lugs past the drum's outline are not drawn: next to the wood hoop, which
-                    // stands out as far as they do, the one at the edge showed as a stray piece (Kris, 2026-11-28)
                     if (f >= -0.05 && bulletLug (t, off, sgn, 0.45, Lg, end))
-                        line (C + off * a + (r + 0.5) * n - 0.6 * ax, end, kChromeD * (0.95 * bright), 1, sideLayer);
+                        line (C + off * a + (r + rr) * n + hBot * ax, end, kChromeD * (0.95 * bright), 2, sideLayer);
                     continue;
                 }
                 // the washer and the rod head on the ear
@@ -1556,8 +1692,11 @@ struct DrumBuilder
         {
             // the die-cast hoops: their outer tier 0.64" out, from the top 0.58" above the shell's
             // end to the ears' lower edge 0.42" below it (the octobans: the batter end only)
-            // (a snare's wood hoops: 0.85" out, 0.7" past the end to 0.6" over the shell)
-            const double ho = woodSnare ? 0.87 : 0.66, hp = woodSnare ? 0.72 : 0.62, hi = woodSnare ? 0.62 : 0.46;
+            // (the Snare's segmented maple: 1.05" out, 0.62" above the end to 0.54" over the shell;
+            // the toms' purpleheart: 1.08" out, its inner tier 0.78" up, its flat lower edge 0.68" down)
+            const double ho = woodSnare ? 1.08 : woodTom ? 1.08 : 0.66;
+            const double hp = woodSnare ? 0.62 : woodTom ? 0.78 : 0.62;
+            const double hi = woodSnare ? 0.54 : woodTom ? 0.68 : 0.46;
             out.hides.push_back (hull (0.0, 0.0, -d));
             out.hides.push_back (hull2 (r + ho, hp, r + ho, -hi));
             if (s.kind != Kind::octo)
@@ -2067,7 +2206,7 @@ double fitScale (int drum, double maxW, double maxH)
 
 void setWoodHoops (DrumSpec& spec, bool on)
 {
-    spec.woodHoops = on && spec.kind == Kind::snare;
+    spec.woodHoops = on && (spec.kind == Kind::snare || spec.kind == Kind::tom || spec.kind == Kind::floor);
 }
 
 void setHeads (DrumSpec& spec, bool calf, bool felt)

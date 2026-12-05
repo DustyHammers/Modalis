@@ -577,7 +577,7 @@ void Drum::strike(double vel, Art art)
     // the rim shot and the head on the wood hoops (kWoodTone; die-cast: as before)
     const bool woodRim = wood_ && art == Art::Rim;
     const bool woodHead = wood_ && art == Art::Head;
-    const WoodTone& wt = kWoodTone;
+    const WoodTone& wt = *wt_;
     const double gain = artTrim_[(size_t) art] * std::pow(10.0, -velRange_ * std::pow(1 - vel, 1.3) / 20.0)
                         * (wood ? std::pow(10.0, woodHoopsTrimDb() / 20.0) : 1.0)
                         * (woodRim ? std::pow(10.0, woodRimTrimDb() / 20.0) : 1.0);
@@ -790,7 +790,7 @@ void Drum::strike(double vel, Art art)
                     kn.tuneUsed = 0;
                     for (int q = 0; q < 5; ++q)
                     {
-                        kn.f[q] = kWoodKnockF[q];
+                        kn.f[q] = kWoodKnockF[q] * (woodRim ? wt.knockF : 1.0);
                         kn.d[q] = kWoodKnockD[q];
                         // (the rim shot's start at zero, no click; the cross stick's as chosen)
                         kn.c[q] = cpol(g * kk * sumFull * kWoodKnockA[q], woodRim ? -0.5 * kPi : -0.5 * kPi + 0.7 * q);
@@ -859,8 +859,23 @@ void Drum::makeWoodKinds()
 
 // The wood rim shot's level match (rms over velocities 0.3 .. 1, variation off): the Snare's
 // wires-on model and its wires-off model (snare2).
+void Drum::setWoodHoops(bool on, const WoodTone& t)
+{
+    wood_ = on;
+    wt_ = &t;
+}
+
+void Drum::setWoodHoops(bool on)
+{
+    setWoodHoops(on, kWoodTone);
+}
+
 double Drum::woodRimTrimDb() const
 {
+    // the toms' purpleheart rim shots (kWoodTonePurple), level-matched the same way, tom1 .. tom6
+    static constexpr double kTomTrim[6] = { -3.44, -3.62, -3.26, -2.61, -1.41, -2.25 };
+    if (d_->key.size() == 4 && d_->key.compare(0, 3, "tom") == 0 && d_->key[3] >= '1' && d_->key[3] <= '6')
+        return kTomTrim[d_->key[3] - '1'];
     return d_->key == "snare2" ? -1.38 : -1.27;
 }
 

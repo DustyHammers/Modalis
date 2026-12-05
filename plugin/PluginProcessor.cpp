@@ -77,6 +77,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout TympanisProcessor::createLay
         if (juce::String(kDrums[d].key) == "snare1")
             group->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { pid(d, "hoops"), 1 }, name + " Wood Hoops", false,
                 juce::AudioParameterBoolAttributes().withStringFromValueFunction([](bool on, int) { return juce::String(on ? "Wood" : "Die-cast"); })));
+        // Tom Wood Hoops (Kris, 2026-12-05): die-cast (default) or purpleheart wood hoops on the rack
+        // and floor toms; wood: their rim shots strike the wood (Drum::setWoodHoops, kWoodTonePurple)
+        if (hasTomWoodHoops((int) d))
+            group->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { pid(d, "hoops"), 1 }, name + " Wood Hoops", false,
+                juce::AudioParameterBoolAttributes().withStringFromValueFunction([](bool on, int) { return juce::String(on ? "Purpleheart" : "Die-cast"); })));
         // Snare Wire Tension (Kris, 2026-11-26): 0 tight, as recorded (default) .. 1 loose; the
         // wires-on model only
         if (kDrums[d].engineOff >= 0)
@@ -425,8 +430,13 @@ void TympanisProcessor::applyParameters()
         if (p.hoops != nullptr)
             if (const float v = p.hoops->load(); changed(7, v))
             {
-                kit.drum(kDrums[d].engine).setWoodHoops(v > 0.5f);
-                kit.drum(kDrums[d].engineOff).setWoodHoops(v > 0.5f);
+                if (hasTomWoodHoops((int) d))
+                    kit.drum(kDrums[d].engine).setWoodHoops(v > 0.5f, Drum::kWoodTonePurple);
+                else
+                {
+                    kit.drum(kDrums[d].engine).setWoodHoops(v > 0.5f);
+                    kit.drum(kDrums[d].engineOff).setWoodHoops(v > 0.5f);
+                }
             }
         // Heads: CALFTONE on every model of the drum, modelled physically (Drum::setCalf), from the next hit
         if (p.heads != nullptr)

@@ -47,6 +47,8 @@
 #include "PluginProcessor.h"
 
 #include <cstdio>
+#include <tuple>
+#include <vector>
 
 namespace
 {
@@ -251,6 +253,26 @@ int main (int argc, char** argv)
             save (*e, dir.getChildFile (name));
         }
         wh->setValueNotifyingHost (wh->getDefaultValue());
+    }
+    {
+        // the toms' HOOPS on PURPLEHEART (and the Snare's on WOOD): segmented purpleheart hoops on every page
+        std::vector<juce::RangedAudioParameter*> set;
+        for (const char* k : { "snare1", "tom1", "tom2", "tom3", "tom4", "tom5", "tom6" })
+            if (auto* q = processor.params.getParameter (juce::String (k) + "_hoops"))
+            {
+                q->setValueNotifyingHost (1.0f);
+                set.push_back (q);
+            }
+        const std::tuple<int, const char*, const char*> shots[] = { { Content::tuningPage, "tom3", "tuning-tom3-wood.png" },
+                                                                    { Content::drumPage, "tom6", "drum-tom6-wood.png" },
+                                                                    { Content::kitPage, "tom3", "kit-wood.png" } };
+        for (const auto& [page, key, name] : shots)
+        {
+            auto e = open (page, drumOf (key));
+            save (*e, dir.getChildFile (name));
+        }
+        for (auto* q : set)
+            q->setValueNotifyingHost (q->getDefaultValue());
     }
     {
         // HEADS at CALFTONE on the toms, kicks and the Snare, the kicks' BEATER at FELT: the calftone mesh,
