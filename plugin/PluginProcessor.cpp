@@ -428,15 +428,15 @@ void TympanisProcessor::applyParameters()
                 kit.drum(kDrums[d].engine).setWoodHoops(v > 0.5f);
                 kit.drum(kDrums[d].engineOff).setWoodHoops(v > 0.5f);
             }
-        // Heads: CALFTONE on every model of the drum (a snare's with its wires' own shelf); the shelf
-        // fades over 20 ms, the decay and bend follow from the next hit
+        // Heads: CALFTONE on every model of the drum (a snare's wires with their own share), modelled
+        // in the head (Drum::setCalf), from the next hit
         if (p.heads != nullptr)
             if (const float v = p.heads->load(); changed(11, v))
         {
             const auto& tone = kDrums[d].engineOff >= 0 ? Drum::kCalfSnare : Drum::kCalfDrum;
             each([&](Drum& dr) { dr.setCalf(v > 0.5f, tone); });
         }
-        // a bass drum's Beater: FELT, the fleece beater's low-pass
+        // a bass drum's Beater: FELT, the fleece beater's longer contact (Drum::setFeltBeater), from the next hit
         if (p.beaterType != nullptr)
             if (const float v = p.beaterType->load(); changed(12, v)) each([&](Drum& dr) { dr.setFeltBeater(v > 0.5f); });
         // Shell Resonance: both models of a snare; the hot rows' trims follow it (kShellTrims)
