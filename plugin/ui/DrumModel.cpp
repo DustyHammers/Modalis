@@ -642,7 +642,13 @@ struct DrumBuilder
     void shell()
     {
         // the hoops cover the shell's ends (not the gong drum's: its hoop stands off the shell)
-        const double cov = s.kind != Kind::kick && s.kind != Kind::gong ? 0.45 : 0.0;
+        // a wood hoop reaches further down over the shell: the grain stops under its lower edge
+        // (Kris, 2026-12-05: green lines showed through the wood hoops)
+        const bool purpleTom = mockTomWood() && (s.kind == Kind::tom || s.kind == Kind::floor);
+        const int snareHoop = woodSnare ? mockSnareHoop() : 0;
+        const bool woodHoop = woodSnare || purpleTom;
+        const double cov = purpleTom ? 0.50 * 1.35 + 0.03 : snareHoop == 1 ? 0.55 : snareHoop == 2 ? 0.70 : woodSnare ? 0.62
+                         : s.kind != Kind::kick && s.kind != Kind::gong ? 0.45 : 0.0;
         const bool two = s.kind != Kind::octo && s.kind != Kind::gong;
         const double x0 = cov / d, x1 = 1 - (two ? cov / d : 0.0);
         if (withGrain)
@@ -673,8 +679,10 @@ struct DrumBuilder
                        cam.project (C - (double) g.h1 * a + r * ((double) g.c1 * u + (double) g.s1 * v)), c);
             }
         }
-        // the shell's two end edges (the batter edge all round when the head faces the camera)
-        for (int e = 0; e < 2; ++e)
+        // the shell's two end edges (the batter edge all round when the head faces the camera); under a
+        // wood hoop they're inside it, covered by the head's collar, so not drawn (they showed through
+        // between the hoop and the head, Kris 2026-12-05)
+        for (int e = 0; e < 2 && ! woodHoop; ++e)
         {
             const double off = e == 0 ? 0.0 : -d, kcol = e == 0 ? 0.8 : 0.55;
             const Palette pe = palAt (e == 0 ? 0.0 : 1.0);
