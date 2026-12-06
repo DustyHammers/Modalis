@@ -24,11 +24,12 @@ constexpr float kPopupSpacing = 2.5f;
 
 // The pages' common parts (as the approved mockups).
 const juce::Rectangle<int> kDrumBox (61, 371, 277, 62);
+const juce::Rectangle<int> kTuneButton (61, 490, 277, 38), kVelMapButton (61, 540, 277, 38);
 // The TUNING page's left column (Kris, 2026-11-27): the DRUM box (with its label), the spec line and
 // the small drum spaced evenly between the tabs (their line at y 234) and the logo (ink from y 935),
 // about 97 apart; the DRUM page keeps the column as it was.
-constexpr int kTuneDrumDy = -17;         // the label and the box, up from the DRUM page's
-constexpr float kTuneSpecY = 512.0f;     // the spec line (452 on the DRUM page)
+// the tuning view's left column as the DRUM page's (Kris, 2026-12-06: the DRUM label and box were 17
+// higher there and the spec line at 512, before TUNING  > and VELOCITY MAP  > came under it)
 const juce::Rectangle<int> kChannelBox (1404, 30, 110, 36);
 constexpr float kChannelLabelRight = 1384.0f;
 constexpr float kTabTop = 208.0f,   // 258 until 2026-11-27 (Kris: the header higher, a little tighter)
@@ -1691,9 +1692,15 @@ Content::Content (TympanisProcessor& p)
     smallView->setBounds (WireView::area (WireView::Mode::small));
     kitView->onDrumClicked = [this] (int d) { selectDrum (d); };
 
-    // the DRUM page's VELOCITY MAP  > under the MIDI notes, its window in the drum's place
+    // TUNING  > and VELOCITY MAP  > in the left column under the drum's spec line (Kris, 2026-12-06), on
+    // the DRUM page and the tuning view: TUNING opens the tuning view (the TUNING page as it was), the
+    // VELOCITY MAP its window in the drum's place on the DRUM page; pressed again, back to the drum
+    tuneButton = std::make_unique<FooterButton> (assets, "TUNING  >");
+    tuneButton->setBounds (kTuneButton);
+    tuneButton->onClick = [this] { showPage (page == tuningPage ? drumPage : tuningPage); };
+    addChildComponent (*tuneButton);
     velMapButton = std::make_unique<FooterButton> (assets, "VELOCITY MAP  >");
-    velMapButton->setBounds (1214, 400, 270, 38);
+    velMapButton->setBounds (kVelMapButton);
     velMapButton->onClick = [this] { setVelocityMapOpen (! velMapOpen); };
     addChildComponent (*velMapButton);
     velMapWindow = std::make_unique<VelocityMapWindow> (assets, processor);
@@ -1760,6 +1767,12 @@ Content::Content (TympanisProcessor& p)
     for (size_t i : tabOrder)
     {
         tabs[i] = std::make_unique<TabButton> (assets, tabNames[i]);
+        if (i == tuningPage)
+        {
+            // no TUNING tab (Kris, 2026-12-06): TUNING  > on the DRUM page opens it; the DRUM tab stays lit
+            addChildComponent (*tabs[i]);
+            continue;
+        }
         const float w = tabs[i]->inkWidth();
         tabs[i]->setBounds (juce::roundToInt (x), juce::roundToInt (kTabTop) - 6, juce::roundToInt (w) + 2, 36);
         tabs[i]->onClick = [this, i] { showPage ((int) i); };
@@ -1884,13 +1897,16 @@ void Content::showPage (int pg)
     page = juce::jlimit (0, 3, pg);
     processor.setEditorPage (page);
     for (size_t i = 0; i < tabs.size(); ++i)
-        tabs[i]->setActive ((int) i == page);
+        tabs[i]->setActive ((int) i == page || ((int) i == drumPage && page == tuningPage)); // the tuning view is the DRUM tab's
     const bool drumP = page == drumPage, kitP = page == kitPage, tuneP = page == tuningPage;
     if (! drumP)
         velMapOpen = false;   // the window closes with its page
     drumView->setVisible (drumP && ! velMapOpen);
     velMapWindow->setVisible (drumP && velMapOpen);
-    velMapButton->setVisible (drumP);
+    velMapButton->setVisible (drumP || tuneP);
+    tuneButton->setVisible (drumP || tuneP);
+    tuneButton->setText (tuneP ? "TUNING  <" : "TUNING  >");
+    tuneButton->setLit (tuneP);
     velMapButton->setText (velMapOpen ? "VELOCITY MAP  <" : "VELOCITY MAP  >");
     velMapButton->setLit (velMapOpen);
     kitView->setVisible (kitP);
@@ -1902,7 +1918,7 @@ void Content::showPage (int pg)
     channelBox->setVisible (drumP || setP);
     shownChannel = -1;
     drumBox->setVisible (drumP || tuneP);
-    drumBox->setBounds (tuneP ? kDrumBox.translated (0, kTuneDrumDy) : kDrumBox);
+    drumBox->setBounds (kDrumBox);
     for (size_t i = 0; i < knobs.size(); ++i)
     {
         const juce::String sfx (knobSpecs[i].suffix);
@@ -1934,10 +1950,11 @@ juce::Component* Content::velocityMapWindowForTest() const
 
 void Content::setVelocityMapOpen (bool open)
 {
-    velMapOpen = open && page == drumPage;
+    // from the tuning view too: the window opens on the DRUM page
+    velMapOpen = open && (page == drumPage || page == tuningPage);
     if (velMapOpen)
         velMapWindow->setDrum (drum);
-    showPage (page);
+    showPage (velMapOpen ? drumPage : page);
 }
 
 void Content::setFinish (int f)
@@ -2771,10 +2788,9 @@ void Content::paintCommon (juce::Graphics& g)
                      palette::label);
     if (page == drumPage || page == tuningPage)
     {
-        const bool tune = page == tuningPage;
-        drawAt (g, assets.font (kHeaderSize, 3.45f), "DRUM", 199.5f, 348.0f + (tune ? (float) kTuneDrumDy : 0.0f), palette::label, Anchor::centre);
+        drawAt (g, assets.font (kHeaderSize, 3.45f), "DRUM", 199.5f, 348.0f, palette::label, Anchor::centre);
         drawAt (g, assets.font (kRowSize, 2.4f), drumSpecLine (drum, kDrums[(size_t) drum].depth || piccoloChosen (drum) ? kDrums[(size_t) drum].depthIn + shownDepthOff[(size_t) drum] : -1.0),
-                199.5f, tune ? kTuneSpecY : 452.0f, palette::secondary, Anchor::centre);
+                199.5f, 452.0f, palette::secondary, Anchor::centre);
     }
     if (! logoPath.isEmpty())
     {

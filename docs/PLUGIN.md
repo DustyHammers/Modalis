@@ -95,7 +95,7 @@ Each curve goes smoothly through its points (monotone cubic, Fritsch-Carlson: it
 
 ## Editor
 
-Four pages in Cymbalis's look (docs/UI.md): DRUM, KIT, TUNING and SETTINGS. The page, the selected drum, the shells' finish (British Racing Green, Antique Maple, Brown Fade or Violet Shade, chosen on SETTINGS: a look, not a sound) and the editor's size are saved with the session (not parameters).
+Four pages in Cymbalis's look (docs/UI.md): DRUM, KIT, TUNING and SETTINGS; the tabs are KIT / DRUM / SETTINGS, TUNING opening from the DRUM page (Kris, 2026-12-06). The page, the selected drum, the shells' finish (British Racing Green, Antique Maple, Brown Fade or Violet Shade, chosen on SETTINGS: a look, not a sound) and the editor's size are saved with the session (not parameters).
 
 ## Output
 

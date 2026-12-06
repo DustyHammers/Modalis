@@ -133,7 +133,7 @@ private:
     std::array<std::unique_ptr<NoteBox>, kMaxRows> noteBoxes;
     std::vector<int> drumRows; // the selected drum's rows (kRows indices), shown in this order
     std::array<int, kMaxRows> shownNotes {};
-    std::unique_ptr<FooterButton> velMapButton;
+    std::unique_ptr<FooterButton> tuneButton, velMapButton;
     std::unique_ptr<VelocityMapWindow> velMapWindow;
     bool velMapOpen = false;
 

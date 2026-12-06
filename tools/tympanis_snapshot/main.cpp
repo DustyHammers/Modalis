@@ -31,7 +31,7 @@
 //   drum-tom3-velmap.png    the same, Tom 3's standard map (today's behaviour), VELOCITY MAP  < lit
 //   drum-kick1-velmap.png   the same, Kick 1: HIT STRENGTH only (no Strike Position, no rim shot)
 //   and drives Tom 3's VELOCITY MAP window with the mouse (adding, dragging, removing points, the
-//   rim-shot handle, RESET, the X), printing ok / FAIL for each
+//   rim-shot handle, RESET, the X), and the DRUM page's TUNING  > and VELOCITY MAP  >, printing ok / FAIL
 //   settings-scroll-mid.png SETTINGS scrolled part way: the MIDI MAP and VELOCITY cut cleanly under the header
 //   kit-toms-shallow.png    KIT page, Toms 1-4 at their shallowest (Size -4"): lower on the kicks
 //   drum-tom1-shallow.png   DRUM page, Tom 1 at 6" deep
@@ -484,6 +484,36 @@ int main (int argc, char** argv)
         // the X closes it
         click ({ 740.0f - 40.0f, 37.0f });
         expect (! e->content().velocityMapOpen(), "the X closes it");
+    }
+    {
+        // TUNING  > and VELOCITY MAP  > in the DRUM page's left column (Kris, 2026-12-06)
+        auto e = open (Content::drumPage, drumOf ("tom3"));
+        auto& c = e->content();
+        auto src = juce::Desktop::getInstance().getMainMouseSource();
+        const auto press = [&] (juce::Point<int> at) {
+            auto* b = c.getComponentAt (at);
+            if (b == nullptr || b == &c) return false;
+            const auto p = (at - b->getPosition()).toFloat();
+            const auto ev = juce::MouseEvent (src, p, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, b, b,
+                                              juce::Time::getCurrentTime(), p, juce::Time::getCurrentTime(), 1, false);
+            b->mouseDown (ev);
+            b->mouseUp (ev);
+            return true;
+        };
+        const auto expect = [&] (bool ok, const char* what) {
+            std::printf ("  %s  DRUM page buttons: %s\n", ok ? "ok  " : "FAIL", what);
+            if (! ok) ++failures;
+        };
+        const juce::Point<int> tuning (199, 509), velmap (199, 559);
+        bool ok = press (tuning) && processor.editorPage() == Content::tuningPage;
+        ok = ok && press (tuning) && processor.editorPage() == Content::drumPage;
+        expect (ok, "TUNING  > opens the tuning view; pressed again, the DRUM page");
+        ok = press (tuning) && press (velmap) && processor.editorPage() == Content::drumPage && c.velocityMapOpen();
+        ok = ok && press (velmap) && ! c.velocityMapOpen() && processor.editorPage() == Content::drumPage;
+        expect (ok, "VELOCITY MAP  > from the tuning view opens the map on the DRUM page; pressed again, the drum");
+        ok = press (velmap) && c.velocityMapOpen() && press (tuning) && processor.editorPage() == Content::tuningPage && ! c.velocityMapOpen();
+        expect (ok, "TUNING  > with the map open: the tuning view, the map closed");
+        c.showPage (Content::drumPage);
     }
     return failures == 0 ? 0 : 1;
 }
