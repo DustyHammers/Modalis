@@ -1425,6 +1425,13 @@ Content::Content (TympanisProcessor& p)
     float x = kTabLeft;
     for (size_t i : tabOrder)
     {
+        if (i == tuningPage)
+        {
+            // MOCKUP (scratch/tuning-via-drum): no TUNING tab; TUNING > on the DRUM page instead
+            tabs[i] = std::make_unique<TabButton> (assets, tabNames[i]);
+            addChildComponent (*tabs[i]);
+            continue;
+        }
         tabs[i] = std::make_unique<TabButton> (assets, tabNames[i]);
         const float w = tabs[i]->inkWidth();
         tabs[i]->setBounds (juce::roundToInt (x), juce::roundToInt (kTabTop) - 6, juce::roundToInt (w) + 2, 36);
@@ -1504,6 +1511,14 @@ Content::Content (TympanisProcessor& p)
         kitTuneRows[i]->attach (kKitTuneSpecs[i].suffix, kKitFirstRow + (int) i * kTuneRowStep);
         addChildComponent (*kitTuneRows[i]);
     }
+    tuneButton = std::make_unique<FooterButton> (assets, "TUNING  >");   // MOCKUP
+    tuneButton->setBounds (61, 266, 277, 38);
+    tuneButton->onClick = [this] { showPage (tuningPage); };
+    addChildComponent (*tuneButton);
+    backButton = std::make_unique<FooterButton> (assets, "<  DRUM");      // MOCKUP
+    backButton->setBounds (61, 266, 277, 38);
+    backButton->onClick = [this] { showPage (drumPage); };
+    addChildComponent (*backButton);
     resetDrumButton = std::make_unique<FooterButton> (assets, "RESET DRUM");
     resetDrumButton->setBounds (1124, kButtonsY, 160, 34);
     resetDrumButton->onClick = [this] { resetParams (false); };
@@ -1550,8 +1565,10 @@ void Content::showPage (int pg)
     page = juce::jlimit (0, 3, pg);
     processor.setEditorPage (page);
     for (size_t i = 0; i < tabs.size(); ++i)
-        tabs[i]->setActive ((int) i == page);
+        tabs[i]->setActive ((int) i == page || ((int) i == drumPage && page == tuningPage));   // MOCKUP: TUNING is the DRUM tab's
     const bool drumP = page == drumPage, kitP = page == kitPage, tuneP = page == tuningPage;
+    tuneButton->setVisible (drumP);   // MOCKUP
+    backButton->setVisible (tuneP);
     drumView->setVisible (drumP);
     kitView->setVisible (kitP);
     smallView->setVisible (tuneP);
@@ -1562,7 +1579,7 @@ void Content::showPage (int pg)
     channelBox->setVisible (drumP || setP);
     shownChannel = -1;
     drumBox->setVisible (drumP || tuneP);
-    drumBox->setBounds (tuneP ? kDrumBox.translated (0, kTuneDrumDy) : kDrumBox);
+    drumBox->setBounds (kDrumBox);   // MOCKUP: the DRUM box where it is on the DRUM page (was 17 px higher on TUNING)
     for (size_t i = 0; i < knobs.size(); ++i)
     {
         const juce::String sfx (knobSpecs[i].suffix);
@@ -2422,7 +2439,7 @@ void Content::paintCommon (juce::Graphics& g)
     if (page == drumPage || page == tuningPage)
     {
         const bool tune = page == tuningPage;
-        drawAt (g, assets.font (kHeaderSize, 3.45f), "DRUM", 199.5f, 348.0f + (tune ? (float) kTuneDrumDy : 0.0f), palette::label, Anchor::centre);
+        drawAt (g, assets.font (kHeaderSize, 3.45f), "DRUM", 199.5f, 348.0f, palette::label, Anchor::centre);   // MOCKUP
         drawAt (g, assets.font (kRowSize, 2.4f), drumSpecLine (drum, kDrums[(size_t) drum].depth || piccoloChosen (drum) ? kDrums[(size_t) drum].depthIn + shownDepthOff[(size_t) drum] : -1.0),
                 199.5f, tune ? kTuneSpecY : 452.0f, palette::secondary, Anchor::centre);
     }
