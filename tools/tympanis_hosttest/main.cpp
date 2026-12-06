@@ -807,6 +807,27 @@ int runChecks()
         }
     }
     {
+        // Tune +/-4 (Kris, 2026-12-06): the range, and a retuned head's decay and glide following its
+        // tension: tighter rings shorter, slacker longer (the tail 0.5-1.0 s against the first 0.1 s)
+        Host h0(44100, 256);
+        const auto* rp = dynamic_cast<juce::RangedAudioParameter*>(h0.p->params.getParameter("tom3_tune"));
+        check(rp != nullptr && rp->getNormalisableRange().start == -4.0f && rp->getNormalisableRange().end == 4.0f,
+              "Tune: -4 .. +4 semitones");
+        auto tail = [](float semi) {
+            Host h(44100, 256);
+            h.set("tom3_tune", semi);
+            h.set("tom3_hit_variation", 0.0f);
+            const auto x = h.play({ { 100, kRows[(size_t) rowIndex("tom3")].defaultNote, 100 } }, 44100, 256);
+            double a = 0, b = 0;
+            for (int64_t i = 100; i < 100 + 4410; ++i) a += x[(size_t) i] * x[(size_t) i];
+            for (int64_t i = 100 + 22050; i < 100 + 44100 && i < (int64_t) x.size(); ++i) b += x[(size_t) i] * x[(size_t) i];
+            return 10 * std::log10((b + 1e-30) / (a + 1e-30));
+        };
+        const double tLo = tail(-4.0f), t0 = tail(0.0f), tHi = tail(4.0f);
+        check(tHi < t0 - 1.0 && tLo > t0 + 1.0, "Tune: Tom 3's ring follows its tension (tail against attack " + juce::String(tLo, 1) + " / "
+                                                    + juce::String(t0, 1) + " / " + juce::String(tHi, 1) + " dB at -4 / 0 / +4)");
+    }
+    {
         // Lug Detune (Kris, 2026-11-27): the toms and snares change, the bass drums don't, 0 is as before
         auto hit = [](const char* param, float v, int note) {
             Host h(44100, 256);

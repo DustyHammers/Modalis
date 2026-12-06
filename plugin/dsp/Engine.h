@@ -19,6 +19,7 @@
 #include "Filters.h"
 #include "KitData.h"
 
+#include <cmath>
 #include <array>
 #include <complex>
 #include <cstdint>
@@ -54,7 +55,13 @@ public:
     // Adds n samples to out.
     void render(double* out, int n);
 
+    // Tune, -4 .. +4 semitones (Kris, 2026-12-06; was +/-2): the head's tension. Every mode moves by
+    // the same ratio; each decay rate by that ratio to the drum's own loss law (decayN_, init: a tighter
+    // head's modes die sooner in seconds, the same number of cycles); a hard hit's glide by its
+    // fourth power inverse (strike). At 0 exactly as recorded. The decay and glide parts are plugin
+    // only (setTunePhysics; the engine as ported moves the modes alone, as the prototype does).
     void setTune(double semi);
+    void setTunePhysics(bool on) { tunePhysics_ = on; tuneDecay_ = on ? std::pow(tune_, decayN_) : 1.0; magDirty_ = true; }
     void setLugDetune(double x);
     // Lug Detune's character (plugin only, not in the prototype; Kris, 2026-11-27, by ear). u, 0 ..
     // 1, goes with setLugDetune(8 u): the split overtones (the lug twins' slots) x 10^(6u/20) at
@@ -298,6 +305,8 @@ private:
     double hitVar_ = 0.25, lastPos_ = 0.35, lastAngle_ = 0;            // Hit Variation, the last hit
     uint32_t drawRng_ = 0x2545F491u;                                    // the drawn angle when it is not heard
     std::vector<double> lugShift_;                                      // per slot: the fundamental group's shift at u = 1
+    double decayN_ = 1, tuneDecay_ = 1;   // Tune's loss law (init) and its factor on the decay rates (setTune)
+    bool tunePhysics_ = false;            // setTunePhysics
     double tune_ = 1, lug_ = 0, decay_ = 1, glideAmt_ = 1, clickMix_ = 1, noiseMix_ = 1, velRange_ = 30;
     std::array<double, kNumArts> artTrim_ { 1.0, 1.0, 1.0 };
     double strikePos_ = 0.35, sf_ = 1, sizeIn_ = 14, tubeLen_ = 1, depthQ_ = 1, recDepthIn_ = 10;
