@@ -618,7 +618,7 @@ void Drum::strike(double vel, Art art)
     for (size_t k = 0; k < K; ++k)
     {
         double a = amp[k];
-        if (art == Art::Rim && woodKind_[k] != 1) a *= kRimRing;   // a rim shot drives the drum harder (not the hoop's own ring)
+        if (art == Art::Rim && woodKind_[k] != 1) a *= rimRing_;   // a rim shot drives the drum harder (not the hoop's own ring)
         if (tilt != 0)
             a *= std::pow(10.0, tilt * std::log2(std::max(A.freq[k] / (2 * d_->fMain), 1.0)) / 20.0);
         amp[k] = gain * a * sg[k];
@@ -737,7 +737,7 @@ void Drum::strike(double vel, Art art)
                                                          : (driven ? Fmag(bandfc_[j]) : 1.0) / mu)
                                                : 1.0;
         env_[j] += gain * std::exp((1 - fr) * std::log(A.noisePeak[j] + 1e-12) + fr * std::log(B.noisePeak[j] + 1e-12)) * noiseMix_
-                   * looseL * sn * (art == Art::Rim ? kRimRing : 1.0);   // the wires follow the harder-driven head
+                   * looseL * sn * (art == Art::Rim ? rimRing_ : 1.0);   // the wires follow the harder-driven head
         nd_[j] = ((1 - fr) * A.noiseDecay[j] + fr * B.noiseDecay[j]) * looseD / wireSus_;
     }
     noiseActive_ = true;
