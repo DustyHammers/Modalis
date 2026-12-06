@@ -173,8 +173,11 @@ enum class Finish
     green,
     natural,   // Antique Maple
     fade,      // Brown Fade
-    violet     // Violet Shade
+    violet,    // Violet Shade
+    burst      // MOCKUP (scratch/kit2-mockup): Orange Burst, the second kit's
 };
+// MOCKUP: the second kit (TYMPANIS_MOCK_KIT2) drawn on the KIT page
+bool mockKit2();
 
 // sel: 1 for the selected drum on the KIT page (35 % brighter), else 0. The shell is drawn as
 // the maple's grain (lines along its growth rings, the outer ply's diagonal seam on the

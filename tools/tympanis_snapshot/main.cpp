@@ -47,6 +47,7 @@
 #include "PluginProcessor.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <tuple>
 #include <vector>
 
@@ -147,6 +148,21 @@ int main (int argc, char** argv)
             continue;
         auto e = open (Content::drumPage, d);
         save (*e, dir.getChildFile (juce::String ("drum-") + tympanis::kDrums[(size_t) d].key + ".png"));
+    }
+    if (std::getenv ("TYMPANIS_MOCK_KIT2") != nullptr)
+    {
+        // MOCKUP (scratch/kit2-mockup): the second kit with its defaults: wood hoops, Calftone heads
+        std::vector<juce::RangedAudioParameter*> set;
+        for (const char* id : { "snare1_hoops", "tom2_hoops", "tom5_hoops", "snare1_heads", "kick2_heads", "tom2_heads", "tom5_heads" })
+            if (auto* q = processor.params.getParameter (id)) { q->setValueNotifyingHost (1.0f); set.push_back (q); }
+        auto e = open (Content::kitPage, drumOf ("tom2"));
+        save (*e, dir.getChildFile ("kit2.png"));
+        auto f = open (Content::drumPage, drumOf ("tom2"));
+        save (*f, dir.getChildFile ("kit2-drum-tom2.png"));
+        auto k = open (Content::drumPage, drumOf ("kick2"));
+        save (*k, dir.getChildFile ("kit2-drum-kick2.png"));
+        for (auto* q : set) q->setValueNotifyingHost (q->getDefaultValue());
+        return 0;
     }
     {
         auto e = open (Content::kitPage, drumOf ("tom3"));

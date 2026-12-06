@@ -1,5 +1,7 @@
 #include "DrumModel.h"
 
+#include <cstdlib>
+
 #include <memory>
 #include <mutex>
 
@@ -71,6 +73,27 @@ Palette violetAt (double x)
             break;
         }
     return { c, c + (Rgb { 250, 244, 255 } - c) * 0.45, c * 0.5 };
+}
+// MOCKUP (scratch/kit2-mockup, Kris 2026-12-06): Orange Burst, the second kit's finish: a bright
+// orange band round the middle of the shell, darkening through red-brown to near-black at both edges
+Palette burstAt (double x)
+{
+    struct Stop
+    {
+        double x;
+        Rgb c;
+    };
+    // from the middle (0) to an edge (1)
+    static const Stop st[] = { { 0.0, { 250, 168, 56 } }, { 0.4, { 236, 120, 28 } }, { 0.75, { 150, 52, 18 } }, { 1.0, { 64, 22, 12 } } };
+    double e = std::clamp (std::abs (x - 0.5) * 2, 0.0, 1.0);
+    Rgb c = st[3].c;
+    for (int i = 0; i < 3; ++i)
+        if (e <= st[i + 1].x)
+        {
+            c = st[i].c + (st[i + 1].c - st[i].c) * ((e - st[i].x) / (st[i + 1].x - st[i].x));
+            break;
+        }
+    return { c, c + (Rgb { 255, 246, 230 } - c) * 0.45, c * 0.5 };
 }
 constexpr Rgb kChrome { 220, 216, 214 };   // hoops, lugs, claws
 constexpr Rgb kBrass { 214, 170, 84 };     // the air vents' grommets
@@ -493,7 +516,7 @@ struct DrumBuilder
     // the Snare at PICCOLO (14" x 3": the only snare drawn under 4" deep; Kris, 2026-11-28, mockup
     // 91): single lugs, each taking both hoops' rods; die-cast hoops only
     bool piccolo = false;
-    Palette palAt (double x) const { return fin == Finish::fade ? fadeAt (x) : fin == Finish::violet ? violetAt (x) : pal; }
+    Palette palAt (double x) const { return fin == Finish::fade ? fadeAt (x) : fin == Finish::violet ? violetAt (x) : fin == Finish::burst ? burstAt (x) : pal; }
     V3 C, a, u, v;
     double r, d;
     // the gong drum: its head's radius and the height of its bearing edge above the shell's
@@ -2253,8 +2276,28 @@ Framed frameDrum (int drum, Pt centre, double maxW, double maxH, double depthOff
     return fr;
 }
 
+bool mockKit2()
+{
+    static const bool on = std::getenv ("TYMPANIS_MOCK_KIT2") != nullptr;
+    return on;
+}
+
 const std::vector<KitItem>& kitLayout()
 {
+    // MOCKUP (scratch/kit2-mockup, Kris 2026-12-06): the second kit, jazz: the Snare, the right bass
+    // drum (Kick 2) turned to face nearer the centre, Tom 2 in Tom 3's place, Floor Tom 1
+    static const std::vector<KitItem> kit2 = [] {
+        std::vector<KitItem> it;
+        auto lean = [] (double f, double s) { return V3 { s, -f, 1.0 }; };
+        const double vk = 6 * kPi / 180;   // was 20 degrees in the main kit's V
+        it.push_back ({ 1, { Kind::kick, { 13.8, 7, 11.5 }, { -std::sin (vk), -std::cos (vk), 0 }, 11, 18, 10 }, 0 });
+        it.push_back ({ 2, { Kind::snare, { 0, -14, 25 }, lean (0.1, 0), 7, 6.5, 8 }, 0 });
+        it.push_back ({ 5, { Kind::tom, { 6.5, 16, 35.5 }, lean (0.45, -0.05), 6, 9, 6 }, -25 });   // Tom 2 (12 x 9) where Tom 3 sits
+        it.push_back ({ 8, { Kind::floor, { 27.5, -1, 20.5 }, { -0.12, -0.08, 1.0 }, 8, 16, 8 }, 0 });
+        return it;
+    }();
+    if (mockKit2())
+        return kit2;
     static const std::vector<KitItem> items = [] {
         std::vector<KitItem> it;
         auto lean = [] (double f, double s) { return V3 { s, -f, 1.0 }; };
@@ -2303,6 +2346,8 @@ Camera kitCamera()
 {
     // Kris, 2026-11-27: 95 % of the approved size (focal length 1480), 70 right and 30 down of the
     // page's centre (centre 680, 575), so the kit sits right of the title and clear of the logo
+    if (mockKit2())   // MOCKUP: the second kit's four drums, framed a little closer
+        return Camera ({ 13, -128, 58 }, { 13, 4, 22 }, 1480 * 1.15, 760, 600);
     return Camera ({ 11, -128, 58 }, { 11, 4, 22 }, 1480 * 0.95, 750, 605);
 }
 

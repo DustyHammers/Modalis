@@ -923,9 +923,10 @@ public:
     std::function<void()> onClick;
     void paint (juce::Graphics& g) override
     {
-        drawBoxOutline (g, getLocalBounds(), isMouseButtonDown() ? palette::openOutline : (isMouseOver() ? palette::bronze : palette::boxOutline));
-        drawValue (g, assets.font (kRowSize, 2.6f), text, getLocalBounds().toFloat(), palette::label);
+        drawBoxOutline (g, getLocalBounds(), isMouseButtonDown() ? palette::openOutline : (isMouseOver() || active ? palette::bronze : palette::boxOutline));
+        drawValue (g, assets.font (kRowSize, 2.6f), text, getLocalBounds().toFloat(), dim ? palette::secondary : palette::label);
     }
+    bool active = false, dim = false;   // MOCKUP: the KIT page's kit choice (the chosen one bronze, the other dim)
     void mouseEnter (const juce::MouseEvent&) override { repaint(); }
     void mouseExit (const juce::MouseEvent&) override { repaint(); }
     void mouseDown (const juce::MouseEvent&) override { repaint(); }
@@ -1504,6 +1505,18 @@ Content::Content (TympanisProcessor& p)
         kitTuneRows[i]->attach (kKitTuneSpecs[i].suffix, kKitFirstRow + (int) i * kTuneRowStep);
         addChildComponent (*kitTuneRows[i]);
     }
+    // MOCKUP (scratch/kit2-mockup, Kris 2026-12-06): the KIT page's two kits, MAIN KIT and KIT 2
+    // (name to come), in the left column under the tabs
+    kitMainButton = std::make_unique<FooterButton> (assets, "MAIN KIT");
+    kitMainButton->setBounds (61, 266, 135, 38);
+    kitMainButton->active = ! wire::mockKit2();
+    kitMainButton->dim = wire::mockKit2();
+    addChildComponent (*kitMainButton);
+    kit2Button = std::make_unique<FooterButton> (assets, "KIT 2");
+    kit2Button->setBounds (203, 266, 135, 38);
+    kit2Button->active = wire::mockKit2();
+    kit2Button->dim = ! wire::mockKit2();
+    addChildComponent (*kit2Button);
     resetDrumButton = std::make_unique<FooterButton> (assets, "RESET DRUM");
     resetDrumButton->setBounds (1124, kButtonsY, 160, 34);
     resetDrumButton->onClick = [this] { resetParams (false); };
@@ -1554,6 +1567,8 @@ void Content::showPage (int pg)
     const bool drumP = page == drumPage, kitP = page == kitPage, tuneP = page == tuningPage;
     drumView->setVisible (drumP);
     kitView->setVisible (kitP);
+    kitMainButton->setVisible (kitP);   // MOCKUP
+    kit2Button->setVisible (kitP);
     smallView->setVisible (tuneP);
     const bool setP = page == settingsPage;
     settingsPane->setVisible (setP);
@@ -1597,6 +1612,9 @@ void Content::setFinish (int f)
     const auto wf = (wire::Finish) f;
     for (auto* v : { drumView.get(), kitView.get(), smallView.get() })
         v->setFinish (wf);
+    if (wire::mockKit2())
+        for (auto* v : { drumView.get(), kitView.get(), smallView.get() })
+            v->setFinish (wire::Finish::burst);   // MOCKUP: the second kit's own finish
     for (size_t i = 0; i < finishButtons.size(); ++i)
         finishButtons[i]->setChosen ((int) i == f);
 }

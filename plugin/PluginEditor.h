@@ -169,6 +169,7 @@ private:
     std::vector<std::unique_ptr<TuneRow>> drumTuneRows;
     std::unique_ptr<TuneRow> snaresRow, wireRow; // the Snares switch and Wire Tension (snares only)
     std::unique_ptr<TuneRow> hoopsRow;           // the Snare's HOOPS switch (the Snare only)
+    std::unique_ptr<FooterButton> kitMainButton, kit2Button;   // MOCKUP: the KIT page's two kits
     std::unique_ptr<TuneRow> headsRow;           // HEADS, STANDARD / CALFTONE: last in every drum's section
     std::unique_ptr<TuneRow> tomHoopsRow;        // the toms' HOOPS, DIE-CAST / PURPLEHEART, above HEADS
     std::unique_ptr<TuneRow> beaterRow;          // a bass drum's BEATER, PLASTIC / FELT, under HEADS
