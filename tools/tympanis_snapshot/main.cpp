@@ -155,8 +155,9 @@ int main (int argc, char** argv)
         std::vector<juce::RangedAudioParameter*> set;
         for (const char* id : { "snare1_hoops", "tom2_hoops", "tom6_hoops", "snare1_heads", "kick2_heads", "tom2_heads", "tom6_heads", "kick2_beater" })
             if (auto* q = processor.params.getParameter (id)) { q->setValueNotifyingHost (1.0f); set.push_back (q); }
-        for (const char* id : { "tom2_size", "tom6_size" })   // the toms at their shallowest
-            if (auto* q = processor.params.getParameter (id)) { q->setValueNotifyingHost (0.0f); set.push_back (q); }
+        // Floor Tom 2 at its shallowest (10"), Tom 2 one step deeper than its shallowest (6"; Kris, 2026-12-06)
+        if (auto* q = processor.params.getParameter ("tom6_size")) { q->setValueNotifyingHost (0.0f); set.push_back (q); }
+        if (auto* q = processor.params.getParameter ("tom2_size")) { q->setValueNotifyingHost (q->convertTo0to1 (6.0f)); set.push_back (q); }   // inches
         auto e = open (Content::kitPage, drumOf ("tom2"));
         save (*e, dir.getChildFile (juce::String (std::getenv ("TYMPANIS_MOCK_KIT2")) == "2" ? "kit2-b.png" : "kit2.png"));
         auto f = open (Content::drumPage, drumOf ("tom2"));

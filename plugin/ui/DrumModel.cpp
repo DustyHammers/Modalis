@@ -2297,7 +2297,9 @@ const std::vector<KitItem>& kitLayout()
         const double kr = b ? 9 : 11;      // 18" or 22" across
         it.push_back ({ 1, { Kind::kick, { 13.8, 7, kr + 0.5 }, { -std::sin (vk), -std::cos (vk), 0 }, kr, 18, 10 }, 0 });
         it.push_back ({ 2, { Kind::snare, { 0, -14, 25 }, lean (0.1, 0), 7, 6.5, 8 }, 0 });
-        it.push_back ({ 5, { Kind::tom, { 1.5, 16, 35.5 - (11 - kr) }, lean (0.45, -0.02), 6, 9, 6 }, -25 });   // Tom 2 (12 x 9)
+        // Tom 2 (12 x 9): 4" lower than the main kit's toms, its head turned about 1" more to the right
+        // and about 1" nearer level with the floor across its 12" (Kris, 2026-12-06)
+        it.push_back ({ 5, { Kind::tom, { 1.5, 16, 31.5 - (11 - kr) }, lean (0.36, 0.06), 6, 9, 6 }, -25 });
         // Floor Tom 2 (18 x 16) where Floor Tom 1 stands; drawn 6" deeper in B so its shallowest Size reads 8"
         it.push_back ({ 9, { Kind::floor, { 29, -1, 21.5 }, { -0.12, -0.08, 1.0 }, 9, b ? 14 : 16, 8 }, 0 });
         return it;
