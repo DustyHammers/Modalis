@@ -539,7 +539,7 @@ int main (int argc, char** argv)
             std::printf ("  %s  DRUM page buttons: %s\n", ok ? "ok  " : "FAIL", what);
             if (! ok) ++failures;
         };
-        const juce::Point<int> tuning (199, 509), velmap (199, 559);
+        const juce::Point<int> tuning (174, 514), velmap (174, 592);
         bool ok = press (tuning) && processor.editorPage() == Content::tuningPage;
         ok = ok && press (tuning) && processor.editorPage() == Content::drumPage;
         expect (ok, "TUNING  > opens the tuning view; pressed again, the DRUM page");

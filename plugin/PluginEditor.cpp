@@ -23,8 +23,14 @@ constexpr float kNoteValueSpacing = 1.0f;
 constexpr float kPopupSpacing = 2.5f;
 
 // The pages' common parts (as the approved mockups).
-const juce::Rectangle<int> kDrumBox (61, 371, 277, 62);
-const juce::Rectangle<int> kTuneButton (61, 490, 277, 38), kVelMapButton (61, 540, 277, 38);
+// The DRUM page's and tuning view's left column (Kris, 2026-12-06, mockup approved): the drum box and the
+// TUNING / VELOCITY MAP buttons left-aligned on the title's x 36, the DRUM label and the spec line centred
+// over the box; label, box, spec line and buttons 40 apart (the drum box was at 61,371, the label at 348,
+// the spec line at 452, the buttons at 490 and 540). The tuning view's small drum under them: WireView.cpp.
+const juce::Rectangle<int> kDrumBox (36, 342, 277, 62);
+const juce::Rectangle<int> kTuneButton (36, 495, 277, 38), kVelMapButton (36, 573, 277, 38);
+constexpr float kDrumLabelY = 290.0f, kSpecLineY = 444.0f;     // their ink tops
+constexpr float kLeftColumnMidX = 36.0f + 277.0f * 0.5f;       // the box's middle
 // The TUNING page's left column (Kris, 2026-11-27): the DRUM box (with its label), the spec line and
 // the small drum spaced evenly between the tabs (their line at y 234) and the logo (ink from y 935),
 // about 97 apart; the DRUM page keeps the column as it was.
@@ -1827,7 +1833,7 @@ Content::Content (TympanisProcessor& p)
         x += w + kTabGap;
     }
 
-    drumBox = std::make_unique<DropdownBox> (assets, juce::Point<float> { 306.0f - (float) kDrumBox.getX(), 398.0f - (float) kDrumBox.getY() },
+    drumBox = std::make_unique<DropdownBox> (assets, juce::Point<float> { 245.0f, 27.0f }, // the arrow, in the box
                                              DropdownBox::Align::centre);
     drumBox->setBounds (kDrumBox);
     drumBox->onClick = [this] { openDrumMenu(); };
@@ -2275,7 +2281,7 @@ void Content::refresh()
         drumView->setDepths (depthOff);
         kitView->setDepths (depthOff);
         smallView->setDepths (depthOff);
-        repaint (juce::Rectangle<int> (0, 430, 400, 40)); // the spec line
+        repaint (juce::Rectangle<int> (0, (int) kSpecLineY - 22, 400, 40)); // the spec line
     }
     // the SNARES switches: the throw-offs' levers follow
     std::array<bool, kDrums.size()> snaresOff {};
@@ -2846,9 +2852,9 @@ void Content::paintCommon (juce::Graphics& g)
                      palette::label);
     if (page == drumPage || page == tuningPage)
     {
-        drawAt (g, assets.font (kHeaderSize, 3.45f), "DRUM", 199.5f, 348.0f, palette::label, Anchor::centre);
+        drawAt (g, assets.font (kHeaderSize, 3.45f), "DRUM", kLeftColumnMidX, kDrumLabelY, palette::label, Anchor::centre);
         drawAt (g, assets.font (kRowSize, 2.4f), drumSpecLine (drum, kDrums[(size_t) drum].depth || piccoloChosen (drum) ? kDrums[(size_t) drum].depthIn + shownDepthOff[(size_t) drum] : -1.0),
-                199.5f, 452.0f, palette::secondary, Anchor::centre);
+                kLeftColumnMidX, kSpecLineY, palette::secondary, Anchor::centre);
     }
     if (! logoPath.isEmpty())
     {
