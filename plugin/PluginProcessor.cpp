@@ -288,6 +288,7 @@ TympanisProcessor::TympanisProcessor()
         {
             kit.drum(d).setVelRangeDb(kVelRangeDb);
             kit.drum(d).setLayerBlend(true);    // smooth between velocity layers (Kris, 2026-11-27)
+            kit.drum(d).setRimRing(Drum::kRimRing);   // rim shots drive the drum harder (Kris, 2026-12-05)
         }
         applyRowTrims(-1, 0.0);
         // Snare Wire Tension: the wires' share of each mode's damping, from the snares-off model

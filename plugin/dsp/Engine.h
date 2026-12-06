@@ -80,6 +80,14 @@ public:
     // woodHoopsTrimDb() down, so it is about as loud as the die-cast one at any velocity (it was
     // chosen loudness-matched). The rim shot and the head: kWoodTone below. Off is bit-identical to before.
     static constexpr double kWoodClickF = 0.6, kWoodClickDecay = 0.5, kWoodContact = 1.8, kWoodKnock = 3.0, kWoodBright = 0.6;
+    // A rim shot hit right drives the drum harder than the recordings show (Kris, 2026-12-05, render
+    // rims_*_A_louder_ring, "rimshots are the loudest most powerful articulation"): every rim shot,
+    // die-cast or wood, puts kRimRing x the energy's amplitude into the drum's ring, its partials but
+    // the hoop's own (rim-only, from 1.2 kHz) and its wires' noise; the crack, pulses and burst as
+    // recorded; the head's decay unchanged (a harder hit, not a longer-ringing head). Plugin only
+    // (setRimRing; the engine as ported plays the rim shots as recorded, 1).
+    static constexpr double kRimRing = 1.125;
+    void setRimRing(double g) { rimRing_ = g; }
     static constexpr double kWoodKnockF[5] = { 240, 395, 610, 880, 1270 };    // Hz
     static constexpr double kWoodKnockD[5] = { 62, 78, 98, 130, 170 };        // decay rates, 1/s (40-110 ms)
     static constexpr double kWoodKnockA[5] = { 0.30, 0.26, 0.20, 0.14, 0.10 };
@@ -265,6 +273,7 @@ private:
     const KitData* kit_ = nullptr;
     double sr_ = 44100;
     bool restrike_ = true, variation_ = true, noiseless_ = false, layerBlend_ = false, wood_ = false;
+    double rimRing_ = 1.0;   // setRimRing
     const WoodTone* wt_ = &kWoodTone;
     // the head type and the felt beater (setCalf, setFeltBeater), from the next hit
     bool calf_ = false, felt_ = false;
