@@ -153,10 +153,12 @@ int main (int argc, char** argv)
     {
         // MOCKUP (scratch/kit2-mockup): the second kit with its defaults: wood hoops, Calftone heads
         std::vector<juce::RangedAudioParameter*> set;
-        for (const char* id : { "snare1_hoops", "tom2_hoops", "tom5_hoops", "snare1_heads", "kick2_heads", "tom2_heads", "tom5_heads" })
+        for (const char* id : { "snare1_hoops", "tom2_hoops", "tom6_hoops", "snare1_heads", "kick2_heads", "tom2_heads", "tom6_heads", "kick2_beater" })
             if (auto* q = processor.params.getParameter (id)) { q->setValueNotifyingHost (1.0f); set.push_back (q); }
+        for (const char* id : { "tom2_size", "tom6_size" })   // the toms at their shallowest
+            if (auto* q = processor.params.getParameter (id)) { q->setValueNotifyingHost (0.0f); set.push_back (q); }
         auto e = open (Content::kitPage, drumOf ("tom2"));
-        save (*e, dir.getChildFile ("kit2.png"));
+        save (*e, dir.getChildFile (juce::String (std::getenv ("TYMPANIS_MOCK_KIT2")) == "2" ? "kit2-b.png" : "kit2.png"));
         auto f = open (Content::drumPage, drumOf ("tom2"));
         save (*f, dir.getChildFile ("kit2-drum-tom2.png"));
         auto k = open (Content::drumPage, drumOf ("kick2"));

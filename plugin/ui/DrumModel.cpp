@@ -1,6 +1,7 @@
 #include "DrumModel.h"
 
 #include <cstdlib>
+#include <string>
 
 #include <memory>
 #include <mutex>
@@ -2285,15 +2286,20 @@ bool mockKit2()
 const std::vector<KitItem>& kitLayout()
 {
     // MOCKUP (scratch/kit2-mockup, Kris 2026-12-06): the second kit, jazz: the Snare, the right bass
-    // drum (Kick 2) turned to face nearer the centre, Tom 2 in Tom 3's place, Floor Tom 1
+    // drum (Kick 2) turned to face nearer the centre, Tom 2 a little left of Tom 3's place, Floor
+    // Tom 2 in Floor Tom 1's place (the toms at their shallowest by their Size). TYMPANIS_MOCK_KIT2=2:
+    // as it could be with the asked-for ranges: Kick 2 at 18" across, Floor Tom 2 down to 8" deep.
     static const std::vector<KitItem> kit2 = [] {
+        const bool b = std::getenv ("TYMPANIS_MOCK_KIT2") != nullptr && std::string (std::getenv ("TYMPANIS_MOCK_KIT2")) == "2";
         std::vector<KitItem> it;
         auto lean = [] (double f, double s) { return V3 { s, -f, 1.0 }; };
         const double vk = 6 * kPi / 180;   // was 20 degrees in the main kit's V
-        it.push_back ({ 1, { Kind::kick, { 13.8, 7, 11.5 }, { -std::sin (vk), -std::cos (vk), 0 }, 11, 18, 10 }, 0 });
+        const double kr = b ? 9 : 11;      // 18" or 22" across
+        it.push_back ({ 1, { Kind::kick, { 13.8, 7, kr + 0.5 }, { -std::sin (vk), -std::cos (vk), 0 }, kr, 18, 10 }, 0 });
         it.push_back ({ 2, { Kind::snare, { 0, -14, 25 }, lean (0.1, 0), 7, 6.5, 8 }, 0 });
-        it.push_back ({ 5, { Kind::tom, { 6.5, 16, 35.5 }, lean (0.45, -0.05), 6, 9, 6 }, -25 });   // Tom 2 (12 x 9) where Tom 3 sits
-        it.push_back ({ 8, { Kind::floor, { 27.5, -1, 20.5 }, { -0.12, -0.08, 1.0 }, 8, 16, 8 }, 0 });
+        it.push_back ({ 5, { Kind::tom, { 1.5, 16, 35.5 - (11 - kr) }, lean (0.45, -0.02), 6, 9, 6 }, -25 });   // Tom 2 (12 x 9)
+        // Floor Tom 2 (18 x 16) where Floor Tom 1 stands; drawn 6" deeper in B so its shallowest Size reads 8"
+        it.push_back ({ 9, { Kind::floor, { 29, -1, 21.5 }, { -0.12, -0.08, 1.0 }, 9, b ? 14 : 16, 8 }, 0 });
         return it;
     }();
     if (mockKit2())
