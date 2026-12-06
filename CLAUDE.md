@@ -25,7 +25,7 @@ Tympanis (working name) is a physically modelled drum instrument (macOS VST3 + A
 | `resources/models/` | The 19 locked kit models (modal data per articulation and velocity layer): the 17 fitted ones and the Popcorn Snare's and the piccolo's (Snare 3) wires-off models derived from them (`tools/snares_off.py`) |
 | `resources/bake/` | Baked kit for the C++ engine (`tools/bake_kit.py`), packed into the plugin (`tools/pack_bake`) |
 | `plugin/dsp/` | C++ engine, no JUCE (`Engine.h`, `KitData.h`, `Filters.h`, `Json.h`, `Shell.h`) |
-| `plugin/` | JUCE processor (`PluginProcessor.*`), editor (`PluginEditor.*`), drums and note rows (`KitMap.h`), packed bake format (`PackedBake.*`, from Cymbalis) |
+| `plugin/` | JUCE processor (`PluginProcessor.*`), editor (`PluginEditor.*`), drums and note rows (`KitMap.h`), the drums' velocity maps (`VelocityMap.h`), packed bake format (`PackedBake.*`, from Cymbalis) |
 | `plugin/ui/` | Editor assets loader, wireframe drums (`DrumModel`), their rasteriser (`WireRaster`) and view (`WireView`) |
 | `resources/ui/` | Editor background, knob filmstrip, fonts (OFL) |
 | `third_party/dhpool/` | Cymbalis's shared job pool, copied unchanged (`SOURCE.md`); never edited here |

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "KitMap.h"
+#include "VelocityMap.h"
 #include "dsp/Engine.h"
 #include "JobPool.h"
 
@@ -90,6 +91,14 @@ public:
     bool popHit(HitEvent& e) noexcept;
     void clearHits() noexcept; // the editor, when it opens: drops what waited without one
 
+    // Each drum's VELOCITY MAP (VelocityMap.h; Kris, 2026-12-06): saved with the session, not
+    // parameters. Set and read on the message thread; setVelocityMap sanitises the map and fills
+    // the tables the audio thread reads at each strike (no locks there). velocityMapVersion counts
+    // changes (the editor's window follows a map loaded with a session).
+    tympanis::VelocityMap getVelocityMap(int drum) const;
+    void setVelocityMap(int drum, tympanis::VelocityMap m);
+    int velocityMapVersion() const noexcept { return velMapVersion.load(); }
+
     // Editor state, saved with the session (not host parameters): the page shown (0 DRUM,
     // 1 KIT, 2 TUNING, 3 SETTINGS), the selected drum (KitMap.h index), the shells' finish (0 British
     // Racing Green, 1 Antique Maple, 2 Brown Fade, 3 Violet Shade: a look, not a sound) and the editor's size (0 x 0: never set).
@@ -154,7 +163,6 @@ private:
         std::atomic<float>* level = nullptr;
         std::atomic<float>* pan = nullptr;
         std::atomic<float>* velSens = nullptr;     // read at each strike
-        std::atomic<float>* rimByVel = nullptr;    // Rim Shots by Velocity, read at each strike; null without a rim shot
         std::atomic<float>* snares = nullptr;      // the Snares On/Off switch, read at each strike; null without one
         std::atomic<float>* wire = nullptr;        // Snare Wire Tension; null without snares
         std::atomic<float>* hoops = nullptr;       // Snare Wood Hoops; the Snare only
@@ -164,6 +172,22 @@ private:
         float last[13] {};                         // tune, lug, decay, strike, size, wire tension, shell, hoops, snares, beater height, hit variation, heads, beater as last applied
     };
     std::array<DrumParams, tympanis::kDrums.size()> drumParams {};
+
+    // The velocity maps (message thread, under velMapLock) and, for the audio thread, their curves
+    // at each velocity 1 .. 127: the strength (0 .. 1, before Velocity Sensitivity), the strike
+    // offset, the rim shot's threshold (0 off). strengthOn / strikeOn: false while the curve is
+    // standard, so a standard map plays exactly as before it existed.
+    struct VelTables
+    {
+        std::array<std::atomic<float>, 128> strength {};
+        std::array<std::atomic<float>, 128> strike {};
+        std::atomic<bool> strengthOn { false }, strikeOn { false };
+        std::atomic<int> rimFrom { 0 };
+    };
+    std::array<tympanis::VelocityMap, tympanis::kDrums.size()> velMaps {};
+    std::array<VelTables, tympanis::kDrums.size()> velTables {};
+    juce::CriticalSection velMapLock;
+    std::atomic<int> velMapVersion { 0 };
     std::atomic<float>* buzzParam = nullptr;
     std::atomic<float>* mainParam = nullptr;
     float lastBuzz = -1;

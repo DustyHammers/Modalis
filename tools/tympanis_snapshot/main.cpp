@@ -25,7 +25,13 @@
 //   kit-calftone.png, tuning-kick1-calftone.png, drum-kick1-calftone.png, drum-tom3-calftone.png,
 //   tuning-snare1-calftone.png: HEADS at CALFTONE on the toms, kicks and Snare (the Popcorn Snare,
 //                           gong drum and octobans Standard), the kicks' BEATER at FELT
-//   settings-velocity.png   SETTINGS scrolled to the end: VELOCITY (the Snare's and Tom 3's RIM SHOT AT 120+ on, Tom 3 at 70 %)
+//   settings-velocity.png   SETTINGS scrolled to the end: VELOCITY (Tom 3 at 70 %)
+//   drum-snare1-velmap.png  DRUM page, the Snare's VELOCITY MAP window open: an example map (soft hits near
+//                           the edge, lifted; the centre by 88; rim shots from 112), a strength point selected
+//   drum-tom3-velmap.png    the same, Tom 3's standard map (today's behaviour), VELOCITY MAP  < lit
+//   drum-kick1-velmap.png   the same, Kick 1: HIT STRENGTH only (no Strike Position, no rim shot)
+//   and drives Tom 3's VELOCITY MAP window with the mouse (adding, dragging, removing points, the
+//   rim-shot handle, RESET, the X), printing ok / FAIL for each
 //   settings-scroll-mid.png SETTINGS scrolled part way: the MIDI MAP and VELOCITY cut cleanly under the header
 //   kit-toms-shallow.png    KIT page, Toms 1-4 at their shallowest (Size -4"): lower on the kicks
 //   drum-tom1-shallow.png   DRUM page, Tom 1 at 6" deep
@@ -337,16 +343,14 @@ int main (int argc, char** argv)
         // then Brown Fade, then Violet Shade: the pages follow it
         auto e = open (Content::settingsPage, drumOf ("tom3"));
         save (*e, dir.getChildFile ("settings.png"));
-        // scrolled to VELOCITY (the Snare's and Tom 3's RIM SHOT AT 120+ on, Tom 3 at 70 %), then part way
-        processor.params.getParameter ("snare1_rim_by_vel")->setValueNotifyingHost (1.0f);
-        processor.params.getParameter ("tom3_rim_by_vel")->setValueNotifyingHost (1.0f);
+        // scrolled to VELOCITY (Tom 3 at 70 %), then part way
         processor.params.getParameter ("tom3_vel_sens")->setValueNotifyingHost (0.7f);
         e->content().setSettingsScroll (e->content().settingsScrollMax());
         save (*e, dir.getChildFile ("settings-velocity.png"));
         e->content().setSettingsScroll (263);
         save (*e, dir.getChildFile ("settings-scroll-mid.png"));
         e->content().setSettingsScroll (0);
-        for (auto* id : { "snare1_rim_by_vel", "tom3_rim_by_vel", "tom3_vel_sens" })
+        for (auto* id : { "tom3_vel_sens" })
             processor.params.getParameter (id)->setValueNotifyingHost (processor.params.getParameter (id)->getDefaultValue());
         // the MIDI MAP: a grid note menu open (the Snare's rim shot), the PRESET list
         for (int r = 0; r < (int) tympanis::kRows.size(); ++r)
@@ -391,6 +395,95 @@ int main (int argc, char** argv)
         auto es = open (Content::settingsPage, drumOf ("snare1"));
         save (*es, dir.getChildFile ("settings-own-channel.png"));
         processor.setMidiChannel (10);
+    }
+    {
+        // the VELOCITY MAP window: the Snare's example map, Tom 3's standard one, Kick 1's
+        tympanis::VelocityMap m;
+        m.strength = { { 1, 48 }, { 64, 92 }, { 127, 127 } };
+        m.strike = { { 1, 0.45f }, { 38, 0.37f }, { 88, -0.19f }, { 127, -0.23f } }; // round the knob's 0.35
+        m.rimFrom = 112;
+        processor.setVelocityMap (drumOf ("snare1"), m);
+        auto e = open (Content::drumPage, drumOf ("snare1"));
+        e->content().setVelocityMapOpen (true);
+        save (*e, dir.getChildFile ("drum-snare1-velmap.png"));
+        auto et = open (Content::drumPage, drumOf ("tom3"));
+        et->content().setVelocityMapOpen (true);
+        save (*et, dir.getChildFile ("drum-tom3-velmap.png"));
+        auto ek = open (Content::drumPage, drumOf ("kick1"));
+        ek->content().setVelocityMapOpen (true);
+        save (*ek, dir.getChildFile ("drum-kick1-velmap.png"));
+        processor.setVelocityMap (drumOf ("snare1"), {});
+    }
+    {
+        // the window with the mouse (Tom 3, Strike Position 0.35, Velocity Sensitivity 100 %): the
+        // lanes at x 150 .. 680 (velocity 1 .. 127), HIT STRENGTH y 104 .. 284, STRIKE POSITION 326 .. 506
+        auto e = open (Content::drumPage, drumOf ("tom3"));
+        e->content().setVelocityMapOpen (true);
+        auto* w = e->content().velocityMapWindowForTest();
+        auto src = juce::Desktop::getInstance().getMainMouseSource();
+        const auto X = [] (float v) { return 150.0f + (v - 1.0f) / 126.0f * 530.0f; };
+        const auto ev = [&] (juce::Point<float> p, juce::Point<float> down, int clicks, bool dragged) {
+            return juce::MouseEvent (src, p, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, w, w,
+                                     juce::Time::getCurrentTime(), down, juce::Time::getCurrentTime(), clicks, dragged);
+        };
+        const auto click = [&] (juce::Point<float> p) { w->mouseDown (ev (p, p, 1, false)); w->mouseUp (ev (p, p, 1, false)); };
+        const auto doubleClick = [&] (juce::Point<float> p) {
+            click (p);
+            w->mouseDown (ev (p, p, 2, false));
+            w->mouseDoubleClick (ev (p, p, 2, false));
+            w->mouseUp (ev (p, p, 2, false));
+        };
+        const auto dragTo = [&] (juce::Point<float> from, juce::Point<float> to) {
+            w->mouseDown (ev (from, from, 1, false));
+            w->mouseDrag (ev (to, from, 1, true));
+            w->mouseUp (ev (to, from, 1, true));
+        };
+        const int t3 = drumOf ("tom3");
+        const auto expect = [&] (bool ok, const char* what) {
+            std::printf ("  %s  velocity map window: %s\n", ok ? "ok  " : "FAIL", what);
+            if (! ok) ++failures;
+        };
+        // double-click in STRIKE POSITION at velocity 64 near the edge (0.95 at y 326): a point there
+        doubleClick ({ X (64.0f), 326.0f + 180.0f * 0.1f });
+        auto m = processor.getVelocityMap (t3);
+        expect (m.strike.size() == 3 && tympanis::sameValue (m.strike[1].x, 64.0f) && std::abs (0.35f + m.strike[1].y - 0.855f) < 0.01f,
+                "double-click adds a strike point where clicked (velocity 64, 0.855)");
+        // drag it to velocity 80, the centre
+        dragTo ({ X (64.0f), 326.0f + 180.0f * 0.1f }, { X (80.0f), 506.0f });
+        m = processor.getVelocityMap (t3);
+        expect (m.strike.size() == 3 && tympanis::sameValue (m.strike[1].x, 80.0f) && std::abs (0.35f + m.strike[1].y) < 0.01f,
+                "dragging moves it (velocity 80, the centre)");
+        // the end point at 127 moves up and down only
+        dragTo ({ X (127.0f), 326.0f + 180.0f * (1.0f - 0.35f / 0.95f) }, { X (100.0f), 326.0f });
+        m = processor.getVelocityMap (t3);
+        expect (tympanis::sameValue (m.strike.back().x, 127.0f) && std::abs (0.35f + m.strike.back().y - 0.95f) < 0.01f,
+                "the end at 127 stays at 127, dragged to the edge");
+        // double-click the middle point: removed; double-click an end: stays
+        doubleClick ({ X (80.0f), 506.0f });
+        doubleClick ({ X (1.0f), 326.0f + 180.0f * (1.0f - 0.35f / 0.95f) });
+        m = processor.getVelocityMap (t3);
+        expect (m.strike.size() == 2, "double-click removes a middle point, not an end");
+        // HIT STRENGTH: add at 32, drag it up to 96 (y for 96: 284 - 95/126 x 180)
+        doubleClick ({ X (32.0f), 284.0f - 31.0f / 126.0f * 180.0f });
+        dragTo ({ X (32.0f), 284.0f - 31.0f / 126.0f * 180.0f }, { X (32.0f), 284.0f - 95.0f / 126.0f * 180.0f });
+        m = processor.getVelocityMap (t3);
+        expect (m.strength.size() == 3 && tympanis::sameValue (m.strength[1].x, 32.0f) && std::abs (m.strength[1].y - 96.0f) < 0.6f,
+                "a strength point added at 32 and dragged up plays velocity 32 as 96");
+        // the rim-shot threshold: off, its handle parked over 127; dragged to 100, then out past 127
+        dragTo ({ X (127.0f), 104.0f - 8.0f }, { X (100.0f), 200.0f });
+        const int on = processor.getVelocityMap (t3).rimFrom;
+        dragTo ({ X (100.0f), 104.0f - 8.0f }, { X (127.0f) + 20.0f, 200.0f });
+        expect (on == 100 && processor.getVelocityMap (t3).rimFrom == 0, "the threshold handle drags in (100) and out past 127 (off)");
+        // HIT STRENGTH's point at 127 is still grabbed under the parked handle
+        dragTo ({ X (127.0f), 104.0f + 2.0f }, { X (127.0f), 104.0f + 90.0f });
+        m = processor.getVelocityMap (t3);
+        expect (processor.getVelocityMap (t3).rimFrom == 0 && m.strength.back().y < 70.0f, "HIT STRENGTH's end at 127 is grabbed under the parked handle");
+        // RESET: standard
+        click ({ 680.0f - 66.0f, 636.0f - 41.0f });
+        expect (processor.getVelocityMap (t3).isStandard(), "RESET puts the standard map back");
+        // the X closes it
+        click ({ 740.0f - 40.0f, 37.0f });
+        expect (! e->content().velocityMapOpen(), "the X closes it");
     }
     return failures == 0 ? 0 : 1;
 }

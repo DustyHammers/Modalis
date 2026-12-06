@@ -28,6 +28,7 @@ class MiniSwitch;
 class GridSlider;
 class FinishButton;
 class PresetBox;
+class VelocityMapWindow;
 
 class Content final : public juce::Component, private juce::Slider::Listener
 {
@@ -46,6 +47,10 @@ public:
     // fromPlay: selected by playing it on the KIT page: not highlighted there (Kris, 2026-11-28)
     void selectDrum (int drum, bool fromPlay = false);
     void setFinish (int finish); // 0 green, 1 natural maple
+    // The DRUM page's VELOCITY MAP window (Kris, 2026-12-06): VELOCITY MAP  > opens it in the drum's place
+    void setVelocityMapOpen (bool open);
+    bool velocityMapOpen() const noexcept { return velMapOpen; }
+    juce::Component* velocityMapWindowForTest() const;   // tools/tympanis_snapshot: drives it with the mouse
 
     // Called by the editor's timer: hits, notes learnt on the audio thread, the LEARN pulse.
     void refresh();
@@ -128,6 +133,9 @@ private:
     std::array<std::unique_ptr<NoteBox>, kMaxRows> noteBoxes;
     std::vector<int> drumRows; // the selected drum's rows (kRows indices), shown in this order
     std::array<int, kMaxRows> shownNotes {};
+    std::unique_ptr<FooterButton> velMapButton;
+    std::unique_ptr<VelocityMapWindow> velMapWindow;
+    bool velMapOpen = false;
 
     // SETTINGS page: the two finishes, each a box with Tom 3 drawn in it; a click chooses
     int finish = 0;
@@ -140,10 +148,8 @@ private:
     std::unique_ptr<PresetBox> presetBox;
     std::unique_ptr<FooterButton> saveAsButton;
     // SETTINGS: the VELOCITY section under MIDI MAP (Kris, 2026-11-30, mockup 2): each drum's VELOCITY
-    // SENSITIVITY and, on the drums with a rim shot, RIM SHOT AT 120+ (null elsewhere)
+    // SENSITIVITY (RIM SHOT AT 120+ beside it until 2026-12-06: the velocity map's threshold now)
     std::vector<std::unique_ptr<GridSlider>> gridVel;
-    std::vector<std::unique_ptr<MiniSwitch>> gridRim;
-    std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> gridRimAttachments;
     // The SETTINGS page scrolls under the header: its components sit in settingsPane, which clips
     // them at its edges; each one's place on the unscrolled page (design units)
     std::unique_ptr<juce::Component> settingsPane;

@@ -12,9 +12,9 @@ namespace
 constexpr float kHeaderSize = 17.1f;
 constexpr float kRowSize = 15.6f;
 // SETTINGS (Kris, 2026-11-30, mockup 2): the VELOCITY section under MIDI MAP, a row per drum 30 apart
-// (VELOCITY SENSITIVITY, RIM SHOT AT 120+); the page scrolls under the header, from y kSettingsTop,
+// (VELOCITY SENSITIVITY; RIM SHOT AT 120+ until 2026-12-06); the page scrolls under the header, from y kSettingsTop,
 // its content kSettingsHeight tall
-constexpr int kVelBandY = 974, kVelRowY = 1066, kVelSliderX = 700, kVelSliderW = 380, kVelRimX = 1300;
+constexpr int kVelBandY = 974, kVelRowY = 1066, kVelSliderX = 700, kVelSliderW = 380;
 constexpr int kSettingsTop = 84, kSettingsHeight = 1546, kSettingsLeft = 430;
 constexpr float kScrollBarX = 1516.0f, kScrollBarTop = 100.0f, kScrollBarBottom = 1186.0f;
 constexpr float kBoxValueSpacing = 3.2f;
@@ -921,10 +921,13 @@ public:
         setTitle (t);
     }
     std::function<void()> onClick;
+    void setText (const juce::String& t) { text = t; setTitle (t); repaint(); }
+    // lit: outlined in bronze, its text brighter (VELOCITY MAP  < while its window is open)
+    void setLit (bool l) { lit = l; repaint(); }
     void paint (juce::Graphics& g) override
     {
-        drawBoxOutline (g, getLocalBounds(), isMouseButtonDown() ? palette::openOutline : (isMouseOver() ? palette::bronze : palette::boxOutline));
-        drawValue (g, assets.font (kRowSize, 2.6f), text, getLocalBounds().toFloat(), palette::label);
+        drawBoxOutline (g, getLocalBounds(), isMouseButtonDown() ? palette::openOutline : (isMouseOver() || lit ? palette::bronze : palette::boxOutline));
+        drawValue (g, assets.font (kRowSize, 2.6f), text, getLocalBounds().toFloat(), lit ? palette::openOutline : palette::label);
     }
     void mouseEnter (const juce::MouseEvent&) override { repaint(); }
     void mouseExit (const juce::MouseEvent&) override { repaint(); }
@@ -939,52 +942,7 @@ public:
 private:
     const Assets& assets;
     juce::String text;
-};
-
-// =====================================================================================
-// The DRUM page's small switch under VELOCITY SENSITIVITY (Kris, 2026-11-29): Rim Shots by
-// Velocity, its label and a slide; a click anywhere on it flips it.
-class MiniSwitch final : public juce::ToggleButton
-{
-public:
-    MiniSwitch (const Assets& a, const char* t) : assets (a), text (t)
-    {
-        setMouseCursor (juce::MouseCursor::PointingHandCursor);
-        setTitle (t);
-    }
-    void paintButton (juce::Graphics& g, bool over, bool) override
-    {
-        // the TUNING page's switch (SNARES), shorter: its track, the bronze fill to the thumb, OFF / ON under it
-        const auto f = assets.font (12.5f, 2.0f);
-        // with no label (the SETTINGS page's): the slide alone, centred, no OFF / ON
-        const bool bare = text.isEmpty();
-        const float slideW = 44.0f, r = 7.0f, gap = bare ? 0.0f : 14.0f, cy = bare ? (float) getHeight() * 0.5f : 14.0f;
-        const float labelW = bare ? 0.0f : inkBounds (f, text).getWidth();
-        const float x0 = ((float) getWidth() - (labelW + gap + slideW)) * 0.5f;
-        const bool on = getToggleState();
-        drawInkText (g, f, text, { x0, cy - inkBounds (f, "H").getHeight() * 0.5f + inkBounds (f, text).getY() - inkBounds (f, "H").getY() },
-                     on || over ? palette::label : palette::secondary);
-        const float sx = x0 + labelW + gap, ex = sx + slideW;
-        g.setColour (palette::rowOutline);
-        g.fillRoundedRectangle ({ sx, cy - 2.0f, slideW, 4.0f }, 2.0f);
-        const float tx = on ? ex : sx;
-        if (on)
-        {
-            g.setColour (palette::bronze);
-            g.fillRoundedRectangle ({ sx, cy - 2.0f, slideW, 4.0f }, 2.0f);
-        }
-        g.setColour (isMouseButtonDown() ? palette::label : palette::openOutline);
-        g.fillEllipse (tx - r, cy - r, 2 * r, 2 * r);
-        if (bare)
-            return;
-        const auto ends = assets.font (10.5f, 1.6f);
-        drawAt (g, ends, "OFF", sx, cy + 12.0f, palette::secondary);
-        drawAt (g, ends, "ON", ex, cy + 12.0f, palette::secondary, Anchor::right);
-    }
-
-private:
-    const Assets& assets;
-    juce::String text;
+    bool lit = false;
 };
 
 // =====================================================================================
@@ -1332,6 +1290,391 @@ const std::array<TuneRow::Spec, 2> kKitTuneSpecs { {
 } // namespace
 
 // =====================================================================================
+// The VELOCITY MAP window (Kris, 2026-12-06, mockups approved): the selected drum's map (VelocityMap.h)
+// in the drum's place on the DRUM page. Two lanes on one velocity axis: HIT STRENGTH (the velocity the
+// drum is struck with, after its VELOCITY SENSITIVITY, which bends the whole curve; the dotted diagonal
+// is as played) over STRIKE POSITION (CENTER .. EDGE, the Strike Position knob moving the whole curve;
+// not on the bass drums). The rim-shot threshold, dashed through both, its handle on top, parked at the
+// right edge when off (drag it in; out past 127 turns it off); right of it the lanes are shaded and the
+// strike curve dimmed (a rim shot is played at the rim). Drag a point; double-click to add one or to
+// remove one (the ends at 1 and 127 stay, up and down only); RESET: today's behaviour.
+class VelocityMapWindow final : public juce::Component, private juce::Timer
+{
+public:
+    VelocityMapWindow (const Assets& a, TympanisProcessor& p) : assets (a), processor (p) {}
+    std::function<void()> onClose;
+
+    void setDrum (int d)
+    {
+        drum = d;
+        map = processor.getVelocityMap (d);
+        shownVersion = processor.velocityMapVersion();
+        sel = {};
+        drag = Drag::none;
+        repaint();
+    }
+    // for tools/tympanis_snapshot: a point selected, as after a click on it
+    void selectForTest (int lane, int index) { sel = { lane, index }; repaint(); }
+
+    void visibilityChanged() override
+    {
+        if (isVisible()) startTimerHz (30);
+        else stopTimer();
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto b = getLocalBounds();
+        g.setColour (juce::Colour (0xff121110));
+        g.fillRect (b);
+        drawBoxOutline (g, b, palette::boxOutline, 1);
+        drawInkText (g, assets.font (kHeaderSize, 3.3f), "VELOCITY MAP", { 34.0f, 30.0f }, palette::label);
+        drawInkText (g, assets.font (kRowSize, 2.4f), drumTitle (drum), { 238.0f, 31.0f }, palette::secondary);
+        {
+            const auto c = closeArea().toFloat().getCentre();
+            g.setColour (closeOver ? palette::openOutline : palette::label);
+            g.drawLine (c.x - 7.0f, c.y - 7.0f, c.x + 7.0f, c.y + 7.0f, 1.5f);
+            g.drawLine (c.x - 7.0f, c.y + 7.0f, c.x + 7.0f, c.y - 7.0f, 1.5f);
+        }
+        const auto endFont = assets.font (kRowSize, 2.0f);
+        for (int lane = 0; lane < lanes(); ++lane)
+            paintLane (g, lane);
+
+        // the rim-shot threshold through the lanes
+        if (hasRim())
+        {
+            const auto top = laneArea (0), bottom = laneArea (lanes() - 1);
+            const float tx = thresholdX();
+            juce::Path h;
+            h.addTriangle (tx - 8.0f, top.getY() - 13.0f, tx + 8.0f, top.getY() - 13.0f, tx, top.getY() - 1.0f);
+            if (map.rimFrom > 0)
+            {
+                const float dashes[] = { 6.0f, 5.0f };
+                g.setColour (palette::bronze);
+                g.drawDashedLine ({ tx, top.getY(), tx, bottom.getBottom() }, dashes, 2, 1.5f);
+                g.fillPath (h);
+                drawAt (g, endFont, "RIM SHOT " + juce::String (map.rimFrom) + "+", tx, top.getY() - 38.0f, palette::label, Anchor::centre);
+            }
+            else
+            {
+                g.setColour (palette::secondary);
+                g.fillPath (h);
+                drawAt (g, endFont, "RIM SHOT OFF", tx, top.getY() - 38.0f, palette::secondary, Anchor::centre);
+            }
+        }
+
+        // the velocity axis under the lanes
+        const auto last = laneArea (lanes() - 1);
+        for (int v : { 1, 16, 32, 48, 64, 80, 96, 112, 127 })
+            drawAt (g, endFont, juce::String (v), X ((float) v), last.getBottom() + 14.0f, palette::secondary, Anchor::centre);
+        drawAt (g, endFont, "VELOCITY IN", last.getCentreX(), last.getBottom() + 42.0f, palette::secondary, Anchor::centre);
+
+        // the selected point's readout, or how to add one; RESET
+        const float ry = (float) getHeight() - 44.0f;
+        if (sel.lane == 0 && sel.index >= 0 && sel.index < (int) map.strength.size())
+        {
+            const auto& q = map.strength[(size_t) sel.index];
+            drawAt (g, endFont, "VEL " + juce::String (juce::roundToInt (q.x)) + "  " + kDot + "  PLAYS AS " + juce::String (juce::roundToInt (shownStrength (q.y))),
+                    kPlotX, ry, palette::openOutline);
+        }
+        else if (sel.lane == 1 && sel.index >= 0 && sel.index < (int) map.strike.size())
+        {
+            const auto& q = map.strike[(size_t) sel.index];
+            drawAt (g, endFont, "VEL " + juce::String (juce::roundToInt (q.x)) + "  " + kDot + "  "
+                        + juce::String (juce::roundToInt (shownStrike (q.y) / VelocityMap::kStrikeMax * 100.0f)) + "% TO EDGE",
+                    kPlotX, ry, palette::openOutline);
+        }
+        else
+            drawAt (g, endFont, "DOUBLE-CLICK TO ADD A POINT", kPlotX, ry, palette::secondary);
+        drawBoxOutline (g, resetArea(), resetDown ? palette::openOutline : (resetOver ? palette::bronze : palette::boxOutline));
+        drawValue (g, assets.font (kRowSize, 2.6f), "RESET", resetArea().toFloat(), palette::label);
+    }
+
+    void mouseMove (const juce::MouseEvent& e) override
+    {
+        const bool c = closeArea().contains (e.getPosition()), r = resetArea().contains (e.getPosition());
+        if (c != closeOver || r != resetOver) { closeOver = c; resetOver = r; repaint(); }
+        setMouseCursor (c || r || pointAt (e.position).lane >= 0 || onThreshold (e.position) ? juce::MouseCursor::PointingHandCursor
+                                                                                            : juce::MouseCursor::NormalCursor);
+    }
+    void mouseExit (const juce::MouseEvent&) override
+    {
+        if (closeOver || resetOver) { closeOver = resetOver = false; repaint(); }
+    }
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        drag = Drag::none;
+        if (closeArea().contains (e.getPosition())) { drag = Drag::close; return; }
+        if (resetArea().contains (e.getPosition())) { drag = Drag::reset; resetDown = true; repaint(); return; }
+        if (onThreshold (e.position)) { drag = Drag::threshold; return; }
+        const auto hit = pointAt (e.position);
+        sel = hit;
+        if (hit.lane >= 0) drag = Drag::point;
+        repaint();
+    }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (drag == Drag::threshold)
+        {
+            const float right = X (127.0f);
+            const int from = e.position.x > right + 10.0f ? 0 : juce::jlimit (1, 127, juce::roundToInt (velAt (e.position.x)));
+            if (from != map.rimFrom) { map.rimFrom = from; push(); }
+        }
+        else if (drag == Drag::point && sel.lane >= 0)
+        {
+            auto& pts = sel.lane == 0 ? map.strength : map.strike;
+            auto& q = pts[(size_t) sel.index];
+            if (sel.index > 0 && sel.index + 1 < (int) pts.size()) // the ends stay at 1 and 127
+                q.x = (float) juce::jlimit ((int) pts[(size_t) sel.index - 1].x + 1, (int) pts[(size_t) sel.index + 1].x - 1,
+                                            juce::roundToInt (velAt (e.position.x)));
+            q.y = valueAt (sel.lane, e.position.y, q.y);
+            push();
+        }
+    }
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (drag == Drag::close && closeArea().contains (e.getPosition()) && onClose)
+            onClose();
+        else if (drag == Drag::reset)
+        {
+            resetDown = false;
+            if (resetArea().contains (e.getPosition()))
+            {
+                map = VelocityMap {};
+                sel = {};
+                push();
+            }
+            repaint();
+        }
+        drag = Drag::none;
+    }
+    void mouseDoubleClick (const juce::MouseEvent& e) override
+    {
+        const auto hit = pointAt (e.position);
+        if (hit.lane >= 0)
+        {
+            auto& pts = hit.lane == 0 ? map.strength : map.strike;
+            if (hit.index > 0 && hit.index + 1 < (int) pts.size())
+            {
+                pts.erase (pts.begin() + hit.index);
+                sel = {};
+                push();
+            }
+            return;
+        }
+        for (int lane = 0; lane < lanes(); ++lane)
+            if (laneArea (lane).contains (e.position))
+            {
+                auto& pts = lane == 0 ? map.strength : map.strike;
+                const float v = (float) juce::jlimit (2, 126, juce::roundToInt (velAt (e.position.x)));
+                auto it = std::lower_bound (pts.begin(), pts.end(), v, [] (const VelPoint& q, float x) { return q.x < x; });
+                if (it != pts.end() && sameValue (it->x, v))
+                    return;
+                const float y = valueAt (lane, e.position.y, evalVelCurve (pts, v));
+                sel = { lane, (int) (pts.insert (it, { v, y }) - pts.begin()) };
+                push();
+                return;
+            }
+    }
+
+private:
+    static constexpr float kPlotX = 150.0f, kPlotW = 530.0f;
+    struct Sel { int lane = -1, index = -1; };
+    enum class Drag { none, point, threshold, close, reset };
+
+    const Assets& assets;
+    TympanisProcessor& processor;
+    int drum = 0;
+    VelocityMap map;
+    int shownVersion = -1;
+    float shownSens = -1.0f, shownKnob = -1.0f;
+    Sel sel;
+    Drag drag = Drag::none;
+    bool closeOver = false, resetOver = false, resetDown = false;
+
+    bool hasStrike() const { return kDrums[(size_t) drum].strikePos; }
+    bool hasRim() const { return rimRowOf (drum) >= 0; }
+    int lanes() const { return hasStrike() ? 2 : 1; }
+    // the lanes: HIT STRENGTH, then STRIKE POSITION; a bass drum's HIT STRENGTH has both lanes' room
+    juce::Rectangle<float> laneArea (int lane) const
+    {
+        if (! hasStrike())
+            return { kPlotX, 104.0f, kPlotW, 402.0f };
+        return { kPlotX, lane == 0 ? 104.0f : 326.0f, kPlotW, 180.0f };
+    }
+    juce::Rectangle<int> closeArea() const { return { getWidth() - 56, 21, 32, 32 }; }
+    juce::Rectangle<int> resetArea() const { return { (int) (kPlotX + kPlotW) - 132, getHeight() - 58, 132, 34 }; }
+    static float X (float vel) { return kPlotX + (vel - 1.0f) / 126.0f * kPlotW; }
+    static float velAt (float x) { return 1.0f + (x - kPlotX) / kPlotW * 126.0f; }
+    float thresholdX() const { return map.rimFrom > 0 ? X ((float) map.rimFrom) : X (127.0f); }
+
+    float sens() const
+    {
+        const auto* v = processor.params.getRawParameterValue (juce::String (kDrums[(size_t) drum].key) + "_vel_sens");
+        return v != nullptr ? v->load() : 1.0f;
+    }
+    float knob() const
+    {
+        const auto* v = hasStrike() ? processor.params.getRawParameterValue (juce::String (kDrums[(size_t) drum].key) + "_strike_pos") : nullptr;
+        return v != nullptr ? v->load() : 0.0f;
+    }
+    // as played: the strength curve's velocity through VELOCITY SENSITIVITY (the processor's
+    // vf + s (v - vf), vf velocity 100); the strike curve's offset on the knob, between CENTER and EDGE
+    float shownStrength (float c) const { return 100.0f + sens() * (c - 100.0f); }
+    float shownStrike (float off) const { return juce::jlimit (0.0f, VelocityMap::kStrikeMax, knob() + off); }
+    float shownValue (int lane, float y) const { return lane == 0 ? shownStrength (y) : shownStrike (y); }
+    float laneY (int lane, float shown) const
+    {
+        const auto a = laneArea (lane);
+        return lane == 0 ? a.getBottom() - (shown - 1.0f) / 126.0f * a.getHeight()
+                         : a.getBottom() - shown / VelocityMap::kStrikeMax * a.getHeight();
+    }
+    // a point's value for the mouse at y in its lane (unchanged where VELOCITY SENSITIVITY at 0 flattens it)
+    float valueAt (int lane, float y, float current) const
+    {
+        const auto a = laneArea (lane);
+        const float f = juce::jlimit (0.0f, 1.0f, (a.getBottom() - y) / a.getHeight());
+        if (lane == 0)
+        {
+            const float s = sens();
+            if (s < 0.005f)
+                return current;
+            return juce::jlimit (1.0f, 127.0f, 100.0f + ((1.0f + f * 126.0f) - 100.0f) / s);
+        }
+        return juce::jlimit (-VelocityMap::kStrikeMax, VelocityMap::kStrikeMax, f * VelocityMap::kStrikeMax - knob());
+    }
+    juce::Point<float> pointPos (int lane, int i) const
+    {
+        const auto& q = (lane == 0 ? map.strength : map.strike)[(size_t) i];
+        return { X (q.x), laneY (lane, shownValue (lane, q.y)) };
+    }
+    Sel pointAt (juce::Point<float> m) const
+    {
+        Sel best;
+        float bestD = 10.0f;
+        for (int lane = 0; lane < lanes(); ++lane)
+        {
+            const int n = (int) (lane == 0 ? map.strength : map.strike).size();
+            for (int i = 0; i < n; ++i)
+                if (const float d = pointPos (lane, i).getDistanceFrom (m); d <= bestD)
+                {
+                    bestD = d;
+                    best = { lane, i };
+                }
+        }
+        return best;
+    }
+    bool onThreshold (juce::Point<float> m) const
+    {
+        if (! hasRim())
+            return false;
+        const float tx = thresholdX();
+        const auto top = laneArea (0), bottom = laneArea (lanes() - 1);
+        // the handle (above the lane only: HIT STRENGTH's point at 127 sits just under it when the
+        // threshold is off), or the dashed line itself when it is on
+        return (std::abs (m.x - tx) <= 9.0f && m.y >= top.getY() - 18.0f && m.y <= top.getY() - 6.0f)
+            || (map.rimFrom > 0 && std::abs (m.x - tx) <= 4.0f && m.y >= top.getY() && m.y <= bottom.getBottom() && pointAt (m).lane < 0);
+    }
+    void push()
+    {
+        processor.setVelocityMap (drum, map);
+        map = processor.getVelocityMap (drum);
+        shownVersion = processor.velocityMapVersion();
+        repaint();
+    }
+    void timerCallback() override
+    {
+        // a map loaded with a session, or VELOCITY SENSITIVITY / Strike Position moved (the host, SETTINGS)
+        if (const int v = processor.velocityMapVersion(); v != shownVersion && drag == Drag::none)
+        {
+            map = processor.getVelocityMap (drum);
+            shownVersion = v;
+            if (sel.lane >= 0 && sel.index >= (int) (sel.lane == 0 ? map.strength : map.strike).size())
+                sel = {};
+            repaint();
+        }
+        if (const float s = sens(), k = knob(); ! sameValue (s, shownSens) || ! sameValue (k, shownKnob))
+        {
+            shownSens = s;
+            shownKnob = k;
+            repaint();
+        }
+    }
+
+    void paintLane (juce::Graphics& g, int lane)
+    {
+        const auto a = laneArea (lane);
+        const auto endFont = assets.font (kRowSize, 2.0f);
+        drawAt (g, assets.font (kRowSize, 2.6f), lane == 0 ? "HIT STRENGTH" : "STRIKE POSITION", a.getX(), a.getY() - 26.0f, palette::label);
+        g.setColour (palette::divider);
+        for (int v = 16; v < 127; v += 16)
+            g.fillRect (juce::Rectangle<float> (X ((float) v), a.getY(), 1.0f, a.getHeight()));
+        for (int i = 1; i < 4; ++i)
+            g.fillRect (juce::Rectangle<float> (a.getX(), a.getY() + a.getHeight() * (float) i / 4.0f, a.getWidth(), 1.0f));
+        drawBoxOutline (g, a.toNearestInt().expanded (1), palette::rowOutline, 1);
+        drawAt (g, endFont, lane == 0 ? "HARD" : "EDGE", a.getX() - 14.0f, a.getY() - 5.0f, palette::secondary, Anchor::right);
+        drawAt (g, endFont, lane == 0 ? "SOFT" : "CENTER", a.getX() - 14.0f, a.getBottom() - 8.0f, palette::secondary, Anchor::right);
+
+        const bool rimOn = hasRim() && map.rimFrom > 0;
+        const float tx = rimOn ? X ((float) map.rimFrom) : a.getRight();
+        if (rimOn)
+        {
+            g.setColour (palette::bronze.withAlpha (0.10f));
+            g.fillRect (juce::Rectangle<float> (tx, a.getY(), a.getRight() - tx, a.getHeight()));
+        }
+        if (lane == 0) // as played, for reference
+        {
+            const float dashes[] = { 3.0f, 5.0f };
+            g.setColour (palette::secondary.withAlpha (0.6f));
+            g.drawDashedLine ({ X (1.0f), laneY (0, 1.0f), X (127.0f), laneY (0, 127.0f) }, dashes, 2, 1.0f);
+        }
+
+        // the curve as played, through its points
+        const auto& pts = lane == 0 ? map.strength : map.strike;
+        juce::Path line, fill;
+        fill.startNewSubPath (a.getX(), a.getBottom());
+        for (int k = 0; k <= 252; ++k)
+        {
+            const float v = 1.0f + (float) k * 0.5f;
+            const juce::Point<float> q (X (v), laneY (lane, shownValue (lane, evalVelCurve (pts, v))));
+            if (k == 0) line.startNewSubPath (q);
+            else line.lineTo (q);
+            fill.lineTo (q);
+        }
+        fill.lineTo (a.getRight(), a.getBottom());
+        fill.closeSubPath();
+        {
+            juce::Graphics::ScopedSaveState ss (g);
+            g.reduceClipRegion (juce::Rectangle<float> (a.getX(), a.getY() - 6.0f, tx - a.getX(), a.getHeight() + 12.0f).toNearestInt());
+            g.setColour (palette::bronze.withAlpha (0.07f));
+            g.fillPath (fill);
+            g.setColour (palette::bronze);
+            g.strokePath (line, juce::PathStrokeType (2.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+        if (rimOn)
+        {
+            juce::Graphics::ScopedSaveState ss (g);
+            g.reduceClipRegion (juce::Rectangle<float> (tx, a.getY() - 6.0f, a.getRight() - tx + 2.0f, a.getHeight() + 12.0f).toNearestInt());
+            g.setColour (palette::bronze.withAlpha (0.3f));
+            g.strokePath (line, juce::PathStrokeType (1.5f));
+        }
+        // the points: the ends square, the others round; the selected one lit
+        for (int i = 0; i < (int) pts.size(); ++i)
+        {
+            const auto q = pointPos (lane, i);
+            const bool end = i == 0 || i + 1 == (int) pts.size();
+            const bool inRim = rimOn && pts[(size_t) i].x >= (float) map.rimFrom;
+            const auto c = (sel.lane == lane && sel.index == i) ? palette::openOutline : (inRim ? palette::bronze.withAlpha (0.4f) : palette::bronze);
+            const auto r = juce::Rectangle<float> (end ? 11.0f : 13.0f, end ? 11.0f : 13.0f).withCentre (q);
+            g.setColour (juce::Colour (0xff121110));
+            if (end) g.fillRect (r); else g.fillEllipse (r);
+            g.setColour (c);
+            if (end) g.drawRect (r, 2.0f); else g.drawEllipse (r.reduced (1.0f), 2.0f);
+        }
+    }
+};
+
+// =====================================================================================
 Content::Content (TympanisProcessor& p)
     : processor (p),
       knobSpecs { {
@@ -1358,6 +1701,16 @@ Content::Content (TympanisProcessor& p)
     kitView->setBounds (WireView::area (WireView::Mode::kit));
     smallView->setBounds (WireView::area (WireView::Mode::small));
     kitView->onDrumClicked = [this] (int d) { selectDrum (d); };
+
+    // the DRUM page's VELOCITY MAP  > under the MIDI notes, its window in the drum's place
+    velMapButton = std::make_unique<FooterButton> (assets, "VELOCITY MAP  >");
+    velMapButton->setBounds (1214, 400, 270, 38);
+    velMapButton->onClick = [this] { setVelocityMapOpen (! velMapOpen); };
+    addChildComponent (*velMapButton);
+    velMapWindow = std::make_unique<VelocityMapWindow> (assets, processor);
+    velMapWindow->setBounds (420, 104, 740, 636);
+    velMapWindow->onClose = [this] { setVelocityMapOpen (false); };
+    addChildComponent (*velMapWindow);
 
     // SETTINGS: its components in a pane that clips them under the header as the page scrolls
     settingsPane = std::make_unique<juce::Component>();
@@ -1400,7 +1753,8 @@ Content::Content (TympanisProcessor& p)
     saveAsButton = std::make_unique<FooterButton> (assets, "SAVE AS...");
     saveAsButton->onClick = [this] { saveMapAs(); };
     addSettingsItem (*saveAsButton, { 1358, 396, 132, 26 });
-    // SETTINGS: VELOCITY, a row per drum: its VELOCITY SENSITIVITY, its RIM SHOT AT 120+ (the drums with a rim shot)
+    // SETTINGS: VELOCITY, a row per drum: its VELOCITY SENSITIVITY (Kris, 2026-12-06: RIM SHOT AT 120+
+    // removed, the velocity map's rim-shot threshold in its place)
     for (size_t d = 0; d < kDrums.size(); ++d)
     {
         const juce::String key (kDrums[d].key);
@@ -1408,15 +1762,6 @@ Content::Content (TympanisProcessor& p)
         auto v = std::make_unique<GridSlider> (assets, processor.params, key + "_vel_sens");
         addSettingsItem (*v, { kVelSliderX, y + 1, kVelSliderW, 26 });
         gridVel.push_back (std::move (v));
-        std::unique_ptr<MiniSwitch> sw;
-        if (rimRowOf ((int) d) >= 0)
-        {
-            sw = std::make_unique<MiniSwitch> (assets, "");
-            sw->setTitle (juce::String (kDrums[d].name) + " RIM SHOT AT 120+");
-            addSettingsItem (*sw, { kVelRimX - 40, y + 1, 80, 26 });
-            gridRimAttachments.push_back (std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.params, key + "_rim_by_vel", *sw));
-        }
-        gridRim.push_back (std::move (sw));
     }
 
     // the tabs, 30 units apart, KIT first (Kris, 2026-11-27); tabs[] stays indexed by page
@@ -1552,7 +1897,13 @@ void Content::showPage (int pg)
     for (size_t i = 0; i < tabs.size(); ++i)
         tabs[i]->setActive ((int) i == page);
     const bool drumP = page == drumPage, kitP = page == kitPage, tuneP = page == tuningPage;
-    drumView->setVisible (drumP);
+    if (! drumP)
+        velMapOpen = false;   // the window closes with its page
+    drumView->setVisible (drumP && ! velMapOpen);
+    velMapWindow->setVisible (drumP && velMapOpen);
+    velMapButton->setVisible (drumP);
+    velMapButton->setText (velMapOpen ? "VELOCITY MAP  <" : "VELOCITY MAP  >");
+    velMapButton->setLit (velMapOpen);
     kitView->setVisible (kitP);
     smallView->setVisible (tuneP);
     const bool setP = page == settingsPage;
@@ -1585,6 +1936,19 @@ void Content::showPage (int pg)
     resetDrumButton->setVisible (tuneP);
     resetAllButton->setVisible (tuneP);
     repaint();
+}
+
+juce::Component* Content::velocityMapWindowForTest() const
+{
+    return velMapWindow.get();
+}
+
+void Content::setVelocityMapOpen (bool open)
+{
+    velMapOpen = open && page == drumPage;
+    if (velMapOpen)
+        velMapWindow->setDrum (drum);
+    showPage (page);
 }
 
 void Content::setFinish (int f)
@@ -1628,9 +1992,10 @@ void Content::selectDrum (int d, bool fromPlay)
     showPage (page);
 }
 
-// The DRUM page's knobs to the selected drum's parameters.
+// The DRUM page's knobs to the selected drum's parameters (and its velocity map to the window).
 void Content::attachDrum()
 {
+    velMapWindow->setDrum (drum);
     for (size_t i = 0; i < knobs.size(); ++i)
     {
         knobAttachments[i].reset();
@@ -2246,22 +2611,18 @@ void Content::paintSettingsContent (juce::Graphics& g)
     };
     band (100, "DRUM FINISH", {});   // no note under DRUM FINISH (Kris, 2026-11-28)
     band (392, "MIDI MAP", ownChannelsText());
-    // VELOCITY: a row per drum, as the MIDI MAP's: VELOCITY SENSITIVITY, RIM SHOT AT 120+ (a dash
-    // where the drum has no rim shot)
+    // VELOCITY: a row per drum, as the MIDI MAP's: VELOCITY SENSITIVITY
     band (kVelBandY, "VELOCITY", {});
     {
         const auto hf = assets.font (kRowSize, 3.0f);
         drawAt (g, hf, "DRUM", 460.0f, (float) kVelBandY + 64.0f, palette::label);
         drawAt (g, hf, "VELOCITY SENSITIVITY", (float) (kVelSliderX + (kVelSliderW - 60) / 2), (float) kVelBandY + 64.0f, palette::label, Anchor::centre);
-        drawAt (g, hf, "RIM SHOT AT 120+", (float) kVelRimX, (float) kVelBandY + 64.0f, palette::label, Anchor::centre);
         g.setColour (palette::divider);
         g.fillRect (452, kVelBandY + 90, 1036, 1);
         for (size_t d = 0; d < kDrums.size(); ++d)
         {
             const int y = kVelRowY + (int) d * 30;
             drawAt (g, assets.font (kRowSize, 2.6f), juce::String (kDrums[d].name).toUpperCase(), 460.0f, (float) y + 8.0f, palette::secondary);
-            if (rimRowOf ((int) d) < 0)
-                drawAt (g, hf, kEmDash, (float) kVelRimX, (float) y + 13.0f, palette::secondary.withAlpha (0.4f), Anchor::centre);
             if (d + 1 < kDrums.size())
             {
                 g.setColour (palette::divider.withAlpha (0.5f));

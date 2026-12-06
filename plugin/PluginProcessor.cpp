@@ -130,11 +130,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout TympanisProcessor::createLay
             levelRange(), 0.0f, A().withLabel("dB").withStringFromValueFunction(dbText)));
         group->addChild(std::make_unique<P>(juce::ParameterID { pid(d, "pan"), 1 }, name + " Pan",
             juce::NormalisableRange<float>(-1.0f, 1.0f, 0.01f), defaultPan(kDrums[d].key)));
-        // Rim Shots by Velocity (Kris, 2026-11-29): for a single-zone pad, the head's notes at
-        // velocity 120-127 play the drum's rim shot at that velocity; the drums with a rim shot only
-        if (rimRowOf((int) d) >= 0)
-            group->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { pid(d, "rim_by_vel"), 1 }, name + " Rim Shots by Velocity", false,
-                juce::AudioParameterBoolAttributes().withStringFromValueFunction([](bool on, int) { return juce::String(on ? "On" : "Off"); })));
+        // (Rim Shots by Velocity, a switch here from 2026-11-29, is the velocity map's rim-shot
+        // threshold since 2026-12-06: Kris, the switch removed; a session with it on opens at 120)
         group->addChild(std::make_unique<P>(juce::ParameterID { pid(d, "vel_sens"), 1 }, name + " Velocity Sensitivity",
             juce::NormalisableRange<float>(0.0f, 1.0f, 0.01f), 1.0f,
             A().withStringFromValueFunction(percentText)
@@ -176,13 +173,14 @@ TympanisProcessor::TympanisProcessor()
         p.level = params.getRawParameterValue(pid(d, "level"));
         p.pan = params.getRawParameterValue(pid(d, "pan"));
         p.velSens = params.getRawParameterValue(pid(d, "vel_sens"));
-        p.rimByVel = rimRowOf((int) d) >= 0 ? params.getRawParameterValue(pid(d, "rim_by_vel")) : nullptr;
         p.snares = kDrums[d].engineOff >= 0 ? params.getRawParameterValue(pid(d, "snares")) : nullptr;
         p.wire = kDrums[d].engineOff >= 0 ? params.getRawParameterValue(pid(d, "wire_tension")) : nullptr;
         p.hoops = params.getRawParameterValue(pid(d, "hoops"));   // null but on the Snare
         p.heads = hasHeadChoice((int) d) ? params.getRawParameterValue(pid(d, "heads")) : nullptr;
         p.beaterType = kDrums[d].strikePos ? nullptr : params.getRawParameterValue(pid(d, "beater"));
     }
+    for (size_t d = 0; d < kDrums.size(); ++d)
+        setVelocityMap((int) d, VelocityMap {});
     buzzParam = params.getRawParameterValue("snare_buzz");
     mainParam = params.getRawParameterValue("main_volume");
     for (size_t r = 0; r < kRows.size(); ++r) rowNotes[r].store(kRows[r].defaultNote);
@@ -629,16 +627,27 @@ void TympanisProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
             {
                 const auto& dp = drumParams[(size_t) kRows[r].drum];
                 const auto& info = kDrums[(size_t) kRows[r].drum];
-                // Rim Shots by Velocity: a head note at 120-127 plays the rim shot, at that velocity
-                if (kRows[r].art == Art::Head && dp.rimByVel != nullptr && dp.rimByVel->load() >= 0.5f
-                    && msg.getVelocity() >= kRimFromVelocity)
+                // the velocity map (VelocityMap.h): a head note at its rim-shot threshold and up plays
+                // the rim shot at that velocity; the strength curve, then Velocity Sensitivity, give
+                // the velocity the drum is struck with; the strike curve moves where it lands
+                const auto& vt = velTables[(size_t) kRows[r].drum];
+                const int vin = juce::jlimit(1, 127, (int) msg.getVelocity());
+                if (const int from = vt.rimFrom.load(std::memory_order_relaxed);
+                    from > 0 && kRows[r].art == Art::Head && rimRowOf(kRows[r].drum) >= 0 && vin >= from)
                     r = (size_t) rimRowOf(kRows[r].drum);
+                const float played = vt.strengthOn.load(std::memory_order_relaxed) ? vt.strength[(size_t) vin].load(std::memory_order_relaxed)
+                                                                                   : msg.getFloatVelocity();
                 const float s = dp.velSens->load();
-                const float v = kVelocityFloor + s * (msg.getFloatVelocity() - kVelocityFloor);
+                const float v = kVelocityFloor + s * (played - kVelocityFloor);
                 // the Snares switch (and the Snare's Size) picks the model a new hit plays; what
                 // rings keeps ringing
                 const bool off = dp.snares != nullptr && dp.snares->load() < 0.5f;
                 const int e = dp.piccolo ? (off ? info.enginePicOff : info.enginePic) : (off ? info.engineOff : info.engine);
+                if (dp.strike != nullptr && vt.strikeOn.load(std::memory_order_relaxed))
+                    kit.drum(e).setStrikePos(juce::jlimit(0.0f, VelocityMap::kStrikeMax,
+                                                          dp.strike->load() + vt.strike[(size_t) vin].load(std::memory_order_relaxed)));
+                else if (dp.strike != nullptr)
+                    kit.drum(e).setStrikePos(dp.strike->load()); // after a curve: back on the knob
                 kit.strike(e, v, kRows[r].art);
                 // where it landed, for the editor's drawing (Hit Variation)
                 pushHit((int) r, v, (float) kit.drum(e).lastStrikePos(), (float) kit.drum(e).lastStrikeAngle());
@@ -688,6 +697,27 @@ void TympanisProcessor::getStateInformation(juce::MemoryBlock& destData)
     map.setProperty("file", mapFileNow.getFullPathName(), nullptr);
     map.setProperty("base", mapBase, nullptr);
     root.appendChild(map, nullptr);
+    {
+        // the velocity maps: a drum's only when it is not standard; "x:y x:y ..." per curve
+        juce::ValueTree maps("VelocityMaps");
+        const auto text = [](const std::vector<VelPoint>& pts) {
+            juce::StringArray a;
+            for (const auto& q : pts) a.add(juce::String(q.x, 0) + ":" + juce::String(q.y, 6));
+            return a.joinIntoString(" ");
+        };
+        const juce::ScopedLock sl(velMapLock);
+        for (size_t d = 0; d < kDrums.size(); ++d)
+            if (! velMaps[d].isStandard())
+            {
+                juce::ValueTree m("Drum");
+                m.setProperty("key", kDrums[d].key, nullptr);
+                m.setProperty("strength", text(velMaps[d].strength), nullptr);
+                m.setProperty("strike", text(velMaps[d].strike), nullptr);
+                m.setProperty("rim_from", velMaps[d].rimFrom, nullptr);
+                maps.appendChild(m, nullptr);
+            }
+        root.appendChild(maps, nullptr);
+    }
     juce::ValueTree ui("Editor");
     ui.setProperty("page", uiPage.load(), nullptr);
     ui.setProperty("drum", kDrums[(size_t) uiDrum.load()].key, nullptr);
@@ -706,6 +736,37 @@ void TympanisProcessor::setStateInformation(const void* data, int sizeInBytes)
     const auto root = juce::ValueTree::fromXml(*xml);
     if (! root.hasType("TympanisState")) return;
     auto state = root.getChildWithName(params.state.getType()).createCopy();
+    // the velocity maps: standard unless saved; a session from before them with Rim Shots by
+    // Velocity on (a parameter until 2026-12-06) opens with the rim shot from 120, as it played
+    std::array<VelocityMap, kDrums.size()> maps {};
+    if (state.isValid())
+        for (size_t d = 0; d < kDrums.size(); ++d)
+            if (auto ps = state.getChildWithProperty("id", pid(d, "rim_by_vel")); ps.isValid())
+            {
+                if (rimRowOf((int) d) >= 0 && (float) ps.getProperty("value") >= 0.5f) maps[d].rimFrom = kRimFromVelocity;
+                state.removeChild(ps, nullptr);
+            }
+    if (const auto saved = root.getChildWithName("VelocityMaps"); saved.isValid())
+    {
+        const auto points = [](const juce::String& t) {
+            std::vector<VelPoint> pts;
+            for (const auto& tok : juce::StringArray::fromTokens(t, " ", ""))
+                if (tok.containsChar(':'))
+                    pts.push_back({ tok.upToFirstOccurrenceOf(":", false, false).getFloatValue(),
+                                    tok.fromFirstOccurrenceOf(":", false, false).getFloatValue() });
+            return pts;
+        };
+        for (const auto m : saved)
+            for (size_t d = 0; d < kDrums.size(); ++d)
+                if (m.hasType("Drum") && m.getProperty("key").toString() == kDrums[d].key)
+                {
+                    maps[d].strength = points(m.getProperty("strength").toString());
+                    maps[d].strike = points(m.getProperty("strike").toString());
+                    maps[d].rimFrom = (int) m.getProperty("rim_from", 0);
+                }
+    }
+    for (size_t d = 0; d < kDrums.size(); ++d)
+        setVelocityMap((int) d, maps[d]);
     if (state.isValid())
     {
         // a session from before the Snare's Size switch (Kris, 2026-11-28) saved its depth in
@@ -750,6 +811,36 @@ void TympanisProcessor::setStateInformation(const void* data, int sizeInBytes)
         const int w = (int) ui.getProperty("width", 0), h = (int) ui.getProperty("height", 0);
         if (w > 0 && h > 0) setEditorSize(w, h);
     }
+}
+
+VelocityMap TympanisProcessor::getVelocityMap(int drum) const
+{
+    const juce::ScopedLock sl(velMapLock);
+    return velMaps[(size_t) juce::jlimit(0, (int) kDrums.size() - 1, drum)];
+}
+
+void TympanisProcessor::setVelocityMap(int drum, VelocityMap m)
+{
+    if (drum < 0 || drum >= (int) kDrums.size()) return;
+    const auto d = (size_t) drum;
+    m.sanitise();
+    if (! kDrums[d].strikePos) m.strike = VelocityMap {}.strike;   // the bass drums: no Strike Position
+    if (rimRowOf(drum) < 0) m.rimFrom = 0;                          // no rim shot to play
+    auto& t = velTables[d];
+    for (int v = 1; v <= 127; ++v)
+    {
+        // as MidiMessage::getFloatVelocity scales: a curve at velocity 100 plays exactly as a note at 100
+        t.strength[(size_t) v].store(juce::jlimit(1.0f, 127.0f, evalVelCurve(m.strength, (float) v)) * (1.0f / 127.0f));
+        t.strike[(size_t) v].store(evalVelCurve(m.strike, (float) v));
+    }
+    t.strengthOn.store(! m.strengthIsStandard());
+    t.strikeOn.store(! m.strikeIsFlat());
+    t.rimFrom.store(m.rimFrom);
+    {
+        const juce::ScopedLock sl(velMapLock);
+        velMaps[d] = std::move(m);
+    }
+    ++velMapVersion;
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new TympanisProcessor(); }

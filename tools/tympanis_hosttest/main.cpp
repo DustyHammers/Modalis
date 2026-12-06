@@ -12,7 +12,9 @@
 //                                      through processBlock and write a 24-bit stereo WAV
 //                                      (optional "params": { parameter_id: value, ... };
 //                                      "automation": [[time_s, parameter_id, value], ...],
-//                                      each set before the block it falls in)
+//                                      each set before the block it falls in;
+//                                      "velocity_maps": { drum_key: { "strength": [[vel, vel], ...],
+//                                      "strike": [[vel, offset], ...], "rim_from": vel }, ... })
 //                         [--raw OUT.f32]  also the float samples, L then R (md5sum)
 //                         [--threads N]    the drums through a pool of N threads (test only)
 #include "PluginProcessor.h"
@@ -110,6 +112,8 @@ int rowIndex(const char* id)
     ++failures;
     return 0;
 }
+// The drum a row plays (KitMap.h index).
+int rowDrum(const char* rowId) { return kRows[(size_t) rowIndex(rowId)].drum; }
 
 double peak(const std::vector<float>& x, size_t a = 0, size_t b = SIZE_MAX)
 {
@@ -129,9 +133,9 @@ int runChecks()
     {
         Host h(44100, 256);
         check(h.p->isKitLoaded(), "baked kit loads" + (h.p->isKitLoaded() ? juce::String() : ": " + h.p->getLoadError()));
-        check(h.p->getParameters().size() == 181,
-              "181 host parameters (15 x tune, lug detune, decay, size (the Snare's Standard / Piccolo), shell resonance, level, pan, velocity sensitivity; 13 x strike position, hit variation; 10 x heads; 2 x beater height, beater; "
-              "2 x snares on/off, wire tension; 8 x rim shots by velocity; 7 x wood hoops (the Snare, the toms); snare buzz; main volume): "
+        check(h.p->getParameters().size() == 173,
+              "173 host parameters (15 x tune, lug detune, decay, size (the Snare's Standard / Piccolo), shell resonance, level, pan, velocity sensitivity; 13 x strike position, hit variation; 10 x heads; 2 x beater height, beater; "
+              "2 x snares on/off, wire tension; 7 x wood hoops (the Snare, the toms); snare buzz; main volume): "
                   + juce::String(h.p->getParameters().size()));
         check(h.p->params.getParameter("kick1_strike_pos") == nullptr && h.p->params.getParameter("tom1_strike_pos") != nullptr,
               "no strike position on the bass drums");
@@ -206,40 +210,186 @@ int runChecks()
                   "Hit Variation changes the hits, not the level (" + juce::String(10 * std::log10(e1 / e0), 2) + " dB)");
         }
         {
-            // Rim Shots by Velocity (Kris, 2026-11-29): the drums with a rim shot (8), off by default;
-            // on, a head note at 120-127 plays the rim shot at that velocity, below 120 the head
-            int with = 0;
-            bool rightOnes = true, offByDefault = true;
+            // the VELOCITY MAP (Kris, 2026-12-06; plugin/VelocityMap.h): per drum, saved with the session,
+            // no parameters; Rim Shots by Velocity's switch removed, its threshold in the map
+            bool none = true;
+            for (const auto& d : kDrums)
+                none = none && h.p->params.getParameter(juce::String(d.key) + "_rim_by_vel") == nullptr;
+            bool standard = true;
             for (size_t d = 0; d < kDrums.size(); ++d)
-            {
-                auto* prm = h.p->params.getParameter(juce::String(kDrums[d].key) + "_rim_by_vel");
-                with += prm != nullptr ? 1 : 0;
-                rightOnes = rightOnes && ((prm != nullptr) == (rimRowOf((int) d) >= 0));
-                offByDefault = offByDefault && (prm == nullptr || prm->getDefaultValue() < 0.5f);
-            }
-            check(with == 8 && rightOnes && offByDefault, "Rim Shots by Velocity on the 8 drums with a rim shot, off by default");
-            auto hit = [](const char* row, int vel, bool on, float velSens = 1.0f, int* gotRow = nullptr) {
+                standard = standard && h.p->getVelocityMap((int) d).isStandard();
+            check(none && standard, "velocity map: no Rim Shots by Velocity parameters; every drum's map standard by default");
+
+            using tympanis::VelocityMap;
+            const int sn = rowIndex("snare1"), snRim = rowIndex("snare1_rim");
+            const int snDrum = kRows[(size_t) sn].drum;
+            // plays one note on a fresh processor with the Snare's map set; the RIM SHOT / HEAD row it lit
+            auto hit = [&](const char* row, int vel, const VelocityMap* m = nullptr, float velSens = 1.0f, int* gotRow = nullptr, float* landed = nullptr) {
                 Host hh(44100, 256);
-                hh.set("snare1_rim_by_vel", on ? 1.0f : 0.0f);
+                if (m != nullptr) hh.p->setVelocityMap(snDrum, *m);
                 hh.set("snare1_vel_sens", velSens);
+                hh.set("snare1_hit_variation", 0.0f);
                 hh.p->clearHits();
                 auto y = hh.play({ { 100, kRows[(size_t) rowIndex(row)].defaultNote, vel } }, 22050, 256);
                 TympanisProcessor::HitEvent e {};
-                if (gotRow != nullptr) *gotRow = hh.p->popHit(e) ? e.row : -1;
+                const bool got = hh.p->popHit(e);
+                if (gotRow != nullptr) *gotRow = got ? e.row : -1;
+                if (landed != nullptr) *landed = got ? e.rpos : -1.0f;
                 return y;
             };
-            int r127 = -1, r119 = -1, r120 = -1;
-            const auto on127 = hit("snare1", 127, true, 1.0f, &r127), rim127 = hit("snare1_rim", 127, false);
-            const auto on120 = hit("snare1", 120, true, 1.0f, &r120), rim120 = hit("snare1_rim", 120, false);
-            const auto on119 = hit("snare1", 119, true, 1.0f, &r119), head119 = hit("snare1", 119, false);
-            const auto off127 = hit("snare1", 127, false);
-            check(on127 == rim127 && on120 == rim120 && r127 == rowIndex("snare1_rim") && r120 == rowIndex("snare1_rim"),
-                  "Rim Shots by Velocity on: the Snare's head note at 120 and 127 plays its rim shot at that velocity (the RIM SHOT row lights)");
-            check(on119 == head119 && r119 == rowIndex("snare1") && off127 != rim127,
-                  "Rim Shots by Velocity: 119 plays the head; off, 127 plays the head");
-            // the cut-off reads the pad's velocity; Velocity Sensitivity shapes the rim shot as any hit
-            check(hit("snare1", 124, true, 0.5f) == hit("snare1_rim", 124, false, 0.5f),
-                  "Rim Shots by Velocity: the cut-off is the played velocity, before Velocity Sensitivity");
+            // a map set and reset to standard plays exactly as one never set
+            {
+                VelocityMap m;
+                m.strength = { { 1, 40 }, { 127, 127 } };
+                Host a(44100, 256), b(44100, 256);
+                a.p->setVelocityMap(snDrum, m);
+                a.p->setVelocityMap(snDrum, VelocityMap {});
+                for (auto* hh : { &a, &b }) hh->set("snare1_hit_variation", 0.0f);
+                const std::vector<std::tuple<int64_t, int, int>> ev { { 100, kRows[(size_t) sn].defaultNote, 37 }, { 9000, kRows[(size_t) sn].defaultNote, 127 } };
+                check(a.play(ev, 22050, 256) == b.play(ev, 22050, 256), "velocity map: set back to standard, the Snare plays bit for bit as before");
+            }
+            // the rim-shot threshold: a head note at it and up plays the rim shot at that velocity
+            {
+                VelocityMap m;
+                m.rimFrom = 120;
+                int r127 = -1, r120 = -1, r119 = -1, rOff = -1;
+                const auto on127 = hit("snare1", 127, &m, 1.0f, &r127), rim127 = hit("snare1_rim", 127);
+                const auto on120 = hit("snare1", 120, &m, 1.0f, &r120), rim120 = hit("snare1_rim", 120);
+                const auto on119 = hit("snare1", 119, &m, 1.0f, &r119), head119 = hit("snare1", 119);
+                const auto off127 = hit("snare1", 127, nullptr, 1.0f, &rOff);
+                check(on127 == rim127 && on120 == rim120 && r127 == snRim && r120 == snRim,
+                      "velocity map, rim shot from 120: the Snare's head note at 120 and 127 plays exactly its rim shot (the RIM SHOT row lights)");
+                check(on119 == head119 && r119 == sn && off127 != rim127 && rOff == sn, "velocity map, rim shot from 120: 119 plays the head; off, 127 plays the head");
+                m.rimFrom = 64;
+                check(hit("snare1", 64, &m) == hit("snare1_rim", 64) && hit("snare1", 63, &m) == hit("snare1", 63),
+                      "velocity map: the threshold moves (from 64: 64 the rim shot, 63 the head)");
+                m.rimFrom = 120;
+                check(hit("snare1", 124, &m, 0.5f) == hit("snare1_rim", 124, nullptr, 0.5f),
+                      "velocity map: the threshold reads the note's velocity, before Velocity Sensitivity");
+            }
+            // the strength curve: the velocity struck with, then Velocity Sensitivity on it
+            {
+                VelocityMap m;
+                m.strength = { { 1, 1 }, { 64, 100 }, { 127, 127 } };
+                check(hit("snare1", 64, &m) == hit("snare1", 100) && hit("snare1", 127, &m) == hit("snare1", 127),
+                      "velocity map, strength: a point at 64 -> 100 plays velocity 64 exactly as a note at 100; 127 as played");
+                check(hit("snare1", 64, &m, 0.5f) == hit("snare1", 100, nullptr, 0.5f),
+                      "velocity map, strength: Velocity Sensitivity shapes the curve's velocity as it shapes a note's");
+                VelocityMap lift;
+                lift.strength = { { 1, 48 }, { 127, 127 } };
+                const auto soft = hit("snare1", 20), lifted = hit("snare1", 20, &lift);
+                double e0 = 0, e1 = 0;
+                for (size_t i = 0; i < soft.size(); ++i) { e0 += (double) soft[i] * soft[i]; e1 += (double) lifted[i] * lifted[i]; }
+                check(10 * std::log10(e1 / e0) > 3.0, "velocity map, strength: soft notes lifted play louder (velocity 20: +" + juce::String(10 * std::log10(e1 / e0), 1) + " dB)");
+            }
+            // the strike curve: where the stick lands, the Strike Position knob (0.35) moving the whole curve
+            {
+                VelocityMap m;
+                m.strike = { { 1, 0.45f }, { 64, 0.0f }, { 127, -0.25f } };
+                float lSoft = -1, lMid = -1, lHard = -1, lStd = -1;
+                hit("snare1", 1, &m, 1.0f, nullptr, &lSoft);
+                hit("snare1", 64, &m, 1.0f, nullptr, &lMid);
+                hit("snare1", 127, &m, 1.0f, nullptr, &lHard);
+                hit("snare1", 64, nullptr, 1.0f, nullptr, &lStd);
+                check(std::abs(lSoft - 0.80f) < 1e-5f && std::abs(lMid - 0.35f) < 1e-6f && std::abs(lHard - 0.10f) < 1e-5f && std::abs(lStd - 0.35f) < 1e-6f,
+                      "velocity map, strike: velocity 1 lands at 0.80 (near the edge), 64 at the knob's 0.35, 127 at 0.10 (" + juce::String(lSoft, 3) + ", "
+                          + juce::String(lMid, 3) + ", " + juce::String(lHard, 3) + ")");
+                // the knob moves the whole curve; past the edge it stops there
+                Host hh(44100, 256);
+                hh.p->setVelocityMap(snDrum, m);
+                hh.set("snare1_hit_variation", 0.0f);
+                hh.set("snare1_strike_pos", 0.65f);
+                hh.p->clearHits();
+                const int note = kRows[(size_t) sn].defaultNote;
+                hh.play({ { 100, note, 1 }, { 4000, note, 127 } }, 8000, 256);
+                TympanisProcessor::HitEvent e1 {}, e2 {};
+                const bool g1 = hh.p->popHit(e1), g2 = hh.p->popHit(e2);
+                // and a curve set back to flat lands on the knob again
+                hh.p->setVelocityMap(snDrum, VelocityMap {});
+                hh.p->clearHits();
+                hh.play({ { 100, note, 1 } }, 4000, 256);
+                TympanisProcessor::HitEvent e3 {};
+                const bool g3 = hh.p->popHit(e3);
+                check(g1 && g2 && g3 && std::abs(e1.rpos - 0.95f) < 1e-6f && std::abs(e2.rpos - 0.40f) < 1e-5f && std::abs(e3.rpos - 0.65f) < 1e-6f,
+                      "velocity map, strike: the knob at 0.65 moves the curve (127 at 0.40), velocity 1 stops at the edge (0.95); flat again, the knob's 0.65");
+                const auto hard = hit("snare1", 127, &m), hardStd = hit("snare1", 127);
+                check(hard != hardStd, "velocity map, strike: the hit sounds different where it lands");
+            }
+            // drums without: the bass drums take no strike curve, drums without a rim shot no threshold
+            {
+                VelocityMap m;
+                m.strike = { { 1, 0.3f }, { 127, 0.3f } };
+                m.rimFrom = 100;
+                Host hh(44100, 256);
+                hh.p->setVelocityMap(rowDrum("kick1"), m);
+                hh.p->setVelocityMap(rowDrum("gong"), m);
+                const auto k = hh.p->getVelocityMap(rowDrum("kick1")), gd = hh.p->getVelocityMap(rowDrum("gong"));
+                check(k.strikeIsFlat() && k.rimFrom == 0 && ! gd.strikeIsFlat() && gd.rimFrom == 0,
+                      "velocity map: no strike curve on the bass drums; no rim-shot threshold where there is no rim shot (the gong drum)");
+            }
+            // tidied: points sorted, whole velocities, one per velocity, the ends at 1 and 127, values in range
+            {
+                VelocityMap m;
+                m.strength = { { 90.4f, 200 }, { 30, 10 }, { 30, 20 } };
+                m.strike = { { 50, -3 } };
+                m.rimFrom = 300;
+                Host hh(44100, 256);
+                hh.p->setVelocityMap(snDrum, m);
+                const auto t = hh.p->getVelocityMap(snDrum);
+                const bool ok = t.strength.size() == 4 && tympanis::sameValue(t.strength[0].x, 1) && tympanis::sameValue(t.strength[1].x, 30)
+                                && tympanis::sameValue(t.strength[1].y, 10) && tympanis::sameValue(t.strength[2].x, 90) && tympanis::sameValue(t.strength[2].y, 127)
+                                && tympanis::sameValue(t.strength[3].x, 127) && t.strike.size() == 3 && tympanis::sameValue(t.strike[1].y, -VelocityMap::kStrikeMax)
+                                && t.rimFrom == 127;
+                check(ok, "velocity map: a map is tidied (sorted, whole velocities, one point per velocity, ends at 1 and 127, in range)");
+            }
+            // saved with the session; a standard map writes nothing; a session from before with Rim Shots
+            // by Velocity on opens with the rim shot from 120
+            {
+                VelocityMap m;
+                m.strength = { { 1, 48 }, { 64, 92 }, { 127, 127 } };
+                m.strike = { { 1, 0.45f }, { 38, 0.37f }, { 88, -0.19f }, { 127, -0.23f } };
+                m.rimFrom = 112;
+                Host sa(44100, 256), sb(44100, 256);
+                sa.p->setVelocityMap(snDrum, m);
+                juce::MemoryBlock mb;
+                sa.p->getStateInformation(mb);
+                sb.p->setStateInformation(mb.getData(), (int) mb.getSize());
+                auto xml = juce::AudioProcessor::getXmlFromBinary(mb.getData(), (int) mb.getSize());
+                const auto* maps = xml != nullptr ? xml->getChildByName("VelocityMaps") : nullptr;
+                check(sb.p->getVelocityMap(snDrum) == sa.p->getVelocityMap(snDrum) && maps != nullptr && maps->getNumChildElements() == 1,
+                      "velocity map: saved and restored with the session (only the drums whose map is not standard written)");
+                const int note = kRows[(size_t) sn].defaultNote;
+                const std::vector<std::tuple<int64_t, int, int>> ev { { 100, note, 20 }, { 6000, note, 70 }, { 12000, note, 118 } };
+                for (auto* hh : { &sa, &sb }) hh->set("snare1_hit_variation", 0.0f);
+                check(sa.play(ev, 22050, 256) == sb.play(ev, 22050, 256), "velocity map: the restored map plays the same");
+                // a session without maps puts every map back to standard
+                Host sc(44100, 256);
+                juce::MemoryBlock plain;
+                sc.p->getStateInformation(plain);
+                sb.p->setStateInformation(plain.getData(), (int) plain.getSize());
+                check(sb.p->getVelocityMap(snDrum).isStandard(), "velocity map: a session without one opens standard");
+                // before the map: Rim Shots by Velocity saved on (the Snare) and off (Tom 3)
+                auto old = juce::AudioProcessor::getXmlFromBinary(plain.getData(), (int) plain.getSize());
+                if (old != nullptr)
+                    if (auto* prms = old->getChildByName("TympanisParams"))
+                    {
+                        auto* a = prms->createNewChildElement("PARAM");
+                        a->setAttribute("id", "snare1_rim_by_vel");
+                        a->setAttribute("value", 1.0);
+                        auto* b2 = prms->createNewChildElement("PARAM");
+                        b2->setAttribute("id", "tom3_rim_by_vel");
+                        b2->setAttribute("value", 0.0);
+                    }
+                juce::MemoryBlock ob;
+                if (old != nullptr) juce::AudioProcessor::copyXmlToBinary(*old, ob);
+                Host sd(44100, 256);
+                sd.p->setStateInformation(ob.getData(), (int) ob.getSize());
+                juce::MemoryBlock resaved;
+                sd.p->getStateInformation(resaved);
+                check(sd.p->getVelocityMap(snDrum).rimFrom == 120 && sd.p->getVelocityMap(rowDrum("tom3")).rimFrom == 0
+                          && ! resaved.toString().contains("rim_by_vel") && sd.p->getParameters().size() == 173,
+                      "velocity map: a session saved with Rim Shots by Velocity on opens with the rim shot from 120 (off: off); the old setting is not saved again");
+            }
         }
         check(h.p->getMidiChannel() == kDefaultMidiChannel, "default MIDI channel " + juce::String(kDefaultMidiChannel));
         {
@@ -1423,7 +1573,7 @@ int runChecks()
                   "a new editor opens at most 1104 x 736, at 3:2: " + juce::String(fe ? fe->getWidth() : 0) + " x " + juce::String(fe ? fe->getHeight() : 0));
         }
         ed.reset();
-        check(b.p->getParameters().size() == 181, "the editor adds no parameters (181)");
+        check(b.p->getParameters().size() == 173, "the editor adds no parameters (173)");
     }
     {
         // The drums through a pool (test-only thread count): the same bits as one thread, over a busy
@@ -1624,6 +1774,24 @@ int runRender(const std::string& seqPath, const std::string& outPath, const std:
     if (const auto* ps = seq.find("params"))
         for (const auto& [id, v] : ps->object())
             if (auto* prm = h.p->params.getParameter(id)) prm->setValueNotifyingHost(prm->convertTo0to1((float) v.number()));
+    if (const auto* vm = seq.find("velocity_maps"))
+        for (const auto& [key, m] : vm->object())
+            for (size_t d = 0; d < kDrums.size(); ++d)
+                if (key == kDrums[d].key)
+                {
+                    tympanis::VelocityMap map;
+                    const auto points = [&m](const char* what, std::vector<tympanis::VelPoint>& out) {
+                        if (const auto* pts = m.find(what))
+                        {
+                            out.clear();
+                            for (const auto& q : pts->array()) out.push_back({ (float) q.array()[0].number(), (float) q.array()[1].number() });
+                        }
+                    };
+                    points("strength", map.strength);
+                    points("strike", map.strike);
+                    if (const auto* r = m.find("rim_from")) map.rimFrom = (int) r->number();
+                    h.p->setVelocityMap((int) d, map);
+                }
     std::vector<std::tuple<int64_t, int, int>> ev;
     for (const auto& e : seq.at("events").array())
     {
