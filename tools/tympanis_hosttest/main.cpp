@@ -314,6 +314,23 @@ int runChecks()
                       "velocity map, strike: the knob at 0.65 moves the curve (127 at 0.40), velocity 1 stops at the edge (0.95); flat again, the knob's 0.65");
                 const auto hard = hit("snare1", 127, &m), hardStd = hit("snare1", 127);
                 check(hard != hardStd, "velocity map, strike: the hit sounds different where it lands");
+                // a rim shot from the threshold follows the strike curve as a rim shot follows the knob
+                // (the rim articulation's strike gains): curve +0.3 on the knob's 0.35 = the knob at 0.65
+                VelocityMap rm;
+                rm.strike = { { 1, 0.3f }, { 127, 0.3f } };
+                rm.rimFrom = 100;
+                VelocityMap rimOnly;
+                rimOnly.rimFrom = 100;
+                const auto viaMap = hit("snare1", 120, &rm), plainRim = hit("snare1", 120, &rimOnly);
+                Host hk(44100, 256);
+                hk.set("snare1_strike_pos", 0.65f);
+                hk.set("snare1_hit_variation", 0.0f);
+                const auto viaKnob = hk.play({ { 100, kRows[(size_t) snRim].defaultNote, 120 } }, 22050, 256);
+                double ed = 0, er = 0;
+                for (size_t i = 0; i < viaKnob.size(); ++i) { ed += ((double) viaMap[i] - viaKnob[i]) * ((double) viaMap[i] - viaKnob[i]); er += (double) viaKnob[i] * viaKnob[i]; }
+                check(viaMap != plainRim && 10 * std::log10(ed / er + 1e-30) < -80.0,
+                      "velocity map, strike: a rim shot from the threshold follows the curve as the rim shot follows the knob (curve +0.3 = knob 0.65: "
+                          + juce::String(10 * std::log10(ed / er + 1e-30), 0) + " dB apart)");
             }
             // drums without: the bass drums take no strike curve, drums without a rim shot no threshold
             {

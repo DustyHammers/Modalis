@@ -1295,8 +1295,9 @@ const std::array<TuneRow::Spec, 2> kKitTuneSpecs { {
 // drum is struck with, after its VELOCITY SENSITIVITY, which bends the whole curve; the dotted diagonal
 // is as played) over STRIKE POSITION (CENTER .. EDGE, the Strike Position knob moving the whole curve;
 // not on the bass drums). The rim-shot threshold, dashed through both, its handle on top, parked at the
-// right edge when off (drag it in; out past 127 turns it off); right of it the lanes are shaded and the
-// strike curve dimmed (a rim shot is played at the rim). Drag a point; double-click to add one or to
+// right edge when off (drag it in; out past 127 turns it off); right of it the lanes are shaded (those
+// notes play the rim shot), both curves drawn as before: the rim shot is struck as hard as HIT STRENGTH
+// says, and STRIKE POSITION shapes it as the knob shapes a rim shot (Kris, 2026-12-06). Drag a point; double-click to add one or to
 // remove one (the ends at 1 and 127 stay, up and down only); RESET: today's behaviour.
 class VelocityMapWindow final : public juce::Component, private juce::Timer
 {
@@ -1643,28 +1644,16 @@ private:
         }
         fill.lineTo (a.getRight(), a.getBottom());
         fill.closeSubPath();
-        {
-            juce::Graphics::ScopedSaveState ss (g);
-            g.reduceClipRegion (juce::Rectangle<float> (a.getX(), a.getY() - 6.0f, tx - a.getX(), a.getHeight() + 12.0f).toNearestInt());
-            g.setColour (palette::bronze.withAlpha (0.07f));
-            g.fillPath (fill);
-            g.setColour (palette::bronze);
-            g.strokePath (line, juce::PathStrokeType (2.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        }
-        if (rimOn)
-        {
-            juce::Graphics::ScopedSaveState ss (g);
-            g.reduceClipRegion (juce::Rectangle<float> (tx, a.getY() - 6.0f, a.getRight() - tx + 2.0f, a.getHeight() + 12.0f).toNearestInt());
-            g.setColour (palette::bronze.withAlpha (0.3f));
-            g.strokePath (line, juce::PathStrokeType (1.5f));
-        }
+        g.setColour (palette::bronze.withAlpha (0.07f));
+        g.fillPath (fill);
+        g.setColour (palette::bronze);
+        g.strokePath (line, juce::PathStrokeType (2.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         // the points: the ends square, the others round; the selected one lit
         for (int i = 0; i < (int) pts.size(); ++i)
         {
             const auto q = pointPos (lane, i);
             const bool end = i == 0 || i + 1 == (int) pts.size();
-            const bool inRim = rimOn && pts[(size_t) i].x >= (float) map.rimFrom;
-            const auto c = (sel.lane == lane && sel.index == i) ? palette::openOutline : (inRim ? palette::bronze.withAlpha (0.4f) : palette::bronze);
+            const auto c = (sel.lane == lane && sel.index == i) ? palette::openOutline : palette::bronze;
             const auto r = juce::Rectangle<float> (end ? 11.0f : 13.0f, end ? 11.0f : 13.0f).withCentre (q);
             g.setColour (juce::Colour (0xff121110));
             if (end) g.fillRect (r); else g.fillEllipse (r);
