@@ -51,6 +51,8 @@ public:
     void setVelocityMapOpen (bool open);
     bool velocityMapOpen() const noexcept { return velMapOpen; }
     juce::Component* velocityMapWindowForTest() const;   // tools/tympanis_snapshot: drives it with the mouse
+    // tools/tympanis_snapshot: a hit lit on the open map's graphs, as if it had played ageSeconds ago
+    void showVelocityMapHitForTest (int velocityIn, float played, float rpos, bool hasPosition, double ageSeconds);
 
     // Called by the editor's timer: hits, notes learnt on the audio thread, the LEARN pulse.
     void refresh();

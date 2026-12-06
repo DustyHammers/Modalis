@@ -86,6 +86,7 @@ public:
         float velocity;    // 0..1, as the drum plays it (after its Velocity Sensitivity)
         float rpos = -1;   // where it landed: radius / the head's (< 0: not known)
         float angle = 0;   // and how far round from where it was aimed (rad)
+        std::uint8_t velocityIn = 0; // the note's velocity, 1..127 (the VELOCITY MAP window lights it there)
     };
     static constexpr int hitFifoSize = 64;
     bool popHit(HitEvent& e) noexcept;
@@ -202,7 +203,7 @@ private:
     std::array<std::atomic<int>, tympanis::kRows.size()> rowNotes {};
     std::atomic<int> learnRow { -1 };
 
-    void pushHit(int row, float velocity, float rpos = -1.0f, float angle = 0.0f) noexcept;
+    void pushHit(int row, float velocity, float rpos = -1.0f, float angle = 0.0f, int velocityIn = 0) noexcept;
     juce::AbstractFifo hitFifo { hitFifoSize + 1 }; // room for hitFifoSize events
     std::array<HitEvent, hitFifoSize + 1> hitBuffer {};
 

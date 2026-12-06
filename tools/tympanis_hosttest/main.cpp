@@ -267,6 +267,22 @@ int runChecks()
                 check(hit("snare1", 124, &m, 0.5f) == hit("snare1_rim", 124, nullptr, 0.5f),
                       "velocity map: the threshold reads the note's velocity, before Velocity Sensitivity");
             }
+            // the editor's hit events carry the note's own velocity (the window lights it there), with
+            // the velocity played after the curve, and the rim shot's row from the threshold
+            {
+                VelocityMap m;
+                m.strength = { { 1, 1 }, { 64, 100 }, { 127, 127 } };
+                m.rimFrom = 120;
+                Host hh(44100, 256);
+                hh.p->setVelocityMap(snDrum, m);
+                hh.p->clearHits();
+                const int note = kRows[(size_t) sn].defaultNote;
+                hh.play({ { 100, note, 64 }, { 2000, note, 124 } }, 4000, 256);
+                TympanisProcessor::HitEvent e1 {}, e2 {};
+                const bool ok = hh.p->popHit(e1) && hh.p->popHit(e2) && e1.velocityIn == 64 && std::abs(e1.velocity * 127.0f - 100.0f) < 1e-3f
+                                && e1.row == sn && e2.velocityIn == 124 && e2.row == snRim;
+                check(ok, "velocity map: the editor's hit events carry the note's velocity (64, played as 100; 124, the rim shot's row)");
+            }
             // the strength curve: the velocity struck with, then Velocity Sensitivity on it
             {
                 VelocityMap m;

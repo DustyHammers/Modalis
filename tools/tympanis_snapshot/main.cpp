@@ -28,6 +28,8 @@
 //   settings-velocity.png   SETTINGS scrolled to the end: VELOCITY (Tom 3 at 70 %)
 //   drum-snare1-velmap.png  DRUM page, the Snare's VELOCITY MAP window open: an example map (soft hits near
 //                           the edge, lifted; the centre by 88; rim shots from 112), a strength point selected
+//   drum-snare1-velmap-hits.png  the same, hits lit on its graphs (87 just played, 64, 40, a 118 rim shot fading)
+//   drum-snare1-velmap-played.png  the same, three notes (30, 96, 121: a rim shot) played through the processor
 //   drum-tom3-velmap.png    the same, Tom 3's standard map (today's behaviour), VELOCITY MAP  < lit
 //   drum-kick1-velmap.png   the same, Kick 1: HIT STRENGTH only (no Strike Position, no rim shot)
 //   and drives Tom 3's VELOCITY MAP window with the mouse (adding, dragging, removing points, the
@@ -406,6 +408,39 @@ int main (int argc, char** argv)
         auto e = open (Content::drumPage, drumOf ("snare1"));
         e->content().setVelocityMapOpen (true);
         save (*e, dir.getChildFile ("drum-snare1-velmap.png"));
+        // hits lit on the graphs: 118 (a rim shot, 0.9 s ago), 40 (0.6 s), 64 (0.3 s), 87 (just now);
+        // each struck with the curve's velocity, landing round the curve (Hit Variation's scatter)
+        {
+            const float knob = 0.35f, scatter[] = { 0.0f, 0.014f, -0.011f, 0.008f };
+            const std::pair<int, double> hits[] = { { 118, 0.9 }, { 40, 0.6 }, { 64, 0.3 }, { 87, 0.0 } };
+            for (int i = 0; i < 4; ++i)
+            {
+                const int v = hits[i].first;
+                const float played = tympanis::evalVelCurve (m.strength, (float) v) / 127.0f;
+                const float rpos = juce::jlimit (0.0f, 0.95f, knob + tympanis::evalVelCurve (m.strike, (float) v) + scatter[i]);
+                e->content().showVelocityMapHitForTest (v, played, rpos, true, hits[i].second);
+            }
+            save (*e, dir.getChildFile ("drum-snare1-velmap-hits.png"));
+        }
+        {
+            // the whole way: notes played through the processor, the editor's timer picking them up
+            auto ep = open (Content::drumPage, drumOf ("snare1"));
+            ep->content().setVelocityMapOpen (true);
+            processor.setPlayConfigDetails (0, 2, 48000.0, 512);
+            processor.prepareToPlay (48000.0, 512);
+            juce::AudioBuffer<float> buf (2, 512);
+            juce::MidiBuffer midi;
+            int snNote = 38;
+            for (const auto& r : tympanis::kRows)
+                if (juce::String (r.id) == "snare1") snNote = r.defaultNote;
+            midi.addEvent (juce::MidiMessage::noteOn (10, snNote, (juce::uint8) 30), 0);
+            midi.addEvent (juce::MidiMessage::noteOn (10, snNote, (juce::uint8) 96), 200);
+            midi.addEvent (juce::MidiMessage::noteOn (10, snNote, (juce::uint8) 121), 400);
+            processor.processBlock (buf, midi);
+            ep->content().refresh();
+            save (*ep, dir.getChildFile ("drum-snare1-velmap-played.png"));
+            processor.releaseResources();
+        }
         auto et = open (Content::drumPage, drumOf ("tom3"));
         et->content().setVelocityMapOpen (true);
         save (*et, dir.getChildFile ("drum-tom3-velmap.png"));

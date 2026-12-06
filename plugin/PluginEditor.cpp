@@ -1318,6 +1318,18 @@ public:
     // for tools/tympanis_snapshot: a point selected, as after a click on it
     void selectForTest (int lane, int index) { sel = { lane, index }; repaint(); }
 
+    // A hit on this drum lights the graphs where it played (Kris, 2026-12-06): a glow on HIT STRENGTH at
+    // its incoming velocity and the velocity it was struck with (played: 0..1, after Velocity Sensitivity), one on STRIKE POSITION where it landed
+    // (Hit Variation's scatter included; not for a side stick), a faint line up the velocity; fading out
+    // over kHitFadeS. ageSeconds: as if it had played that long ago (tools/tympanis_snapshot).
+    void showHit (int velocityIn, float played, float rpos, bool hasPosition, double ageSeconds = 0.0)
+    {
+        lit.push_back ({ velocityIn, played, rpos, hasPosition, juce::Time::getMillisecondCounterHiRes() - ageSeconds * 1000.0 });
+        if (lit.size() > 16)
+            lit.erase (lit.begin());
+        repaint();
+    }
+
     void visibilityChanged() override
     {
         if (isVisible()) startTimerHz (30);
@@ -1492,6 +1504,9 @@ private:
     float shownSens = -1.0f, shownKnob = -1.0f;
     Sel sel;
     Drag drag = Drag::none;
+    struct LitHit { int vin; float played, rpos; bool hasPosition; double startMs; };
+    static constexpr double kHitFadeS = 1.2;
+    std::vector<LitHit> lit;
     bool closeOver = false, resetOver = false, resetDown = false;
 
     bool hasStrike() const { return kDrums[(size_t) drum].strikePos; }
@@ -1595,11 +1610,42 @@ private:
                 sel = {};
             repaint();
         }
+        if (! lit.empty())
+        {
+            const double now = juce::Time::getMillisecondCounterHiRes();
+            lit.erase (std::remove_if (lit.begin(), lit.end(), [now] (const LitHit& h) { return now - h.startMs > kHitFadeS * 1000.0; }), lit.end());
+            repaint();
+        }
         if (const float s = sens(), k = knob(); ! sameValue (s, shownSens) || ! sameValue (k, shownKnob))
         {
             shownSens = s;
             shownKnob = k;
             repaint();
+        }
+    }
+
+    // the hits' light in a lane, oldest first so the newest is on top
+    void paintHits (juce::Graphics& g, int lane)
+    {
+        const auto a = laneArea (lane);
+        const double now = juce::Time::getMillisecondCounterHiRes();
+        const juce::Colour glow (0xfff6e8c8);
+        for (const auto& h : lit)
+        {
+            const float b = (float) (1.0 - (now - h.startMs) / (kHitFadeS * 1000.0));
+            if (b <= 0.0f || (lane == 1 && ! h.hasPosition))
+                continue;
+            const float x = X ((float) h.vin);
+            // a faint line up the velocity
+            g.setGradientFill (juce::ColourGradient::vertical (glow.withAlpha (0.0f), a.getY(), glow.withAlpha (0.28f * b), a.getBottom()));
+            g.fillRect (juce::Rectangle<float> (x - 1.0f, a.getY(), 2.0f, a.getHeight()));
+            // the glow where it played
+            const float y = lane == 0 ? laneY (0, juce::jlimit (1.0f, 127.0f, h.played * 127.0f)) : laneY (1, h.rpos);
+            for (const auto& [r, al] : { std::pair { 13.0f, 0.10f }, std::pair { 8.0f, 0.25f }, std::pair { 4.5f, 1.0f } })
+            {
+                g.setColour (glow.withAlpha (al * b));
+                g.fillEllipse (juce::Rectangle<float> (2 * r, 2 * r).withCentre ({ x, y }));
+            }
         }
     }
 
@@ -1661,6 +1707,7 @@ private:
             g.setColour (c);
             if (end) g.drawRect (r, 2.0f); else g.drawEllipse (r.reduced (1.0f), 2.0f);
         }
+        paintHits (g, lane); // the hits' light over the points
     }
 };
 
@@ -1948,6 +1995,11 @@ juce::Component* Content::velocityMapWindowForTest() const
     return velMapWindow.get();
 }
 
+void Content::showVelocityMapHitForTest (int velocityIn, float played, float rpos, bool hasPosition, double ageSeconds)
+{
+    velMapWindow->showHit (velocityIn, played, rpos, hasPosition, ageSeconds);
+}
+
 void Content::setVelocityMapOpen (bool open)
 {
     // from the tuning view too: the window opens on the DRUM page
@@ -2195,7 +2247,13 @@ void Content::refresh()
     kitHitDrum = -1;
     while (processor.popHit (e))
         if (e.row >= 0 && (size_t) e.row < kRows.size())
+        {
             showHit (e.row, e.velocity, 0.0, e.rpos, e.angle);
+            // the VELOCITY MAP window lights the hits on its drum (no strike position for a side stick)
+            const auto& row = kRows[(size_t) e.row];
+            if (velMapOpen && row.drum == drum && e.velocityIn > 0)
+                velMapWindow->showHit (e.velocityIn, e.velocity, e.rpos, kDrums[(size_t) drum].strikePos && row.art != Art::Side && e.rpos >= 0.0f);
+        }
     // the KIT page: a drum played becomes the selected drum (the last one this tick), so the DRUM
     // page shows it; not while a menu is open (selecting closes it)
     if (kitHitDrum >= 0 && popup == nullptr)

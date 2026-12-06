@@ -650,18 +650,18 @@ void TympanisProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
                     kit.drum(e).setStrikePos(dp.strike->load()); // after a curve: back on the knob
                 kit.strike(e, v, kRows[r].art);
                 // where it landed, for the editor's drawing (Hit Variation)
-                pushHit((int) r, v, (float) kit.drum(e).lastStrikePos(), (float) kit.drum(e).lastStrikeAngle());
+                pushHit((int) r, v, (float) kit.drum(e).lastStrikePos(), (float) kit.drum(e).lastStrikeAngle(), vin);
                 break;                                                        // a note on a channel has at most one row
             }
     }
     renderTo(pos, n);
 }
 
-void TympanisProcessor::pushHit(int row, float velocity, float rpos, float angle) noexcept
+void TympanisProcessor::pushHit(int row, float velocity, float rpos, float angle, int velocityIn) noexcept
 {
     const auto scope = hitFifo.write(1);
     if (scope.blockSize1 > 0)
-        hitBuffer[(size_t) scope.startIndex1] = { (std::int8_t) row, velocity, rpos, angle };
+        hitBuffer[(size_t) scope.startIndex1] = { (std::int8_t) row, velocity, rpos, angle, (std::uint8_t) juce::jlimit(0, 127, velocityIn) };
 }
 
 bool TympanisProcessor::popHit(HitEvent& e) noexcept
