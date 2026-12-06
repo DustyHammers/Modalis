@@ -9,9 +9,9 @@ namespace tympanis::ui
 namespace
 {
 // The DRUM page's drum: its bounds at most 560 x 520, centred on 787, 400 (Tom 3 as the approved
-// mockup: 520 high). The TUNING page's small drum: 230 x 218 on 199.5, 729 (Tom 3 0.42 x that; 600
-// until 2026-11-27, when Kris had the left column spaced evenly).
-constexpr wire::Pt kDrumCentre { 787.0f, 400.0f }, kSmallCentre { 199.5f, 729.0f };
+// mockup: 520 high). The tuning view's small drum: 230 x 218 on 174.5, 762, under the left column's
+// buttons and centred on its drum box (Kris, 2026-12-06; 199.5, 729 before, 600 until 2026-11-27).
+constexpr wire::Pt kDrumCentre { 787.0f, 400.0f }, kSmallCentre { 174.5f, 762.0f };
 constexpr double kDrumMaxW = 560, kDrumMaxH = 520, kSmallMaxW = 230, kSmallMaxH = 218;
 
 bool insideConvex (const std::vector<wire::Pt>& poly, juce::Point<float> p)
@@ -62,7 +62,7 @@ juce::Rectangle<int> WireView::area (Mode m)
     switch (m)
     {
         case Mode::drum: return { 400, 40, 780, 710 };  // inside the right column's divider and above the bottom row's
-        case Mode::small: return { 40, 604, 320, 250 }; // the TUNING page's left column, evenly spaced under the spec line
+        case Mode::small: return { 14, 637, 320, 250 }; // the tuning view's left column, under its buttons, centred on the drum box (Kris, 2026-12-06)
         case Mode::kit: break;
     }
     return { 80, 300, 1440, 630 };  // the kit (x 231 to 1434, y 397 to 920), above the logo (ink from y 935)
