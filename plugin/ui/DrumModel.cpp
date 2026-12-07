@@ -2157,7 +2157,7 @@ const DrumLook& drumLook (int drum)
         { Kind::snare, 14, 6.5, 8 }, { Kind::snare, 10, 5, 8 },   // the Snare 8 lugs (Kris, 2026-11-28; 10 before)
         { Kind::tom, 10, 10, 6 },    { Kind::tom, 12, 9, 6 },      { Kind::tom, 13, 10, 6 },     { Kind::tom, 14, 11, 6 },
         { Kind::floor, 16, 16, 8 },  { Kind::floor, 18, 16, 8 },
-        { Kind::gong, 22, 14, 10, 20 },
+        { Kind::gong, 22, 14, 8, 20 },   // 8 lugs (Kris, 2026-12-02 / 2026-12-06; 10 before)
         { Kind::octo, 6, 17.5, 4 },  { Kind::octo, 6, 18.5, 4 },   { Kind::octo, 6, 21, 4 },     { Kind::octo, 6, 23.5, 4 },
     } };
     return table[(size_t) std::clamp (drum, 0, kDrumCount - 1)];
