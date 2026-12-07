@@ -18,6 +18,7 @@
 //                         [--raw OUT.f32]  also the float samples, L then R (md5sum)
 //                         [--threads N]    the drums through a pool of N threads (test only)
 #include "PluginProcessor.h"
+#include "dsp/Shell.h"
 #include "PluginEditor.h"
 #include "ui/EditorSize.h"
 #include "dsp/Json.h"
@@ -111,6 +112,25 @@ int rowIndex(const char* id)
     std::cout << "  FAIL  no row " << id << "\n";
     ++failures;
     return 0;
+}
+// The strongest spectral peak of y between lo and hi Hz (its first second, Hann window, 1/8 Hz bins).
+double mainPeakHz(const std::vector<float>& y, double sr, double lo, double hi)
+{
+    const int n = (int) std::min<size_t>(y.size(), (size_t) sr);
+    double best = 0, bestF = 0;
+    for (double f = lo; f <= hi; f += 0.125)
+    {
+        double re = 0, im = 0;
+        const double w = 2 * 3.14159265358979323846 * f / sr;
+        for (int i = 0; i < n; ++i)
+        {
+            const double win = 0.5 - 0.5 * std::cos(2 * 3.14159265358979323846 * i / (n - 1));
+            re += y[(size_t) i] * win * std::cos(w * i);
+            im -= y[(size_t) i] * win * std::sin(w * i);
+        }
+        if (re * re + im * im > best) { best = re * re + im * im; bestF = f; }
+    }
+    return bestF;
 }
 // The drum a row plays (KitMap.h index).
 int rowDrum(const char* rowId) { return kRows[(size_t) rowIndex(rowId)].drum; }
@@ -437,13 +457,76 @@ int runChecks()
             check(std::abs(t1->convertFrom0to1(t1->getDefaultValue()) - 10.0f) < 1e-3f && std::abs(r1.start - 6.0f) < 1e-3f
                       && std::abs(r1.end - 12.0f) < 1e-3f,
                   "Tom 1 Size: 10\" x 10\" (6\" .. 12\")");
-            // the floor toms only go shallower (Kris, 2026-11-28): 16" down to 10"
+            // the floor toms only go shallower (Kris, 2026-11-28): 16" down to 8" (Kris, 2026-12-06; 10" before)
             for (const char* ft : { "tom5_size", "tom6_size" })
             {
                 auto* f = h.p->params.getParameter(ft);
                 const auto r = dynamic_cast<juce::RangedAudioParameter*>(f)->getNormalisableRange();
-                check(std::abs(f->convertFrom0to1(f->getDefaultValue()) - 16.0f) < 1e-3f && r.start == 10.0f && r.end == 16.0f,
-                      juce::String(ft) + ": 16\" deep, 10\" .. 16\" (shallower only)");
+                check(std::abs(f->convertFrom0to1(f->getDefaultValue()) - 16.0f) < 1e-3f && juce::exactlyEqual(r.start, 8.0f) && juce::exactlyEqual(r.end, 16.0f),
+                      juce::String(ft) + ": 16\" deep, 8\" .. 16\" (shallower only)");
+            }
+            {
+                // and shallower rings higher, on down to 8" (the enclosed air: Drum::setDepth)
+                auto f0At = [](float depth) {
+                    Host hh(48000, 256);
+                    hh.set("tom5_size", depth);
+                    auto y = hh.play({ { 100, kRows[(size_t) rowIndex("tom5")].defaultNote, 100 } }, 48000, 256);
+                    return mainPeakHz(y, 48000, 50.0, 200.0);
+                };
+                const double f16 = f0At(16), f10 = f0At(10), f8 = f0At(8);
+                check(f8 > f10 && f10 > f16, "Floor Tom 1 at 8\" rings higher than at 10\" and 16\" (" + juce::String(f8, 1) + " / " + juce::String(f10, 1) + " / "
+                                                 + juce::String(f16, 1) + " Hz)");
+            }
+            {
+                // the bass drums' Size: the head's diameter, 22" (the default) or 18" (Kris, 2026-12-06)
+                bool ok = true;
+                for (const char* k : { "kick1_size", "kick2_size" })
+                {
+                    auto* p = h.p->params.getParameter(k);
+                    ok = ok && dynamic_cast<juce::AudioParameterBool*>(p) != nullptr && p->getDefaultValue() < 0.5f
+                         && p->getText(0.0f, 16) == "22\"" && p->getText(1.0f, 16) == "18\"";
+                }
+                check(ok, "the bass drums' Size: a switch, 22\" (default) / 18\"");
+                // at 18": every mode x 22/18 and the fundamental's group 3 % more (less air loading), the 18" depth kept
+                auto kick = [](bool small, float shell = 0.0f, bool back = false) {
+                    Host hh(48000, 256);
+                    hh.set("kick1_size", small ? 1.0f : 0.0f);
+                    hh.set("kick1_shell", shell);
+                    if (back) { hh.play({}, 512, 256); hh.set("kick1_size", 0.0f); }
+                    return hh.play({ { 100, kRows[(size_t) rowIndex("kick1")].defaultNote, 100 } }, 48000, 256);
+                };
+                const auto k22 = kick(false), k18 = kick(true), kBack = kick(true, 0.0f, true);
+                const double f22 = mainPeakHz(k22, 48000, 25.0, 120.0), f18 = mainPeakHz(k18, 48000, 25.0, 120.0);
+                check(std::abs(f18 / f22 - 22.0 / 18.0 * 1.03 * 0.99) < 0.03,
+                      "Kick 1 at 18\": the fundamental " + juce::String(f22, 1) + " -> " + juce::String(f18, 1) + " Hz (x " + juce::String(f18 / f22, 3)
+                          + "; 22/18 x 1.03 air loading x 0.99 the 18\" depth)");
+                check(kBack == k22, "Kick 1 switched to 18\" and back to 22\" plays bit for bit as 22\"");
+                check(kick(true, 0.5f) != kick(false, 0.5f) && kick(true, 0.5f) != k18, "Kick 1 at 18\": its Shell Resonance rings in the 18\" shell's own modes");
+                // the shell's circumferential modes (their first axial order) x (22/18)^2 (wall over radius squared)
+                // and the 8 lugs' lighter loading: every 22" one has its 18" one (those still under 6 kHz)
+                const auto* ks = tympanis::shell::findSpec("kick1");
+                const double ratio = (11.0 / 9.0) * (11.0 / 9.0) * std::sqrt((1 + 0.012 * 10) / (1 + 0.012 * 8));
+                const auto m22 = tympanis::shell::modes(*ks), m18 = tympanis::shell::modes(*ks, 0, 18, 8);
+                int matched = 0;
+                for (const auto& a22 : m22)
+                    for (const auto& a18 : m18)
+                        if (std::abs(a18.f / (a22.f * ratio) - 1) < 1e-9) ++matched;
+                check(matched >= 3, "the 18\" bass drum's shell modes x (22/18)^2 x the lugs' loading (" + juce::String(matched) + " modes matched)");
+                // a session saved before the switch held the bass drums' unused depth (18): it opens at 22"
+                Host so(48000, 256);
+                juce::MemoryBlock mb;
+                so.p->getStateInformation(mb);
+                auto xml = juce::AudioProcessor::getXmlFromBinary(mb.getData(), (int) mb.getSize());
+                if (xml != nullptr)
+                    for (auto* e : xml->getChildIterator())
+                        for (auto* prm : e->getChildIterator())
+                            if (prm->getStringAttribute("id") == "kick1_size") prm->setAttribute("value", 18.0);
+                juce::MemoryBlock old;
+                if (xml != nullptr) juce::AudioProcessor::copyXmlToBinary(*xml, old);
+                Host sn(48000, 256);
+                sn.set("kick1_size", 1.0f);
+                sn.p->setStateInformation(old.getData(), (int) old.getSize());
+                check(sn.p->params.getParameter("kick1_size")->getValue() < 0.5f, "state: a bass drum's old Size (18, its depth) opens at 22\"");
             }
             auto* o4 = h.p->params.getParameter("octo4_size");
             check(std::abs(o4->convertFrom0to1(o4->getDefaultValue()) - 23.5f) < 1e-3f, "Octoban 4 Size: its 23.5\" length");

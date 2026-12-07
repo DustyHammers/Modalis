@@ -170,6 +170,7 @@ private:
         std::atomic<float>* heads = nullptr;       // Heads: STANDARD / CALFTONE; null on the gong drum and octobans
         std::atomic<float>* beaterType = nullptr;  // Beater: PLASTIC / FELT; the bass drums only
         bool piccolo = false;                      // the Snare's Size at PICCOLO, as last applied
+        bool kick18 = false;                       // a bass drum's Size at 18", as last applied
         float last[13] {};                         // tune, lug, decay, strike, size, wire tension, shell, hoops, snares, beater height, hit variation, heads, beater as last applied
     };
     std::array<DrumParams, tympanis::kDrums.size()> drumParams {};

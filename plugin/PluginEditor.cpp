@@ -1283,6 +1283,8 @@ const TuneRow::Spec kSnaresSpec { "snares", true, "SNARES", TuneRow::Format::onO
 // the Snare's hoops (Kris, 2026-11-28, mockups 75-78): die-cast or maple wood, a wider switch for its words
 // the Snare's SIZE (Kris, 2026-11-28, mockup 91): STANDARD or PICCOLO in its Size row's place
 const TuneRow::Spec kSizeSwitchSpec { "size", true, "SIZE", TuneRow::Format::onOff, false, "STANDARD", "PICCOLO", "STANDARD", "PICCOLO", 150.0f };
+// the bass drums' SIZE (Kris, 2026-12-06): the head's diameter, 22" or 18"
+const TuneRow::Spec kKickSizeSpec { "size", true, "SIZE", TuneRow::Format::onOff, false, "22\"", "18\"", "22\"", "18\"" };
 const TuneRow::Spec kHoopsSpec { "hoops", true, "HOOPS", TuneRow::Format::onOff, false, "DIE-CAST", "WOOD", "DIE-CAST", "WOOD", 150.0f };
 // HEADS (Kris, 2026-12-05): every drum, last in its section; a bass drum's BEATER under it
 const TuneRow::Spec kHeadsSpec { "heads", true, "HEADS", TuneRow::Format::onOff, false, "STANDARD", "CALFTONE", "STANDARD", "CALFTONE", 150.0f };
@@ -1898,6 +1900,8 @@ Content::Content (TympanisProcessor& p)
     addChildComponent (*beaterRow);
     sizeSwitchRow = std::make_unique<TuneRow> (assets, processor.params, kSizeSwitchSpec);
     addChildComponent (*sizeSwitchRow);
+    kickSizeRow = std::make_unique<TuneRow> (assets, processor.params, kKickSizeSpec);
+    addChildComponent (*kickSizeRow);
     for (size_t i = 0; i < kitTuneRows.size(); ++i)
     {
         kitTuneRows[i] = std::make_unique<TuneRow> (assets, processor.params, kKitTuneSpecs[i]);
@@ -1989,6 +1993,7 @@ void Content::showPage (int pg)
     tomHoopsRow->setVisible (tuneP && tomHoopsShown);
     beaterRow->setVisible (tuneP && ! kDrums[(size_t) drum].strikePos);
     sizeSwitchRow->setVisible (tuneP && kDrums[(size_t) drum].enginePic >= 0);
+    kickSizeRow->setVisible (tuneP && ! kDrums[(size_t) drum].strikePos);
     for (auto& r : kitTuneRows)
         r->setVisible (tuneP);
     resetDrumButton->setVisible (tuneP);
@@ -2079,64 +2084,58 @@ void Content::attachDrum()
 // that does nothing on a drum is left out, not greyed out; the rows below move up).
 void Content::layoutTuningRows()
 {
-    int top = kTuneFirstRow;
     const auto& info = kDrums[(size_t) drum];
     const juce::String key (info.key);
     tuningPiccolo = piccoloChosen (drum);
-    // the Snares On/Off switch and Wire Tension first, on the drums that have them (Kris, 2026-11-26)
-    if (info.engineOff >= 0)
-    {
-        snaresRow->attach (paramId ("snares"), top);
-        top += kDrumRowStep;
-        wireRow->attach (paramId ("wire_tension"), top);
-        top += kDrumRowStep;
-    }
-    // HOOPS: the Snare at STANDARD (the piccolo has die-cast hoops only)
-    hoopsShown = key == "snare1" && ! tuningPiccolo;
-    if (hoopsShown)
-    {
-        hoopsRow->attach (paramId ("hoops"), top);
-        top += kDrumRowStep;
-    }
+    // which rows the drum has (Kris, 2026-12-05: a row that does nothing on a drum is left out)
+    hoopsShown = key == "snare1" && ! tuningPiccolo;           // the Snare's HOOPS at STANDARD (the piccolo: die-cast only)
+    tomHoopsShown = hasTomWoodHoops (drum);                     // the toms' HOOPS
+    headsShown = hasHeadChoice (drum);
+    const bool snares = info.engineOff >= 0, kick = ! info.strikePos, snareSize = info.enginePic >= 0;
     for (size_t i = 0; i < drumTuneRows.size(); ++i)
     {
-        const auto& spec = kDrumTuneSpecs[i];
-        const juce::String sfx (spec.suffix);
-        // Lug Detune does nothing on the bass drums (Kris, 2026-11-27); Size (the shell's depth) plays
-        // on Toms 1-4 and the floor toms only; the Snare has its SIZE switch in Size's place
-        drumRowShown[i] = ! (sfx == "lug_detune" && key.startsWith ("kick")) && ! (sfx == "size" && ! info.depth);
-        if (sfx == "size" && info.enginePic >= 0)
-        {
-            drumRowShown[i] = false;
-            sizeSwitchRow->attach (paramId ("size"), top);   // the Snare: STANDARD / PICCOLO
-            top += kDrumRowStep;
-            continue;
-        }
-        if (! drumRowShown[i])
-            continue;
-        if (sfx == "size")
-            // the shell's depth, -4 .. +2" (the floor toms -6 .. 0)
-            drumTuneRows[i]->attach (paramId (spec.suffix), top, sizeText (info.depthIn - depthDownIn (info)), sizeText (info.depthIn + depthUpIn (info)));
+        const juce::String sfx (kDrumTuneSpecs[i].suffix);
+        // Lug Detune does nothing on the bass drums (Kris, 2026-11-27); Size (the shell's depth) plays on Toms
+        // 1-4 and the floor toms only; the Snare and the bass drums have their SIZE switches in its place
+        drumRowShown[i] = ! (sfx == "lug_detune" && kick) && ! (sfx == "size" && ! info.depth);
+    }
+    // the rows by name: put one at a row's top
+    const auto put = [this, &info] (const juce::String& what, int top) {
+        if (what == "snares") snaresRow->attach (paramId ("snares"), top);
+        else if (what == "wire") wireRow->attach (paramId ("wire_tension"), top);
+        else if (what == "hoops") (hoopsShown ? hoopsRow : tomHoopsRow)->attach (paramId ("hoops"), top);
+        else if (what == "heads") headsRow->attach (paramId ("heads"), top);
+        else if (what == "beater") beaterRow->attach (paramId ("beater"), top);
+        else if (what == "size" && info.enginePic >= 0) sizeSwitchRow->attach (paramId ("size"), top);   // the Snare: STANDARD / PICCOLO
+        else if (what == "size" && ! info.strikePos) kickSizeRow->attach (paramId ("size"), top);         // a bass drum: 22" / 18"
         else
-            drumTuneRows[i]->attach (paramId (spec.suffix), top);
-        top += kDrumRowStep;
-    }
-    // the toms' HOOPS, above HEADS (the rack and floor toms)
-    tomHoopsShown = hasTomWoodHoops (drum);
-    if (tomHoopsShown)
-    {
-        tomHoopsRow->attach (paramId ("hoops"), top);
-        top += kDrumRowStep;
-    }
-    // HEADS last (the snares, toms and bass drums); a bass drum's BEATER under it
-    headsShown = hasHeadChoice (drum);
-    if (headsShown)
-    {
-        headsRow->attach (paramId ("heads"), top);
-        top += kDrumRowStep;
-    }
-    if (! info.strikePos)
-        beaterRow->attach (paramId ("beater"), top);
+            for (size_t i = 0; i < drumTuneRows.size(); ++i)
+                if (what == kDrumTuneSpecs[i].suffix)
+                {
+                    if (what == "size") // the shell's depth, -4 .. +2" (the floor toms down to 8")
+                        drumTuneRows[i]->attach (paramId ("size"), top, sizeText (info.depthIn - depthDownIn (info)), sizeText (info.depthIn + depthUpIn (info)));
+                    else
+                        drumTuneRows[i]->attach (paramId (kDrumTuneSpecs[i].suffix), top);
+                }
+    };
+    const auto has = [&] (const juce::String& what) {
+        if (what == "snares" || what == "wire") return snares;
+        if (what == "hoops") return hoopsShown || tomHoopsShown;
+        if (what == "heads") return headsShown;
+        if (what == "beater") return kick;
+        if (what == "size") return info.depth || snareSize || kick;
+        if (what == "lug_detune") return ! kick;
+        return true;   // tune, decay, shell
+    };
+    // every row in its own place on every drum, a gap where a drum has none (Kris, 2026-12-06, layout B: the
+    // rows all drums have in the same place); SNARES and a bass drum's BEATER share one, never on one drum.
+    // Until then the rows were packed, the Snare's SNARES, WIRE TENSION and HOOPS first.
+    const std::array<juce::StringArray, 9> slots { { { "tune" }, { "lug_detune" }, { "decay" }, { "size" }, { "shell" }, { "hoops" },
+                                                     { "heads" }, { "snares", "beater" }, { "wire" } } };
+    for (size_t k = 0; k < slots.size(); ++k)
+        for (const auto& what : slots[k])
+            if (has (what))
+                put (what, kTuneFirstRow + (int) k * kDrumRowStep);
 }
 
 bool Content::piccoloChosen (int d) const
@@ -2157,6 +2156,8 @@ bool Content::drumModified() const
         return true;
     const bool sizeSwitch = kDrums[(size_t) drum].enginePic >= 0;
     if (sizeSwitch && sizeSwitchRow->changed())
+        return true;
+    if (! kDrums[(size_t) drum].strikePos && kickSizeRow->changed())
         return true;
     for (size_t i = 0; i < drumTuneRows.size(); ++i)
         if (drumRowShown[i] && drumTuneRows[i]->changed())
@@ -2187,6 +2188,8 @@ void Content::resetParams (bool wholeKit)
             drumTuneRows[i]->reset();
     if (sizeSwitch)
         sizeSwitchRow->reset();
+    if (! kDrums[(size_t) drum].strikePos)
+        kickSizeRow->reset();
     if (kDrums[(size_t) drum].engineOff >= 0)
     {
         snaresRow->reset();
@@ -2225,7 +2228,8 @@ void Content::showHit (int row, float velocity, double ageSeconds, float landedR
         }
         else if (auto* b = processor.params.getRawParameterValue (juce::String (kDrums[(size_t) nr.drum].key) + "_beater_height"))
         {
-            rpos = wire::beaterRadius (kDrums[(size_t) nr.drum].sizeIn, -b->load());
+            const bool small = wire::kickSmall (nr.drum);   // the 18" bass drum, raised 2"
+            rpos = wire::beaterRadius (small ? 18.0 : kDrums[(size_t) nr.drum].sizeIn, -b->load(), small ? 2.0 : 0.0);
             beater = true;
         }
     }
@@ -2306,6 +2310,23 @@ void Content::refresh()
     {
         layoutTuningRows();
         showPage (page);
+    }
+    // the bass drums' SIZE: 18" drawn on every page, the title and spec line following
+    {
+        std::array<bool, 2> small {};
+        for (int d = 0; d < 2; ++d)
+            if (auto* v = processor.params.getRawParameterValue (juce::String (kDrums[(size_t) d].key) + "_size"))
+                small[(size_t) d] = v->load() > 0.5f;
+        if (small != shownKickSmall)
+        {
+            shownKickSmall = small;
+            for (int d = 0; d < 2; ++d)
+                wire::setKickSmall (d, small[(size_t) d]);
+            for (auto* v : { drumView.get(), kitView.get(), smallView.get() })
+                v->kickSizesChanged();
+            drumBox->setText (drumTitle (drum));
+            repaint();
+        }
     }
     if (wood != shownWoodHoops)
     {

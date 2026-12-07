@@ -118,6 +118,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout TympanisProcessor::createLay
         if (kDrums[d].enginePic >= 0)
             group->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { pid(d, "size"), 1 }, name + " Size", false,
                 juce::AudioParameterBoolAttributes().withStringFromValueFunction([](bool pic, int) { return juce::String(pic ? "Piccolo" : "Standard"); })));
+        // the bass drums' Size: the head's diameter, 22" (the default, as recorded) or 18" (Kris, 2026-12-06)
+        else if (! kDrums[d].strikePos)
+            group->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { pid(d, "size"), 1 }, name + " Size", false,
+                juce::AudioParameterBoolAttributes().withStringFromValueFunction([](bool small, int) { return juce::String(small ? "18\"" : "22\""); })));
         else
             group->addChild(std::make_unique<P>(juce::ParameterID { pid(d, "size"), 1 }, name + " Size",
                 juce::NormalisableRange<float>(dp - (float) depthDownIn(kDrums[d]), dp + (float) depthUpIn(kDrums[d]), 1.0f), dp, A().withLabel("in")));
@@ -404,6 +408,26 @@ void TympanisProcessor::applyParameters()
                 kit.setSymActive(kDrums[d].engineOff, ! p.piccolo);
                 kit.setSymActive(kDrums[d].enginePic, p.piccolo);
                 kit.setSymActive(kDrums[d].enginePicOff, p.piccolo);
+            }
+            else if (! kDrums[d].strikePos)
+            {
+                // a bass drum at 18" (Kris, 2026-12-06, render kick18_D): the prototype's diameter scale
+                // (every mode x 22/18, the same ring per cycle: a geometrically similar drum), less air
+                // loading on the fundamental's group (x 1.03), and the 22" drum's 18" depth kept (the
+                // scaled 14.7" shell deepened: in the model's terms the recorded 18" made 22"); 22" as recorded
+                const bool small = v > 0.5f;
+                if (small != p.kick18)
+                {
+                    p.kick18 = small;
+                    each([&](Drum& dr) {
+                        dr.setSize(small ? 18.0 : -1.0);
+                        dr.setAirLoadingPitch(small ? 1.03 : 1.0);
+                        dr.setDepth(kDrums[d].depthIn, small ? kDrums[d].depthIn * kDrums[d].sizeIn / 18.0 : kDrums[d].depthIn);
+                    });
+                    // its shell's own modes (Shell Resonance) at 18" with 8 lugs (drawn so: Kris, 2026-12-06)
+                    for (const int e : engines)
+                        if (e >= 0) kit.setShellSize(e, small ? 18.0 : 0.0, small ? 8 : 0);
+                }
             }
             else if (kDrums[d].depth)
             {
@@ -771,9 +795,10 @@ void TympanisProcessor::setStateInformation(const void* data, int sizeInBytes)
     if (state.isValid())
     {
         // a session from before the Snare's Size switch (Kris, 2026-11-28) saved its depth in
-        // inches (6.5 .. 8.5 saved > 1): STANDARD, as it sounded
+        // inches (6.5 .. 8.5 saved > 1): STANDARD, as it sounded; and before the bass drums' (Kris,
+        // 2026-12-06) their unused depth (18): 22", as they sounded
         for (size_t d = 0; d < kDrums.size(); ++d)
-            if (kDrums[d].enginePic >= 0)
+            if (kDrums[d].enginePic >= 0 || ! kDrums[d].strikePos)
                 if (auto ps = state.getChildWithProperty("id", pid(d, "size")); ps.isValid() && (float) ps.getProperty("value") > 1.0f)
                     ps.setProperty("value", 0.0f, nullptr);
         params.replaceState(state);
