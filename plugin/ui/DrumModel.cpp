@@ -1738,10 +1738,10 @@ double pedalSwing (double t)
 
 // The beater lands where its shaft (on the axle 7.3" up, 8.4" long less the drop) meets the head
 // at the hit (9 degrees past upright): 4.6" above a 22" head's centre at the default height.
-double beaterRadius (double headDiameterIn, double dropIn)
+double beaterRadius (double headDiameterIn, double dropIn, double riserIn)
 {
     const double r = 0.5 * headDiameterIn;
-    return std::clamp ((7.3 + (8.4 - dropIn) * std::cos (9.0 * kPi / 180) - r) / r, 0.0, 0.95);
+    return std::clamp ((7.3 + (8.4 - dropIn) * std::cos (9.0 * kPi / 180) - riserIn - r) / r, 0.0, 0.95);
 }
 
 void addKickPedal (DrumDrawing& out, const DrumSpec& kick, const Camera& cam, double sel, double swing, PedalParts parts)
@@ -1753,7 +1753,7 @@ void addKickPedal (DrumDrawing& out, const DrumSpec& kick, const Camera& cam, do
     const V3 F = back * -1.0;
     const V3 X = cross (F, Z);
     // 0.55" further out since the hoops are 2" deep (Kris, 2026-11-28): the clamp keeps its place on the hoop
-    const V3 O = V3 { kick.C.x, kick.C.y, kick.C.z - kick.r } + 0.9 * back;
+    const V3 O = V3 { kick.C.x, kick.C.y, kick.C.z - kick.r - kick.riser } + 0.9 * back;   // the pedal on the floor
     const double bright = 1.0 + 0.35 * sel;
     const bool fixedParts = parts != PedalParts::moving, movingParts = parts != PedalParts::fixed;
     auto P = [&] (double x, double f, double z) { return O + x * X + f * F + z * Z; };
@@ -2160,7 +2160,23 @@ const DrumLook& drumLook (int drum)
         { Kind::gong, 22, 14, 8, 20 },   // 8 lugs (Kris, 2026-12-02 / 2026-12-06; 10 before)
         { Kind::octo, 6, 17.5, 4 },  { Kind::octo, 6, 18.5, 4 },   { Kind::octo, 6, 21, 4 },     { Kind::octo, 6, 23.5, 4 },
     } };
-    return table[(size_t) std::clamp (drum, 0, kDrumCount - 1)];
+    static const std::array<DrumLook, 2> small { { { Kind::kick, 18, 18, 8 }, { Kind::kick, 18, 18, 8 } } };
+    const int d = std::clamp (drum, 0, kDrumCount - 1);
+    return d < 2 && kickSmall (d) ? small[(size_t) d] : table[(size_t) d];
+}
+
+namespace
+{
+std::array<bool, 2> smallKicks {};
+}
+void setKickSmall (int drum, bool s)
+{
+    if (drum >= 0 && drum < 2)
+        smallKicks[(size_t) drum] = s;
+}
+bool kickSmall (int drum)
+{
+    return drum >= 0 && drum < 2 && smallKicks[(size_t) drum];
 }
 
 namespace
@@ -2183,6 +2199,7 @@ void pageDrum (int drum, DrumSpec& spec, Camera& cam, double depthOffIn)
     spec.headR = look.shellDiameter > 0 ? look.diameter / 2 : 0.0;
     spec.d = look.depth + depthOffIn;
     spec.lugs = look.lugs;
+    spec.riser = look.kind == Kind::kick && kickSmall (drum) ? 2.0 : 0.0;   // the 18" bass drum, raised
     V3 a, u, v;
     basis (spec.axis, a, u, v);
     const V3 target = spec.C - (0.5 * look.depth) * a;
@@ -2285,6 +2302,15 @@ const std::vector<KitItem>& kitLayout()
 DrumSpec kitSpec (const KitItem& item, double depthOffIn)
 {
     DrumSpec s = item.spec;
+    // an 18" bass drum (its Size switch; Kris, 2026-12-06): smaller, raised so its centre is where the 22"'s
+    // is (2" off the floor, its pedal on the floor: the beater lands as far from the centre); 8 lugs a side
+    // (the rack toms stay where they are)
+    if (s.kind == Kind::kick && kickSmall (item.drum))
+    {
+        s.r = 9;
+        s.lugs = 8;
+        s.riser = 2;
+    }
     if (depthOffIn != 0)
     {
         V3 a, u, v;

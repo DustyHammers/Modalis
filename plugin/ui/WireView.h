@@ -55,6 +55,7 @@ public:
     // A change redraws the still drawing (kit: the whole kit; drum, small: if the drum shown).
     void setSnaresOff (const std::array<bool, wire::kDrumCount>& offIn);
     void setWoodHoops (const std::array<bool, wire::kDrumCount>& woodIn);
+    void kickSizesChanged();
     // Each drum's HEADS at CALFTONE and each kick's BEATER at FELT (KitMap.h order; Kris, 2026-12-05).
     // A change redraws the still drawing (kit: the whole kit; drum, small: if the drum shown).
     void setHeads (const std::array<bool, wire::kDrumCount>& calfIn, const std::array<bool, wire::kDrumCount>& feltIn);

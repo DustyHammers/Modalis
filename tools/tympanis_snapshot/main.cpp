@@ -30,6 +30,9 @@
 //                           the edge, lifted; the centre by 88; rim shots from 112), a strength point selected
 //   drum-snare1-velmap-hits.png  the same, hits lit on its graphs (87 just played, 64, 40, a 118 rim shot fading)
 //   drum-snare1-velmap-played.png  the same, three notes (30, 96, 121: a rim shot) played through the processor
+//   drum-kick1-18.png, tuning-kick1-18.png, kit-kicks-18.png: the bass drums' SIZE at 18" (drawn 18 x 18, 8 lugs a
+//                           side, raised 2": its centre as the 22"'s); kit-kick2-18.png: Kick 2 alone at 18"
+//   tuning-floortom1-8.png, kit-floortom1-8.png: Floor Tom 1 at its shallowest, 8"
 //   drum-tom3-velmap.png    the same, Tom 3's standard map (today's behaviour), VELOCITY MAP  < lit
 //   drum-kick1-velmap.png   the same, Kick 1: HIT STRENGTH only (no Strike Position, no rim shot)
 //   and drives Tom 3's VELOCITY MAP window with the mouse (adding, dragging, removing points, the
@@ -549,6 +552,24 @@ int main (int argc, char** argv)
         ok = press (velmap) && c.velocityMapOpen() && press (tuning) && processor.editorPage() == Content::tuningPage && ! c.velocityMapOpen();
         expect (ok, "TUNING  > with the map open: the tuning view, the map closed");
         c.showPage (Content::drumPage);
+    }
+    {
+        // the bass drums at 18" (Kris, 2026-12-06): Kick 1's DRUM and TUNING pages, the KIT page with both, then
+        // Kick 2 alone (kit 2's); Floor Tom 1 at 8"
+        auto set = [&processor] (const char* id, float v) { processor.params.getParameter (id)->setValueNotifyingHost (v); };
+        set ("kick1_size", 1.0f);
+        set ("kick2_size", 1.0f);
+        { auto e = open (Content::drumPage, drumOf ("kick1")); e->content().refresh(); save (*e, dir.getChildFile ("drum-kick1-18.png")); }
+        { auto e = open (Content::tuningPage, drumOf ("kick1")); e->content().refresh(); save (*e, dir.getChildFile ("tuning-kick1-18.png")); }
+        { auto e = open (Content::kitPage, drumOf ("tom3")); e->content().refresh(); save (*e, dir.getChildFile ("kit-kicks-18.png")); }
+        set ("kick1_size", 0.0f);
+        { auto e = open (Content::kitPage, drumOf ("tom3")); e->content().refresh(); save (*e, dir.getChildFile ("kit-kick2-18.png")); }
+        set ("kick2_size", 0.0f);
+        // Floor Tom 1 at 8" (its SIZE's new bottom)
+        set ("tom5_size", processor.params.getParameter ("tom5_size")->convertTo0to1 (8.0f));
+        { auto e = open (Content::tuningPage, drumOf ("tom5")); e->content().refresh(); save (*e, dir.getChildFile ("tuning-floortom1-8.png")); }
+        { auto e = open (Content::kitPage, drumOf ("tom5")); e->content().refresh(); save (*e, dir.getChildFile ("kit-floortom1-8.png")); }
+        set ("tom5_size", processor.params.getParameter ("tom5_size")->getDefaultValue());
     }
     return failures == 0 ? 0 : 1;
 }

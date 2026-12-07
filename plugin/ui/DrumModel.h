@@ -143,12 +143,13 @@ struct DrumSpec
     bool calf = false;      // its HEADS at CALFTONE (Kris, 2026-12-05): the batter head's mesh light yellow-brown
     bool felt = false;      // a kick: its BEATER at FELT, the fleece beater on its pedal
     double beaterDrop = 0;  // a kick: its pedal's beater lowered this far (inches; its Beater Height)
+    double riser = 0;       // a kick: raised this far off the floor, its pedal on the floor (the 18": 2", its centre as the 22"'s)
 };
 
 // A kick's beater on its batter head: how far from the centre it lands (a fraction of the head's
 // radius), straight above it, with the beater lowered dropIn (Kris, 2026-11-29: it lands in one
 // place; its height is the Beater Height parameter).
-double beaterRadius (double headDiameterIn, double dropIn);
+double beaterRadius (double headDiameterIn, double dropIn, double riserIn = 0);
 
 // A drum drawn by a camera: its lines (without the batter head's mesh), the hull of its body
 // (masks the side layer) and of its silhouette (the KIT page's clicks), what it hides on the KIT
@@ -209,6 +210,10 @@ struct DrumLook
     double shellDiameter = 0; // the gong drum's shell, under its larger head (0: the diameter)
 };
 const DrumLook& drumLook (int drum);
+// A bass drum's head at 18" (its Size switch; Kris, 2026-12-06): drawn 18 x 18 with 8 lugs a side, on the
+// DRUM and KIT pages, the spec line and the title following (drumLook). Set from the message thread.
+void setKickSmall (int drum, bool small);
+bool kickSmall (int drum);
 
 // The DRUM page's (and the TUNING page's) single drum: the drum at the origin, seen by the
 // mockup's camera (34 degrees up, 70" away, turned 8 degrees), scaled to fit `maxW` x `maxH`

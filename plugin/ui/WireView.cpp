@@ -136,6 +136,13 @@ void WireView::setBeaterDrops (const std::array<double, wire::kDrumCount>& dropI
     repaint();
 }
 
+// The bass drums' Size switch (wire::setKickSmall, set before): a rebuild.
+void WireView::kickSizesChanged()
+{
+    needsBuild = true;
+    repaint();
+}
+
 // The Snare's HOOPS switch: as the SNARES switches, a rebuild where the drum shown or the kit changes.
 void WireView::setWoodHoops (const std::array<bool, wire::kDrumCount>& woodIn)
 {
@@ -305,7 +312,7 @@ void WireView::build (float scale)
             if (layout[k].spec.kind == wire::Kind::kick)
             {
                 // its pedal: the fixed parts with the drum; the moving parts over the frame
-                auto ks = layout[k].spec;
+                auto ks = wire::kitSpec (layout[k], 0.0);
                 ks.beaterDrop = beaterDrops[(size_t) layout[k].drum];
                 wire::setHeads (ks, calfHeads[(size_t) layout[k].drum], feltBeaters[(size_t) layout[k].drum]);
                 wire::addKickPedal (it.drawing, ks, cam, 0.0, 0.0, wire::PedalParts::fixed);
@@ -474,7 +481,7 @@ void WireView::applySelection()
         selDrawing = wire::drawDrum (spec, wire::kitCamera(), 1.0, finish);
         if (kit.spec.kind == wire::Kind::kick)
         {
-            auto ks = kit.spec;
+            auto ks = wire::kitSpec (kit, 0.0);
             wire::setHeads (ks, calfHeads[(size_t) kit.drum], feltBeaters[(size_t) kit.drum]);
             wire::addKickPedal (selDrawing, ks, wire::kitCamera(), 1.0, 0.0, wire::PedalParts::fixed);
         }
