@@ -63,6 +63,15 @@ RESERVED = []
 # Snares with no sympathetic head bank and wire buzz: the Popcorn Snare's wires-off model only
 # plays when hit, so the kit's buzz stays as it was (Kris, 2026-11-26).
 NO_SYM = {'snare4_off'}
+# Lugs per head where the plugin's drums differ from the prototype's assumed counts (LUGS in the
+# locked prototype/engine.py: 10 on the gong drum and every snare): the gong drum 8 (Kris,
+# 2026-12-02 / 2026-12-06) and every snare model 8, as drawn (the Snare, its wires-off model and
+# the piccolo since 2026-11-28; the Popcorn Snare as drawn from the start). Lug Detune's split
+# pattern follows (each head's random tension per lug, from the same seed); at Lug Detune 0
+# nothing changes. Applied to the prototype's class here, so the port check (tools/ref_check.py,
+# which imports this module) uses the same counts.
+LUG_COUNTS = {'TOM_735': 8, 'SNRE': 8}
+E.ModalDrum.LUGS = {k: LUG_COUNTS.get(k, v) for k, v in E.ModalDrum.LUGS.items()}
 GRID_STEP = 0.01          # radius grid r = i / 100, i = 0 .. 95 (0 = centre, 0.95 = max strike_pos)
 GRID_N = 96
 SR = E.SR

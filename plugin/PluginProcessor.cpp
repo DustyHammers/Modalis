@@ -88,7 +88,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout TympanisProcessor::createLay
             group->addChild(std::make_unique<P>(juce::ParameterID { pid(d, "wire_tension"), 1 }, name + " Snare Wire Tension",
                 juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.0f));
         group->addChild(std::make_unique<P>(juce::ParameterID { pid(d, "tune"), 1 }, name + " Tune",
-            juce::NormalisableRange<float>(-2.0f, 2.0f, 0.01f), 0.0f, A().withLabel("st")));
+            juce::NormalisableRange<float>(-4.0f, 4.0f, 0.01f), 0.0f, A().withLabel("st")));
         group->addChild(std::make_unique<P>(juce::ParameterID { pid(d, "lug_detune"), 1 }, name + " Lug Detune",
             juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.0f));
         juce::NormalisableRange<float> decay(0.25f, 4.0f, 0.01f);
@@ -287,6 +287,7 @@ TympanisProcessor::TympanisProcessor()
             kit.drum(d).setVelRangeDb(kVelRangeDb);
             kit.drum(d).setLayerBlend(true);    // smooth between velocity layers (Kris, 2026-11-27)
             kit.drum(d).setRimRing(Drum::kRimRing);   // rim shots drive the drum harder (Kris, 2026-12-05)
+            kit.drum(d).setTunePhysics(true);         // Tune moves the decay and glide too (Kris, 2026-12-06)
         }
         applyRowTrims(-1, 0.0);
         // Snare Wire Tension: the wires' share of each mode's damping, from the snares-off model

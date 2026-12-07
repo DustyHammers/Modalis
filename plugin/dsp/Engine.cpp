@@ -92,6 +92,25 @@ void Drum::init(const DrumData* data, const KitData* kit, bool restrikeDamp, boo
     F_ = (*L_)[0].freq;
     D_ = (*L_)[0].decay;
     nd_ = (*L_).back().noiseDecay;
+    // Tune's loss law (Kris, 2026-12-06): how this drum's decay rates grow with frequency, the
+    // log-log slope of decay against frequency over its 60 strongest head modes (hardest layer),
+    // 0.5 .. 1.3; a retuned head's modes die tune^decayN_ as fast (setTune)
+    {
+        const Layer& H = d_->arts[(size_t) Art::Head].empty() ? (*L_)[0] : d_->arts[(size_t) Art::Head][0];
+        std::vector<size_t> idx(H.freq.size());
+        for (size_t i = 0; i < idx.size(); ++i) idx[i] = i;
+        std::sort(idx.begin(), idx.end(), [&](size_t a, size_t b) { return H.amp[a] > H.amp[b]; });
+        double sx = 0, sy = 0, sxx = 0, sxy = 0; int n = 0;
+        for (size_t j = 0; j < idx.size() && n < 60; ++j)
+        {
+            const size_t i = idx[j];
+            if (H.freq[i] <= 0 || H.decay[i] <= 0) continue;
+            const double x = std::log(H.freq[i]), y = std::log(H.decay[i]);
+            sx += x; sy += y; sxx += x * x; sxy += x * y; ++n;
+        }
+        decayN_ = n > 2 ? clampd((n * sxy - sx * sy) / (n * sxx - sx * sx), 0.5, 1.3) : 1.0;
+        tuneDecay_ = tunePhysics_ ? std::pow(tune_, decayN_) : 1.0;
+    }
     updateDecayCache();
 }
 
@@ -248,8 +267,8 @@ void Drum::renderOneShot(double* out, int n)
 
 void Drum::setTune(double semi)
 {
-    const double t = std::pow(2.0, clampd(semi, -2, 2) / 12.0);
-    if (t != tune_) { tune_ = t; polesDirty_ = true; }
+    const double t = std::pow(2.0, clampd(semi, -4, 4) / 12.0);
+    if (t != tune_) { tune_ = t; polesDirty_ = true; magDirty_ = true; tuneDecay_ = tunePhysics_ ? std::pow(t, decayN_) : 1.0; }
 }
 void Drum::setLugDetune(double x)
 {
@@ -717,6 +736,10 @@ void Drum::strike(double vel, Art art)
     // ---- tension-modulation glide (accumulates in rolls, capped)
     double gAmt = glideAmt_ * lugGlide_;                           // Lug Detune's character: less glide
     if (calfOn) gAmt /= calfT_.massRatio * calfT_.massRatio;     // CALFTONE: a heavier head stretches less
+    // Tune (Kris, 2026-12-06): a retuned head is a tighter or slacker membrane; the same stick moves a
+    // tighter one less (displacement ~ 1/f), its stretch's extra tension ~ displacement^2 ~ 1/T, the
+    // pitch change that over the tension: df/f ~ 1/T^2 ~ 1/f^4 (exactly as recorded at Tune 0)
+    if (tunePhysics_ && tune_ != 1) gAmt /= tune_ * tune_ * tune_ * tune_;
     const double gt = ((1 - fr) * A.glideG + fr * B.glideG) * gAmt;
     tau_ = (1 - fr) * A.glideTau + fr * B.glideTau;
     if (gt > 0) gam_ = std::min(gam_ + gt, d_->glideGmax * gAmt);
@@ -902,7 +925,7 @@ void Drum::computePoles(bool all, double gam)
     const double twoPiOverSr = 2 * kPi / sr_;
     if (magDirty_)
     {
-        for (int k = 0; k < K_; ++k) mag_[(size_t) k] = std::exp(-D_[(size_t) k] * dmul_[(size_t) k] * wireFac_[(size_t) k] * sf_ * depthDecay(F_[(size_t) k]) / sr_);
+        for (int k = 0; k < K_; ++k) mag_[(size_t) k] = std::exp(-D_[(size_t) k] * dmul_[(size_t) k] * wireFac_[(size_t) k] * sf_ * depthDecay(F_[(size_t) k]) * tuneDecay_ / sr_);
         magDirty_ = false;
     }
     // Lug Detune's character: the fundamental's group moved off its overtones (exactly 1 at u = 0)

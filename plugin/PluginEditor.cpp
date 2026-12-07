@@ -2281,7 +2281,7 @@ void Content::refresh()
         drumView->setDepths (depthOff);
         kitView->setDepths (depthOff);
         smallView->setDepths (depthOff);
-        repaint (juce::Rectangle<int> (0, (int) kSpecLineY - 22, 400, 40)); // the spec line
+        repaint (juce::Rectangle<int> (0, (int) kSpecLineY - 22, 400, 60)); // the spec line (two lines on the gong drum)
     }
     // the SNARES switches: the throw-offs' levers follow
     std::array<bool, kDrums.size()> snaresOff {};
@@ -2853,8 +2853,18 @@ void Content::paintCommon (juce::Graphics& g)
     if (page == drumPage || page == tuningPage)
     {
         drawAt (g, assets.font (kHeaderSize, 3.45f), "DRUM", kLeftColumnMidX, kDrumLabelY, palette::label, Anchor::centre);
-        drawAt (g, assets.font (kRowSize, 2.4f), drumSpecLine (drum, kDrums[(size_t) drum].depth || piccoloChosen (drum) ? kDrums[(size_t) drum].depthIn + shownDepthOff[(size_t) drum] : -1.0),
-                kLeftColumnMidX, kSpecLineY, palette::secondary, Anchor::centre);
+        // a line wider than the drum box (the gong drum's) on two lines, its lugs under the rest
+        // (Kris, 2026-12-06), centred as the one-line ones; the buttons stay where they are
+        const auto specFont = assets.font (kRowSize, 2.4f);
+        const auto spec = drumSpecLine (drum, kDrums[(size_t) drum].depth || piccoloChosen (drum) ? kDrums[(size_t) drum].depthIn + shownDepthOff[(size_t) drum] : -1.0);
+        const juce::String sep = "  " + kDot + "  ";
+        if (inkBounds (specFont, spec).getWidth() > (float) kDrumBox.getWidth() && spec.contains (sep))
+        {
+            drawAt (g, specFont, spec.upToLastOccurrenceOf (sep, false, false), kLeftColumnMidX, kSpecLineY, palette::secondary, Anchor::centre);
+            drawAt (g, specFont, spec.fromLastOccurrenceOf (sep, false, false), kLeftColumnMidX, kSpecLineY + 19.0f, palette::secondary, Anchor::centre);
+        }
+        else
+            drawAt (g, specFont, spec, kLeftColumnMidX, kSpecLineY, palette::secondary, Anchor::centre);
     }
     if (! logoPath.isEmpty())
     {
