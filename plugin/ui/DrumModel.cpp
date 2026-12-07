@@ -2294,6 +2294,24 @@ const std::vector<KitItem>& kitLayout()
         const double gt = 35 * kPi / 180;
         it.push_back ({ 10, { Kind::gong, { 54, -6, 32 }, { -0.75 * std::cos (gt) - 0.6 * std::sin (gt), 0.75 * std::sin (gt) - 0.6 * std::cos (gt), 1.0 },
                               10, 14, 10, 11 }, 0 });
+        // the octobans left of the Popcorn Snare and toward the camera, tied in a square of two by two on
+        // their stand, their heads in one plane at the gong drum's angle mirrored, up and to the right
+        // toward the kit (Kris's TAMA photo, mockup A approved 2026-12-07); the shortest at the back on
+        // the left, the longest at the front on the right, the bottoms ending at different heights
+        {
+            const V3 c0 = { -36, -18, 34 };                     // the middle of the four heads
+            const V3 ax = { 0.958, -0.061, 1.0 };               // the gong drum's axis, x mirrored
+            const V3 a = normalised (ax);
+            const V3 w = normalised (cross (a, { 0, 0, 1 }));   // across the slope, level
+            const V3 sl = cross (w, a);                         // up the slope
+            const double h = 3.65;                              // half the spacing: 6" heads, hoops and ears
+            const double sx[4] = { 1, -1, 1, -1 }, sy[4] = { 1, 1, -1, -1 };   // +w is to the left on screen
+            for (int k = 0; k < 4; ++k)
+            {
+                const auto& look = drumLook (11 + k);
+                it.push_back ({ 11 + k, { Kind::octo, c0 + (sx[k] * h) * w + (sy[k] * h) * sl, ax, look.diameter / 2, look.depth, look.lugs }, 0 });
+            }
+        }
         return it;
     }();
     return items;
@@ -2319,7 +2337,8 @@ DrumSpec kitSpec (const KitItem& item, double depthOffIn)
         // a floor tom stands on its legs with its head at playing height: its bottom moves
         // (Kris, 2026-11-28), and so does the Snare on its stand (the piccolo); a rack tom rests
         // on the kick: its head moves
-        if (item.spec.kind != Kind::floor && item.spec.kind != Kind::snare)
+        // an octoban hangs from its stand by the top: its bottom moves too
+        if (item.spec.kind != Kind::floor && item.spec.kind != Kind::snare && item.spec.kind != Kind::octo)
             s.C = s.C + depthOffIn * a;
     }
     return s;
@@ -2328,8 +2347,9 @@ DrumSpec kitSpec (const KitItem& item, double depthOffIn)
 Camera kitCamera()
 {
     // Kris, 2026-11-27: 95 % of the approved size (focal length 1480), 70 right and 30 down of the
-    // page's centre (centre 680, 575), so the kit sits right of the title and clear of the logo
-    return Camera ({ 11, -128, 58 }, { 11, 4, 22 }, 1480 * 0.95, 750, 605);
+    // page's centre (centre 680, 575), so the kit sits right of the title and clear of the logo;
+    // 2026-12-07, room for the octobans on the left: 93.2 % of that, 112 right (centre 862, 605)
+    return Camera ({ 11, -128, 58 }, { 11, 4, 22 }, 1480 * 0.95 * 0.932, 750 + 112, 605);
 }
 
 int kitItemForDrum (int drum)

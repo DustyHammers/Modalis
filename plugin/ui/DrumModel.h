@@ -237,7 +237,7 @@ void setWoodHoops (DrumSpec& spec, bool on);
 // The drum's HEADS and a kick's BEATER (Kris, 2026-12-05): calftone heads, the felt beater.
 void setHeads (DrumSpec& spec, bool calf, bool felt);
 
-// The KIT page: the drums drawn (the octobans are not drawn for now), in the approved layout.
+// The KIT page: the drums drawn, in the approved layout (the octobans since 2026-12-07).
 struct KitItem
 {
     int drum;       // KitMap.h index
