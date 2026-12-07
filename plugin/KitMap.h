@@ -71,8 +71,9 @@ struct DrumInfo
 
 // The Size parameter is the shell's depth (Kris, 2026-11-25): its default -4 .. +2 inches, in 1" steps.
 // The Snare's Size is its STANDARD / PICCOLO switch instead (Kris, 2026-11-28; enginePic).
-// The floor toms only go shallower (Kris, 2026-11-28), and further: their 16" down to 10", the same
-// depth ratio (1.6) as a rack tom at its shallowest, so it changes them as much (option 1).
+// The floor toms only go shallower (Kris, 2026-11-28), and further: their 16" down to 8" (Kris, 2026-12-06;
+// 10" before, the same depth ratio, 1.6, as a rack tom at its shallowest). The bass drums' Size is their head's
+// diameter, a 22" / 18" switch (Kris, 2026-12-06; PluginProcessor.cpp).
 constexpr double kDepthDownIn = 4, kDepthUpIn = 2;
 
 // The drums the plugin shows: their parameters, rows and drawings. Sizes as prototype/engine.py
@@ -95,7 +96,7 @@ inline bool isFloorTom(const DrumInfo& d)
 {
     return std::string_view(d.key) == "tom5" || std::string_view(d.key) == "tom6";
 }
-inline double depthDownIn(const DrumInfo& d) { return isFloorTom(d) ? 6.0 : kDepthDownIn; }
+inline double depthDownIn(const DrumInfo& d) { return isFloorTom(d) ? 8.0 : kDepthDownIn; }
 inline double depthUpIn(const DrumInfo& d) { return isFloorTom(d) ? 0.0 : kDepthUpIn; }
 
 struct NoteRow

@@ -61,14 +61,14 @@ inline const Spec* findSpec(const std::string& key)
 
 struct Mode { double f, Q, g; };   // Hz, Q, gain at setting 0.5 (the coupling included)
 
-// The shell's modes at depth depthIn (inches; 0: as drawn).
-inline std::vector<Mode> modes(const Spec& s, double depthIn = 0)
+// The shell's modes at depth depthIn and diameter diamIn with lugs lugs (0: as drawn; the 18" bass drum: 18", 8).
+inline std::vector<Mode> modes(const Spec& s, double depthIn = 0, double diamIn = 0, int lugs = 0)
 {
     constexpr double kPi = 3.14159265358979323846;
     constexpr double E = 6.5e9, rho = 650.0, nu = 0.3;
     const double cb = std::sqrt(E / (12 * rho * (1 - nu * nu)));
-    const double R = s.diamIn * 0.0254 / 2, L = (depthIn > 0 ? depthIn : s.depthIn) * 0.0254, h = s.wallMm / 1000;
-    const double base = cb * h / (2 * kPi * R * R) / std::sqrt(1 + 0.012 * s.lugs);
+    const double R = (diamIn > 0 ? diamIn : s.diamIn) * 0.0254 / 2, L = (depthIn > 0 ? depthIn : s.depthIn) * 0.0254, h = s.wallMm / 1000;
+    const double base = cb * h / (2 * kPi * R * R) / std::sqrt(1 + 0.012 * (lugs > 0 ? lugs : s.lugs));
     std::vector<Mode> out;
     for (int n = 2; n <= 10; ++n)
     {

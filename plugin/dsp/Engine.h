@@ -172,6 +172,9 @@ public:
     // A fixed level trim for one articulation (gain, 1 = none): scales everything its strikes
     // make (modes, noise, contact transient).
     void setArtTrim(Art a, double gain) { artTrim_[(size_t) a] = gain; }
+    // The fundamental's group (below 1.3 x the main mode) x this: a smaller head carries relatively less
+    // air mass, which pulls a large drum's lowest modes down (plugin only: the 18" bass drum, 1.03)
+    void setAirLoadingPitch(double x) { if (x != airPitch_) { airPitch_ = x; polesDirty_ = true; } }
     void setStrikePos(double r);
     // A bass drum's strike: its beater's place on the head, as a fraction of where it lands by
     // default (1: the native strike radius; plugin only, the Beater Height, Kris 2026-11-29). No
@@ -309,6 +312,7 @@ private:
     bool tunePhysics_ = false;            // setTunePhysics
     double tune_ = 1, lug_ = 0, decay_ = 1, glideAmt_ = 1, clickMix_ = 1, noiseMix_ = 1, velRange_ = 30;
     std::array<double, kNumArts> artTrim_ { 1.0, 1.0, 1.0 };
+    double airPitch_ = 1;
     double strikePos_ = 0.35, sf_ = 1, sizeIn_ = 14, tubeLen_ = 1, depthQ_ = 1, recDepthIn_ = 10;
     double depthPitch(double f) const;
     double depthDecay(double f) const;
@@ -456,6 +460,8 @@ public:
     // no shell at all.
     void setShellResonance(int drum, double setting);
     void setShellDepth(int drum, double depthIn);
+    // the shell's diameter and lugs for its own modes (0: as drawn; the 18" bass drum, plugin only: 18", 8)
+    void setShellSize(int drum, double diamIn, int lugs);
     // Writes n samples of the stereo mix to L and R.
     void renderStereo(double* L, double* R, int n);
 
@@ -501,7 +507,8 @@ private:
     struct Shell
     {
         std::vector<double> b0, a1, a2, g, s1, s2;
-        double amt = 0, target = 0, depthIn = 0;
+        double amt = 0, target = 0, depthIn = 0, diamIn = 0;
+        int lugs = 0;
         bool live = false;                // the bank may still be ringing
     };
     std::vector<Shell> shell_;

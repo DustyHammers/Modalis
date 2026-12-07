@@ -347,8 +347,9 @@ void Drum::setDepth(double recordedIn, double depthIn)
 }
 double Drum::depthPitch(double f) const
 {
-    if (depthQ_ == 1) return 1;
-    if (f < kLowGroup * d_->fMain) return std::sqrt((1 + kAirShare * depthQ_) / (1 + kAirShare));
+    const double low = f < kLowGroup * d_->fMain ? airPitch_ : 1;   // setAirLoadingPitch
+    if (depthQ_ == 1) return low;
+    if (f < kLowGroup * d_->fMain) return low * std::sqrt((1 + kAirShare * depthQ_) / (1 + kAirShare));
     const double fc = kSoundInPerS / (2 * recDepthIn_);  // the recorded shell's first axial mode
     if (std::fabs(f / fc - 1) < kCavityWindow) return depthQ_;
     return 1;
@@ -1395,13 +1396,22 @@ void Kit::setShellDepth(int drum, double depthIn)
     designShell(drum);
 }
 
+void Kit::setShellSize(int drum, double diamIn, int lugs)
+{
+    Shell& s = shell_[(size_t) drum];
+    if (diamIn == s.diamIn && lugs == s.lugs) return;
+    s.diamIn = diamIn;
+    s.lugs = lugs;
+    designShell(drum);
+}
+
 // The drum's shell modes at its depth and this sample rate. The states carry over when the
 // number of modes stays (a Size step moves the axial modes a little); otherwise they start again.
 void Kit::designShell(int drum)
 {
     Shell& s = shell_[(size_t) drum];
     const shell::Spec* spec = shell::findSpec(data_->drums[(size_t) drum].key);
-    const std::vector<shell::Mode> modes = spec ? shell::modes(*spec, s.depthIn) : std::vector<shell::Mode> {};
+    const std::vector<shell::Mode> modes = spec ? shell::modes(*spec, s.depthIn, s.diamIn, s.lugs) : std::vector<shell::Mode> {};
     const size_t M = modes.size();
     if (s.b0.size() != M)
     {
