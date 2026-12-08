@@ -1,8 +1,8 @@
-// tympanis_pack_bake — packs a baked drum (JSON, written by tools/bake_kit.py) into the compact
+// modalis_pack_bake — packs a baked drum (JSON, written by tools/bake_kit.py) into the compact
 // form the plugin embeds (plugin/PackedBake.h). CMake runs it on every bake in resources/bake/
 // when it builds the plugin's binary data.
 //
-//   tympanis_pack_bake IN.bake.json OUT.bake.pack
+//   modalis_pack_bake IN.bake.json OUT.bake.pack
 //
 // It checks its own output before writing it: the packed form must unpack to the same JSON
 // tree, bit for bit, and that tree must load (kit.bake.json as the kit header, any other bake as
@@ -19,7 +19,7 @@ int main (int argc, char** argv)
 {
     if (argc != 3)
     {
-        std::fprintf (stderr, "usage: tympanis_pack_bake IN.bake.json OUT.bake.pack\n");
+        std::fprintf (stderr, "usage: modalis_pack_bake IN.bake.json OUT.bake.pack\n");
         return 2;
     }
     const auto in = juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]);
@@ -50,7 +50,7 @@ int main (int argc, char** argv)
     }
     catch (const std::exception& e)
     {
-        std::fprintf (stderr, "tympanis_pack_bake: %s\n", e.what());
+        std::fprintf (stderr, "modalis_pack_bake: %s\n", e.what());
         return 1;
     }
 }

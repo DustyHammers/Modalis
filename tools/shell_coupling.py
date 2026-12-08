@@ -3,11 +3,11 @@
 
 For each tom and snare (and the snares' wires-off models) the coupling puts the shell's ring
 9 dB under the drum (rms) at setting 0.5: coupling = 0.35 x rms(drum) / rms(shell bank at
-coupling 1), from the drum's full-velocity head hit through tympanis_render (48 kHz, 3 s,
+coupling 1), from the drum's full-velocity head hit through modalis_render (48 kHz, 3 s,
 variation and snare buzz off). The bass drums (3.0), the gong drum and the octobans (2.4) are
 set by ear, not by this rule.
 
-    tools/shell_coupling.py [--render build/tools/tympanis_render/tympanis_render] [--check]
+    tools/shell_coupling.py [--render build/tools/modalis_render/modalis_render] [--check]
 
 Prints each drum's coupling by the rule beside Shell.h's. --check: exit 1 if any of Shell.h's
 toms and snares is more than 1 dB from the rule. Shell.h keeps the values heard in render 68,
@@ -50,7 +50,7 @@ def modes(d, dep, wall, lugs):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--render", default=os.path.join(ROOT, "build/tools/tympanis_render/tympanis_render"))
+    ap.add_argument("--render", default=os.path.join(ROOT, "build/tools/modalis_render/modalis_render"))
     ap.add_argument("--check", action="store_true")
     a = ap.parse_args()
     sr = 48000

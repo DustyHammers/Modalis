@@ -7,7 +7,7 @@ spectrum: see --noise). What is left is deterministic: the resonator banks, glid
 damping, lug twins, strike position, the modelled transients and pulses, and the snare-head
 coupling of the snare buzz. Prints the error relative to the signal's peak.
 
-    python3 tools/ref_check.py --render build/tools/tympanis_render/tympanis_render
+    python3 tools/ref_check.py --render build/tools/modalis_render/modalis_render
     python3 tools/ref_check.py --render ... --noise     (noise on, compares band energies)
 """
 import argparse, json, os, subprocess, sys, tempfile

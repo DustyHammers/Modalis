@@ -685,7 +685,7 @@ private:
 // The SETTINGS page's MIDI MAP (Kris, 2026-11-26, mockups approved): the PRESET box (the map's
 // name, " *" when changed since it was loaded or saved) and its list: GENERAL MIDI, the recent
 // maps, LOAD... Maps are files wherever Kris saves them (no fixed folder, as Cymbalis); the
-// recent ones and the last folder are kept in Tympanis's settings file.
+// recent ones and the last folder are kept in Modalis's settings file.
 class PresetBox final : public juce::Component
 {
 public:
@@ -832,13 +832,13 @@ private:
 };
 
 // The recent maps (up to 8, newest first, files that still exist) and the folder last used, in
-// Tympanis's settings file (Application Support/DHammers/Tympanis on a Mac).
+// Modalis's settings file (Application Support/DHammers/Modalis on a Mac).
 juce::PropertiesFile& mapSettings()
 {
     static juce::PropertiesFile file ([] {
         juce::PropertiesFile::Options o;
-        o.applicationName = "Tympanis";
-        o.folderName = "DHammers/Tympanis";
+        o.applicationName = "Modalis";
+        o.folderName = "DHammers/Modalis";
         o.filenameSuffix = ".settings";
         o.osxLibrarySubFolder = "Application Support";
         return o;
@@ -1323,13 +1323,13 @@ public:
         drag = Drag::none;
         repaint();
     }
-    // for tools/tympanis_snapshot: a point selected, as after a click on it
+    // for tools/modalis_snapshot: a point selected, as after a click on it
     void selectForTest (int lane, int index) { sel = { lane, index }; repaint(); }
 
     // A hit on this drum lights the graphs where it played (Kris, 2026-12-06): a glow on HIT STRENGTH at
     // its incoming velocity and the velocity it was struck with (played: 0..1, after Velocity Sensitivity), one on STRIKE POSITION where it landed
     // (Hit Variation's scatter included; not for a side stick), a faint line up the velocity; fading out
-    // over kHitFadeS. ageSeconds: as if it had played that long ago (tools/tympanis_snapshot).
+    // over kHitFadeS. ageSeconds: as if it had played that long ago (tools/modalis_snapshot).
     void showHit (int velocityIn, float played, float rpos, bool hasPosition, double ageSeconds = 0.0)
     {
         lit.push_back ({ velocityIn, played, rpos, hasPosition, juce::Time::getMillisecondCounterHiRes() - ageSeconds * 1000.0 });
@@ -1846,6 +1846,7 @@ Content::Content (TympanisProcessor& p)
     channelBox->onClick = [this] { openChannelMenu(); };
     addAndMakeVisible (*channelBox);
 
+    buildTitle();
     if (assets.logoTypeface != nullptr)
     {
         juce::GlyphArrangement ga;
@@ -2589,12 +2590,91 @@ void Content::openNoteMenu (int b)
 }
 
 // ---------------------------------------------------------------------------------------------
+// The title and subtitle (Kris, 2026-12-08: drawn by the editor, the background carries no text).
+// Same place and look as the title tools/ui/make_background.py used to paint in (Kris,
+// 2026-11-27): everything from x 36; the title in Carlito 49.5 with 13.3 between letters, its
+// capitals' ink from y 74 (to 105), a gradient #665E53 -> #A5A299 across it; the subtitle in
+// Carlito 17.1 (the tabs' size) with 2.68 between letters and 8.92 between words, its capitals'
+// ink from y 149, each word its own colour.
+namespace
+{
+struct TitleWord { const char* text; juce::uint32 c0, c1; };
+
+const juce::String kTitle = "MODALIS";
+const TitleWord kSubtitle[] = {
+    { "MAPLE",    0xff4e3a28, 0xffa0743e },   // maple brown
+    { "&",        0xff5c5f5f, 0xff5c5f5f },
+    { "BRONZE",   0xff6b4a1e, 0xffc08a3e },   // bronze
+    { "MODELING", 0xff5c5f5f, 0xff5c5f5f },
+};
+constexpr float kTitleLeft = 36.0f;
+constexpr float kTitleSize = 49.5f, kTitleSpacing = 13.3f, kTitleInkTop = 74.0f;
+constexpr juce::uint32 kTitleC0 = 0xff665e53, kTitleC1 = 0xffa5a299;
+constexpr float kSubSize = 17.1f, kSubSpacing = 2.68f, kSubWordGap = 8.92f, kSubInkTop = 149.0f;
+} // namespace
+
+void Content::buildTitle()
+{
+    titleRuns.clear();
+    if (assets.typeface == nullptr)
+        return;
+    // the capital H's ink top, with the glyph's baseline at y 0
+    const auto capTop = [this] (float size) {
+        juce::GlyphArrangement ga;
+        ga.addLineOfText (assets.font (size), "H", 0.0f, 0.0f);
+        juce::Path p;
+        ga.createPath (p);
+        return p.getBounds().getY();
+    };
+    // one word from x, its capitals' ink top at inkTop, sp between letters; returns its width
+    const auto addRun = [&] (const juce::String& text, float x, float inkTop, float size, float sp,
+                             juce::Colour c0, juce::Colour c1) {
+        const auto f = assets.font (size);
+        TitleRun r;
+        const float y = inkTop - capTop (size);
+        float cx = x;
+        for (int i = 0; i < text.length(); ++i)
+        {
+            const auto ch = juce::String::charToString (text[i]);
+            juce::GlyphArrangement ga;
+            ga.addLineOfText (f, ch, cx, y);
+            juce::Path p;
+            ga.createPath (p);
+            r.path.addPath (p);
+            cx += f.getStringWidthFloat (ch) + (i + 1 < text.length() ? sp : 0.0f);
+        }
+        r.c0 = c0;
+        r.c1 = c1;
+        r.x0 = x;
+        r.x1 = cx;
+        titleRuns.push_back (std::move (r));
+        return cx - x;
+    };
+    addRun (kTitle, kTitleLeft, kTitleInkTop, kTitleSize, kTitleSpacing, juce::Colour (kTitleC0), juce::Colour (kTitleC1));
+    float x = kTitleLeft;
+    for (const auto& w : kSubtitle)
+        x += addRun (w.text, x, kSubInkTop, kSubSize, kSubSpacing, juce::Colour (w.c0), juce::Colour (w.c1)) + kSubWordGap;
+}
+
+void Content::paintTitle (juce::Graphics& g) const
+{
+    for (const auto& r : titleRuns)
+    {
+        if (r.c0 == r.c1)
+            g.setColour (r.c0);
+        else
+            g.setGradientFill (juce::ColourGradient (r.c0, r.x0, 0.0f, r.c1, r.x1, 0.0f, false));
+        g.fillPath (r.path);
+    }
+}
+
 void Content::paint (juce::Graphics& g)
 {
     g.fillAll (palette::background);
     g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
     if (assets.background.isValid())
         g.drawImage (assets.background, getLocalBounds().toFloat());
+    paintTitle (g);
     paintCommon (g);
     if (page == drumPage)
         paintDrumPage (g);
@@ -2830,7 +2910,7 @@ void Content::loadMapFile (const juce::File& f)
     if (processor.loadMapFile (f))
         rememberMap (f);
     else
-        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Tympanis", "That file is not a Tympanis MIDI map:\n" + f.getFullPathName());
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Modalis", "That file is not a Modalis MIDI map:\n" + f.getFullPathName());
     refresh();
 }
 
@@ -2858,7 +2938,7 @@ void Content::saveMapAs()
                               if (processor.saveMapFile (f))
                                   rememberMap (f);
                               else
-                                  juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Tympanis",
+                                  juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Modalis",
                                                                           "Could not save the MIDI map:\n" + f.getFullPathName());
                               refresh();
                           });

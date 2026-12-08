@@ -307,7 +307,7 @@ TympanisProcessor::TympanisProcessor()
     catch (const std::exception& e)
     {
         loadError = e.what();
-        DBG("Tympanis: kit failed to load: " << loadError);
+        DBG("Modalis: kit failed to load: " << loadError);
     }
 }
 
@@ -522,7 +522,7 @@ void TympanisProcessor::setDrumChannel(int drum, int ch)
 juce::String TympanisProcessor::mapToJson() const
 {
     auto* root = new juce::DynamicObject();
-    root->setProperty("format", "Tympanis MIDI map");
+    root->setProperty("format", "Modalis MIDI map");
     root->setProperty("version", 1);
     root->setProperty("channel", midiChannel.load());
     auto* chans = new juce::DynamicObject();
@@ -541,7 +541,7 @@ juce::String TympanisProcessor::mapToJson() const
 juce::String TympanisProcessor::generalMidiJson()
 {
     auto* root = new juce::DynamicObject();
-    root->setProperty("format", "Tympanis MIDI map");
+    root->setProperty("format", "Modalis MIDI map");
     root->setProperty("version", 1);
     root->setProperty("channel", kDefaultMidiChannel);
     auto* chans = new juce::DynamicObject();
@@ -556,7 +556,7 @@ juce::String TympanisProcessor::generalMidiJson()
 bool TympanisProcessor::applyMapJson(const juce::String& json)
 {
     const auto v = juce::JSON::parse(json);
-    if (v.getProperty("format", "").toString() != "Tympanis MIDI map") return false;
+    if (v.getProperty("format", "").toString() != "Modalis MIDI map") return false;
     const auto notes = v.getProperty("notes", juce::var()), chans = v.getProperty("drum_channels", juce::var());
     if (! notes.isObject()) return false;
     const int all = juce::jlimit(1, 16, (int) v.getProperty("channel", kDefaultMidiChannel));
@@ -711,7 +711,7 @@ juce::AudioProcessorEditor* TympanisProcessor::createEditor()
 void TympanisProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
     auto state = params.copyState();
-    juce::ValueTree root("TympanisState");
+    juce::ValueTree root("ModalisState");
     root.setProperty("version", kStateVersion, nullptr);
     root.appendChild(state, nullptr);
     juce::ValueTree map("MidiMap");
@@ -759,7 +759,7 @@ void TympanisProcessor::setStateInformation(const void* data, int sizeInBytes)
     auto xml = getXmlFromBinary(data, sizeInBytes);
     if (xml == nullptr) return;
     const auto root = juce::ValueTree::fromXml(*xml);
-    if (! root.hasType("TympanisState")) return;
+    if (! root.hasType("ModalisState")) return;
     auto state = root.getChildWithName(params.state.getType()).createCopy();
     // the velocity maps: standard unless saved; a session from before them with Rim Shots by
     // Velocity on (a parameter until 2026-12-06) opens with the rim shot from 120, as it played

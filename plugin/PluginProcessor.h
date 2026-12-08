@@ -59,7 +59,7 @@ public:
 
     // MIDI map files (JSON text; docs/PLUGIN.md "MIDI maps"): the notes, the channel set for all
     // and each drum's channel. mapToJson is the map now; applyMapJson sets it from such text
-    // (false, nothing changed, when it is not a Tympanis MIDI map). The map's name is shown in the
+    // (false, nothing changed, when it is not a Modalis MIDI map). The map's name is shown in the
     // SETTINGS PRESET box: "General MIDI" or the file's name; mapModified is true when the map now
     // differs from the one loaded or saved under that name.
     juce::String mapToJson() const;
@@ -130,7 +130,7 @@ public:
     // Snare Buzz 0 .. 1 x this: the engine's buzz (Kris, 2026-11-29, render 102 D)
     static constexpr double kBuzzScale = 1.1;
 
-    // Test only (tools/tympanis_hosttest): render the drums through a pool of `threads` threads,
+    // Test only (tools/modalis_hosttest): render the drums through a pool of `threads` threads,
     // the audio thread included, from the next prepareToPlay; timingSamples > 0 keeps the pool's
     // wake-up delays and caller waits. Not a parameter, not saved with the session, not in the
     // editor: the plugin as shipped renders on one thread (threads 1, no pool). Turning threads

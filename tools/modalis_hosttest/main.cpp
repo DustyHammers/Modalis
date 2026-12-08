@@ -1,13 +1,13 @@
-// tympanis_hosttest — drives the plugin's processor the way a host does (no audio device).
+// modalis_hosttest — drives the plugin's processor the way a host does (no audio device).
 //
-//   tympanis_hosttest checks           run the processor checks (exit code 1 on failure)
-//   tympanis_hosttest bench [--seconds S] [--one-thread] [--shell X] [--calf]
+//   modalis_hosttest checks           run the processor checks (exit code 1 on failure)
+//   modalis_hosttest bench [--seconds S] [--one-thread] [--shell X] [--calf]
 //                                      CPU use with every drum ringing: the one-thread table,
 //                                      then per block, paced, at 1-3 threads (S s per case, 4);
 //                                      --one-thread: the one-thread table only;
 //                                      --shell X: every drum's Shell Resonance at X (default 0, off)
 //                                      --calf: Heads at Calftone (the snares, toms and bass drums), the bass drums' Beater at Felt
-//   tympanis_hosttest render SEQ OUT   play SEQ (JSON: sample_rate, duration, block,
+//   modalis_hosttest render SEQ OUT   play SEQ (JSON: sample_rate, duration, block,
 //                                      events [[time_s, row_id, velocity 1..127], ...])
 //                                      through processBlock and write a 24-bit stereo WAV
 //                                      (optional "params": { parameter_id: value, ... };
@@ -1293,7 +1293,7 @@ int runChecks()
         check(all7 && sc.p->getMidiChannel() == 7 && sc.p->mapName() == "General MIDI",
               "state: an older session puts every drum on its saved channel");
         // map files: save, change, load back; a file that is not a map changes nothing
-        const auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("TympanisHostTestMaps");
+        const auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("ModalisHostTestMaps");
         dir.deleteRecursively();
         dir.createDirectory();
         const auto f = dir.getChildFile("Studio B.json");
@@ -1376,7 +1376,7 @@ int runChecks()
         const auto y = h.play({ { 10, 38, 127 } }, 8820, 256);
         check(peak(y) > 0.01, "the moved note plays its new row");
         // a saved state where two rows share a note: the first row keeps it
-        juce::ValueTree root("TympanisState");
+        juce::ValueTree root("ModalisState");
         root.appendChild(h.p->params.copyState(), nullptr);
         juce::ValueTree map("MidiMap");
         map.setProperty("channel", 10, nullptr);
@@ -2005,6 +2005,6 @@ int main(int argc, char** argv)
         }
         return runRender(argv[2], argv[3], raw, threads);
     }
-    std::cerr << "usage: tympanis_hosttest checks | bench | render SEQ.json OUT.wav [--raw OUT.f32] [--threads N]\n";
+    std::cerr << "usage: modalis_hosttest checks | bench | render SEQ.json OUT.wav [--raw OUT.f32] [--threads N]\n";
     return 2;
 }

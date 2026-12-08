@@ -1,6 +1,6 @@
-# Tympanis — rules for Claude Code
+# Modalis — rules for Claude Code
 
-Tympanis (working name) is a physically modelled drum instrument (macOS VST3 + AU, JUCE 7.0.12): the TAMA Starclassic Maple Simon Phillips kit as modal resonator models derived from the Clavia ddrum4 SP sounds. It is built like Cymbalis (github.com/DustyHammers/Cymbalis) and may later be merged with it. **No samples: no recorded audio anywhere in the engine or the models.** Kris judges the sound by ear.
+Modalis (named Tympanis until 2026-12-08; the repo was renamed with it) is a physically modelled drum instrument (macOS VST3 + AU, JUCE 7.0.12): the TAMA Starclassic Maple Simon Phillips kit as modal resonator models derived from the Clavia ddrum4 SP sounds. It is built like Cymbalis (github.com/DustyHammers/Cymbalis), whose cymbals it will add (Kris, 2026-12-07): the drum engine and drum UI are changed here only; cymbal changes are made in Cymbalis, never here. **No samples: no recorded audio anywhere in the engine or the models.** Kris judges the sound by ear.
 
 ## Standing rules
 
@@ -11,7 +11,7 @@ Tympanis (working name) is a physically modelled drum instrument (macOS VST3 + A
 - Always show Kris a mockup before building any custom UI. The editor follows the approved mockups (`docs/UI.md`).
 - One change per task. Work on a branch and open a pull request; do not push to `main` directly.
 - Renders for Kris are engine/plugin output only; never play him the original ddrum4 recordings unless he asks. Audio files under 20 MB (MP3 320k + 16-bit WAV). No audio in the repo, CI or pull requests.
-- Real-time requirement: the plugin stays at least 3x faster than real time at 44.1/48 kHz in `tympanis_hosttest bench`.
+- Real-time requirement: the plugin stays at least 3x faster than real time at 44.1/48 kHz in `modalis_hosttest bench`.
 - Report anything in the engine or models that looks wrong; don't change sound behaviour unless the task asks for it.
 - Sound changes are modelled physically in the engine, not as effects: no filters of any kind without Kris's approval first (Kris, 2026-12-05). Approved: a panned drum's far channel (its high cut) and the snare wires' band noise.
 - There is no `README.md` for now. Put documentation in `docs/`.
@@ -30,13 +30,13 @@ Tympanis (working name) is a physically modelled drum instrument (macOS VST3 + A
 | `resources/ui/` | Editor background, knob filmstrip, fonts (OFL) |
 | `third_party/dhpool/` | Cymbalis's shared job pool, copied unchanged (`SOURCE.md`); never edited here |
 | `tools/pack_bake/` | Packs each JSON bake into the plugin's compact form at build time; checks it unpacks bit for bit |
-| `tools/tympanis_render/` | Console renderer for the engine (port check, CPU; `--threads N`) |
+| `tools/modalis_render/` | Console renderer for the engine (port check, CPU; `--threads N`) |
 | `tools/seq/` | Busy kit sequences for the same-bits checks at any thread count |
-| `tools/tympanis_hosttest/` | Drives the processor like a host: checks, CPU bench, renders through processBlock |
-| `tools/tympanis_snapshot/` | Renders the editor's pages to PNG, prints the wireframe drawing times |
+| `tools/modalis_hosttest/` | Drives the processor like a host: checks, CPU bench, renders through processBlock |
+| `tools/modalis_snapshot/` | Renders the editor's pages to PNG, prints the wireframe drawing times |
 | `tools/shell_coupling.py` | Checks the toms' and snares' Shell Resonance couplings (`plugin/dsp/Shell.h`) against their calibration rule (`--check`) |
 | `tools/snares_off.py` | Derives the Popcorn Snare's and the piccolo's wires-off models from the Snare's wires-on / wires-off pair (`--check`) |
-| `tools/ui/make_background.py` | Makes `resources/ui/TYMPANIS_Background.png` |
+| `tools/ui/make_background.py` | Makes `resources/ui/MODALIS_Background.png` |
 | `tools/ref_check.py` | C++ vs Python port check (numbers only) |
 | `docs/ENGINE.md` | Engine, bake, port notes, checks |
 | `docs/PLUGIN.md` | Parameters, MIDI map, output, open decisions |

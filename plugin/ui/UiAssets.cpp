@@ -86,7 +86,7 @@ juce::GlyphArrangement arrange (const juce::Font& font, const juce::String& text
 
 Assets::Assets()
 {
-    background = image ("TYMPANIS_Background.png");
+    background = image ("MODALIS_Background.png");
 
     // Carlito Regular (OFL), as Cymbalis without Calibri Light.
     int size = 0;

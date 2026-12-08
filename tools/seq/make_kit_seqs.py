@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes the busy kit sequences used to check that the threaded kit renders bit for bit as one
-thread (and as main before it): kit_busy_mono.json (tympanis_render) and kit_busy_stereo.json
-(tympanis_hosttest render). Deterministic (fixed seed); rerun only to change them.
+thread (and as main before it): kit_busy_mono.json (modalis_render) and kit_busy_stereo.json
+(modalis_hosttest render). Deterministic (fixed seed); rerun only to change them.
 
 Every drum and articulation is struck many times over 8 s: groups of hits on one sample, flams
 (hits a few samples apart), rolls on single drums and quiet gaps, with the snare buzz on and

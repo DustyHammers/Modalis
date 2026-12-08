@@ -1,6 +1,6 @@
-// tympanis_render — render a sequence of hits through the C++ engine (no JUCE).
+// modalis_render — render a sequence of hits through the C++ engine (no JUCE).
 //
-//   tympanis_render --bake resources/bake --seq seq.json --out out.wav [--raw out.f64] [--one-call]
+//   modalis_render --bake resources/bake --seq seq.json --out out.wav [--raw out.f64] [--one-call]
 //                   [--threads N]
 //
 // --one-call renders each stretch between hits in one piece, as the prototype does (port check).
@@ -81,7 +81,7 @@ int main(int argc, char** argv)
         else if (a == "--threads") threads = std::max(1, std::stoi(next()));
         else { std::cerr << "unknown argument " << a << "\n"; return 2; }
     }
-    if (seqPath.empty()) { std::cerr << "usage: tympanis_render --bake DIR --seq SEQ.json [--out X.wav] [--raw X.f64] [--gain G]\n"; return 2; }
+    if (seqPath.empty()) { std::cerr << "usage: modalis_render --bake DIR --seq SEQ.json [--out X.wav] [--raw X.f64] [--gain G]\n"; return 2; }
     try
     {
         const KitData data = loadKitFromDirectory(bake);
