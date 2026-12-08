@@ -24,7 +24,13 @@ for the piccolo (Kris, 2026-11-28, render 89 C: its loudest hit bent in pitch wi
     cluster's strongest mode (each mode's decay rate at least that mode's): with the wires off the
     lower modes outlasted it and the pitch slid from 246 to 225 Hz.
 
-Locked (Kris, 2026-11-26; the piccolo's 2026-11-28, render 89 C): docs/locked.md5 holds their md5s;
+and for the piccolo only (Kris, 2026-12-07: a hiss on its hardest hit with the snares off):
+  - its own wire peaks go with the wires: at and above 1 kHz, where its wires-on noise stands above
+    the Snare's wires-on noise by more than the typical margin over those bands (their median), the
+    excess is taken out (15 dB at 1.4 kHz on the hardest hit); the Snare's pair alone kept it, its
+    wires being quiet there.
+
+Locked (Kris, 2026-11-26; the piccolo's 2026-11-28, render 89 C; rebuilt 2026-12-07): docs/locked.md5 holds their md5s;
 CI checks they are current (--check).
 
 Check: the same transform applied to Snare 1 comes within about 5 dB (rms over octave bands and
@@ -45,16 +51,18 @@ import engine as E  # noqa: E402
 
 MODELS = os.path.join(ROOT, 'resources', 'models')
 ON, OFF = 'SNRE_720_SPsnare1_shared', 'SNRE_722_SPsnare2_shared'
-# (target, the model written, even: the piccolo's changes above)
+# (target, the model written, even: the piccolo's changes above, own_wires: its own wire peaks taken out)
 TARGETS = [
-    ('SNRE_725_SPsnare4_shared', 'SNRE_725_SPsnare4_off_derived', False),
-    ('SNRE_724_SPsnare3_shared', 'SNRE_724_SPsnare3_off_derived', True),
+    ('SNRE_725_SPsnare4_shared', 'SNRE_725_SPsnare4_off_derived', False, False),
+    ('SNRE_724_SPsnare3_shared', 'SNRE_724_SPsnare3_off_derived', True, True),
 ]
 LOCKED = {
     'SNRE_725_SPsnare4_off_derived': ('2026-11-26 Kris: locked ("merge and lock"), the Popcorn Snare\'s wires-off model, derived by '
                                       'tools/snares_off.py; sound approved by ear (render 46b)'),
     'SNRE_724_SPsnare3_off_derived': ('2026-11-28 Kris: the piccolo\'s (Snare 3) wires-off model, derived by tools/snares_off.py '
-                                      'with no glide and its fundamental\'s cluster evened; sound approved by ear (render 89 C)'),
+                                      'with no glide and its fundamental\'s cluster evened; sound approved by ear (render 89 C); '
+                                      '2026-12-07 Kris: rebuilt with its own wire peaks taken out (a hiss at 1.4 kHz on the '
+                                      'hardest hit with the snares off; render piccolo_snares_off_B)'),
 }
 EDGES = np.array([0.0, 0.8, 0.92, 1.08, 1.3, 1.7, 2.3, 3.2, 4.5, 6.5, 9.5, 14, 22, 200.0])
 WIRE_HZ = 1000.0
@@ -97,7 +105,7 @@ def at(curves, t):
     return np.array([np.interp(t, ts, [c[k] for c in curves]) for k in range(len(curves[0]))])
 
 
-def derive(TARGET, OUT, even):
+def derive(TARGET, OUT, even, own_wires=False):
     on, off, tg = load(ON), load(OFF), load(TARGET)
     fon, foff, ftg = f_main(ON), f_main(OFF), f_main(TARGET)
     res = copy.deepcopy(tg)
@@ -111,6 +119,21 @@ def derive(TARGET, OUT, even):
         layers = res['articulations'][art]['layers']
         for li, L in enumerate(layers):
             t = li / max(1, len(layers) - 1)
+            # own_wires: where the target's wires-on noise (at and above 1 kHz) stands above the Snare's
+            # wires-on noise by more than its typical margin there (the median over those bands), that
+            # excess is the target's own wires (the piccolo's peak at 1.4 kHz on its hardest hit): it
+            # goes with them. The Snare's pair only takes wire noise out where the Snare's wires are loud.
+            excess = {}
+            if own_wires:
+                Lon = lon[int(round(t * (len(lon) - 1)))]
+                tl = tg['articulations'][art]['layers'][li]
+                dd = {}
+                for bt, bs in zip(tl['noise'], Lon['noise']):
+                    if math.sqrt(bt['lo'] * bt['hi']) >= WIRE_HZ:
+                        dd[bt['lo']] = math.log(max(bt['peak_rms'], 1e-9) / max(bs['peak_rms'], 1e-9))
+                if dd:
+                    med = float(np.median(list(dd.values())))
+                    excess = {k: max(0.0, v - med) for k, v in dd.items()}
             c = at(dc, t)
             k = np.clip(np.searchsorted(EDGES, np.array(L['freq']) / ftg, side='right') - 1, 0, len(c) - 1)
             L['decay'] = [float(d * math.exp(c[j])) for d, j in zip(L['decay'], k)]
@@ -122,7 +145,7 @@ def derive(TARGET, OUT, even):
                     j = int(np.argmin(np.abs(np.log(centres / cen))))
                 else:
                     j = int(np.argmin(np.abs(np.log(centres / fon) - math.log(cen / ftg))))
-                b['peak_rms'] = float(b['peak_rms'] * math.exp(lvl[j]))
+                b['peak_rms'] = float(b['peak_rms'] * math.exp(lvl[j] - excess.get(b['lo'], 0.0)))
                 b['decay'] = float(max(b['decay'] * math.exp(dcy[j]), 6.91 / NOISE_T60_CAP))
             if even:
                 L['glide_g'] = 0.0
@@ -152,8 +175,8 @@ def main():
     ap.add_argument('--check', action='store_true')
     a = ap.parse_args()
     bad = False
-    for target, out, even in TARGETS:
-        res = derive(target, out, even)
+    for target, out, even, own_wires in TARGETS:
+        res = derive(target, out, even, own_wires)
         path = os.path.join(MODELS, out + '.json')
         if a.check:
             if not os.path.exists(path) or not same(json.load(open(path)), json.loads(json.dumps(res))):
