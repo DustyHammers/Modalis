@@ -1660,7 +1660,7 @@ int runChecks()
             check(b.p->drumFinish() == 0, "state: a session with no finish saved opens green");
             d.p->setEditorPage(7);
             d.p->setDrumFinish(5);
-            check(d.p->editorPage() == 3 && d.p->drumFinish() == 3, "editor page and finish are clamped to 0-3 and 0-3");
+            check(d.p->editorPage() == 4 && d.p->drumFinish() == 3, "editor page and finish are clamped to 0-4 (4: CYMBAL) and 0-3");
             d.p->setDrumFinish(1);
             d.p->setEditorPage(3);
             std::unique_ptr<juce::AudioProcessorEditor> de(d.p->createEditor());

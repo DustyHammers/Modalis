@@ -353,6 +353,10 @@ int main (int argc, char** argv)
         // then Brown Fade, then Violet Shade: the pages follow it
         auto e = open (Content::settingsPage, drumOf ("tom3"));
         save (*e, dir.getChildFile ("settings.png"));
+        {
+            auto c = open (Content::cymbalPage, drumOf ("tom3"));
+            save (*c, dir.getChildFile ("cymbal.png"));
+        }
         // scrolled to VELOCITY (Tom 3 at 70 %), then part way
         processor.params.getParameter ("tom3_vel_sens")->setValueNotifyingHost (0.7f);
         e->content().setSettingsScroll (e->content().settingsScrollMax());

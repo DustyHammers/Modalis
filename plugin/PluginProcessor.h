@@ -104,7 +104,7 @@ public:
     // 1 KIT, 2 TUNING, 3 SETTINGS), the selected drum (KitMap.h index), the shells' finish (0 British
     // Racing Green, 1 Antique Maple, 2 Brown Fade, 3 Violet Shade: a look, not a sound) and the editor's size (0 x 0: never set).
     int editorPage() const noexcept { return uiPage.load(); }
-    void setEditorPage(int p) noexcept { uiPage.store(juce::jlimit(0, 3, p)); }
+    void setEditorPage(int p) noexcept { uiPage.store(juce::jlimit(0, 4, p)); }
     int drumFinish() const noexcept { return uiFinish.load(); }
     void setDrumFinish(int f) noexcept { uiFinish.store(juce::jlimit(0, 3, f)); }
     int selectedDrum() const noexcept { return uiDrum.load(); }

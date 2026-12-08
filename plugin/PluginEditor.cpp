@@ -1816,8 +1816,8 @@ Content::Content (TympanisProcessor& p)
     }
 
     // the tabs, 30 units apart, KIT first (Kris, 2026-11-27); tabs[] stays indexed by page
-    const char* tabNames[] = { "DRUM", "KIT", "TUNING", "SETTINGS" };
-    const size_t tabOrder[] = { kitPage, drumPage, tuningPage, settingsPage };
+    const char* tabNames[] = { "DRUM", "KIT", "TUNING", "SETTINGS", "CYMBAL" };
+    const size_t tabOrder[] = { kitPage, drumPage, cymbalPage, tuningPage, settingsPage };
     float x = kTabLeft;
     for (size_t i : tabOrder)
     {
@@ -1952,7 +1952,7 @@ WireView* Content::wireView (int pg) const
 void Content::showPage (int pg)
 {
     closePopup();
-    page = juce::jlimit (0, 3, pg);
+    page = juce::jlimit (0, (int) cymbalPage, pg);
     processor.setEditorPage (page);
     for (size_t i = 0; i < tabs.size(); ++i)
         tabs[i]->setActive ((int) i == page || ((int) i == drumPage && page == tuningPage)); // the tuning view is the DRUM tab's
@@ -2682,8 +2682,9 @@ void Content::paint (juce::Graphics& g)
         paintKitPage (g);
     else if (page == settingsPage)
         paintSettingsPage (g);
-    else
+    else if (page == tuningPage)
         paintTuningPage (g);
+    // cymbalPage: nothing yet, a placeholder (Kris, 2026-12-08)
 }
 
 // The SETTINGS page (mockups approved 2026-11-26; 2026-11-28, mockup 72 A: three finishes): DRUM

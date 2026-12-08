@@ -41,7 +41,8 @@ public:
         drumPage = 0,
         kitPage = 1,
         tuningPage = 2,
-        settingsPage = 3
+        settingsPage = 3,
+        cymbalPage = 4     // CYMBAL: a placeholder for the cymbals (Kris, 2026-12-08)
     };
     void showPage (int page);
     // fromPlay: selected by playing it on the KIT page: not highlighted there (Kris, 2026-11-28)
@@ -123,7 +124,7 @@ private:
     int drum = 8;
 
     std::unique_ptr<WireView> drumView, kitView, smallView;
-    std::array<std::unique_ptr<TabButton>, 4> tabs;
+    std::array<std::unique_ptr<TabButton>, 5> tabs;
     std::unique_ptr<DropdownBox> drumBox, channelBox;
     juce::Path logoPath;
     // The title and subtitle, drawn here rather than painted into the background (Kris,
