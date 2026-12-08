@@ -371,7 +371,7 @@ public:
     static constexpr int kChunk = 1024;   // default internal render chunk (a multiple of the 32-sample bank block)
 
     // chunk: the longest piece rendered in one go (a multiple of 32). The prototype renders each
-    // stretch between hits in one call; tympanis_render --one-call does the same with a long chunk.
+    // stretch between hits in one call; modalis_render --one-call does the same with a long chunk.
     void init(const KitData* data, bool restrikeDamp = true, bool variation = true, int chunk = kChunk);
     void prepare(double sampleRate);
     void reset();
@@ -382,7 +382,7 @@ public:
     // 0 .. 2: the prototype's range is 0 .. 1; the plugin maps its Snare Buzz 0 .. 1 to 0 .. 2
     void setSnareBuzz(double x) { buzz_ = x < 0 ? 0 : x > 2 ? 2 : x; }
     // The wires' tone (Kris, 2026-11-28, render 99 E; plugin only, off by default: the prototype's
-    // buzz, so tympanis_render and the port check are untouched). On:
+    // buzz, so modalis_render and the port check are untouched). On:
     //  - the drum that rattles them colours them: its frequency (the zero crossings of the snare
     //    head's sympathetic motion, smoothed over 12 ms) tilts the wire bands above 2 kHz, darker
     //    for a lower driver (kWireTiltDb per octave below the snare's own f_main, at most 4 dB per
@@ -445,7 +445,7 @@ public:
     // centred drum is at 0 dB in each, as before), kBleedItdMs later (|p| times that) and high-cut
     // from 20 kHz down to kBleedShadowHz at hard pan (log in |p|; faded in over the first 0.1 of pan).
     // Under 0.005 (the PAN knob's C) is the centre exactly. Pan changes ramp the delay over a
-    // render call. Not in the prototype (tympanis_render never calls it); a centred drum is
+    // render call. Not in the prototype (modalis_render never calls it); a centred drum is
     // bit-identical to setDrumGains (g, g).
     static constexpr double kBleedDb = 4.0, kBleedItdMs = 0.4, kBleedShadowHz = 6000.0;
     void setDrumImage(int drum, double gain, double pan);
@@ -456,7 +456,7 @@ public:
     // buzz hears it too). setting 0 .. 1: 0 off, 0.5 the shell 9 dB under a tom's or snare's
     // full-velocity hit, 1 twice that bank (about 3 dB under). Changes ramp over a render call.
     // depthIn: the shell's depth (Size), inches; 0 as drawn. A drum without a Shell.h entry has
-    // no shell. Not in the prototype: 0 (the default, tympanis_render's too) is bit-identical to
+    // no shell. Not in the prototype: 0 (the default, modalis_render's too) is bit-identical to
     // no shell at all.
     void setShellResonance(int drum, double setting);
     void setShellDepth(int drum, double depthIn);

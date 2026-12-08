@@ -20,15 +20,15 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# No releases: Tympanis is private (Kris, 2026-11-24). Builds are the runs' artifacts only.
+# No releases: builds are the runs' artifacts only (Kris, 2026-11-24).
 permissions:
   contents: read
 
 env:
   BUILD_TYPE: Release
-  PRODUCT: Tympanis
+  PRODUCT: Modalis
   AU_TYPE: aumu
-  AU_SUBTYPE: Tymp
+  AU_SUBTYPE: Mdls
   AU_MANUFACTURER: Dham
 
 jobs:
@@ -84,7 +84,7 @@ jobs:
       - name: Build
         run: |
           set -o pipefail
-          if ! cmake --build build --target ${PRODUCT}_VST3 ${PRODUCT}_AU TympanisHostTest TympanisSnapshot tympanis_render dhpool_selftest --parallel 2>&1 | tee build.log; then
+          if ! cmake --build build --target ${PRODUCT}_VST3 ${PRODUCT}_AU ModalisHostTest ModalisSnapshot modalis_render dhpool_selftest --parallel 2>&1 | tee build.log; then
             .github/scripts/annotate_errors.sh build.log Build
             exit 1
           fi
@@ -99,10 +99,10 @@ jobs:
       # The processor as a host drives it: the baked kit loads, 122 parameters, the Snares switches, every MIDI note
       # row plays, other channels are ignored, host block sizes 1..4096, saved state (parameters,
       # MIDI channel, notes, the editor's page, drum and size), the tail falls silent, velocity sensitivity, the
-      # editor's hits and MIDI learn, the editor opens (tools/tympanis_hosttest).
+      # editor's hits and MIDI learn, the editor opens (tools/modalis_hosttest).
       - name: Processor checks
         run: |
-          HOSTTEST=$(find build/TympanisHostTest_artefacts -type f -perm -u+x -name 'TympanisHostTest' | head -1)
+          HOSTTEST=$(find build/ModalisHostTest_artefacts -type f -perm -u+x -name 'ModalisHostTest' | head -1)
           echo "HOSTTEST=$HOSTTEST" >> "$GITHUB_ENV"
           "$HOSTTEST" checks
 
@@ -120,13 +120,13 @@ jobs:
           { echo "### CPU on ${CPU}"; echo '```'; "$HOSTTEST" bench $BENCH_ARGS; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
           test "${PIPESTATUS[0]}" -eq 0
 
-      # How long the editor's wireframes take to draw on this machine (tools/tympanis_snapshot).
+      # How long the editor's wireframes take to draw on this machine (tools/modalis_snapshot).
       # Only the timings are kept: the pictures stay on the runner. On request only (full tests).
       - name: Editor drawing times
         if: github.event_name == 'workflow_dispatch' && inputs.full_tests
         continue-on-error: true
         run: |
-          SNAP=$(find build/TympanisSnapshot_artefacts -type f -perm -u+x -name 'TympanisSnapshot' | head -1)
+          SNAP=$(find build/ModalisSnapshot_artefacts -type f -perm -u+x -name 'ModalisSnapshot' | head -1)
           { echo "### Editor drawing times"; echo '```'; "$SNAP" "$RUNNER_TEMP/snapshots" | grep ' ms'; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Locate bundles
@@ -241,7 +241,7 @@ jobs:
 
       - name: Build the engine (no JUCE)
         run: |
-          cmake -B build -DCMAKE_BUILD_TYPE=Release -DTYMPANIS_BUILD_PLUGIN=OFF
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DMODALIS_BUILD_PLUGIN=OFF
           cmake --build build --parallel
 
       # On request only (full tests).
@@ -250,7 +250,7 @@ jobs:
         run: build/third_party/dhpool/dhpool_selftest
 
       - name: Port check against prototype/engine.py
-        run: python3 tools/ref_check.py --render build/tools/tympanis_render/tympanis_render
+        run: python3 tools/ref_check.py --render build/tools/modalis_render/modalis_render
 
       # The kit through the pool: a busy sequence (tools/seq/kit_busy_mono.json: every row, groups,
       # flams, rolls, the snare buzz up, uneven lug tension) the same bits at 1, 2 and 3 threads.
@@ -259,7 +259,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.full_tests
         run: |
           for T in 1 2 3; do
-            build/tools/tympanis_render/tympanis_render --bake resources/bake --seq tools/seq/kit_busy_mono.json --raw "$RUNNER_TEMP/kit_t$T.f64" --threads $T
+            build/tools/modalis_render/modalis_render --bake resources/bake --seq tools/seq/kit_busy_mono.json --raw "$RUNNER_TEMP/kit_t$T.f64" --threads $T
           done
           md5sum "$RUNNER_TEMP"/kit_t*.f64
           test "$(md5sum "$RUNNER_TEMP"/kit_t*.f64 | awk '{print $1}' | sort -u | wc -l)" -eq 1
@@ -269,15 +269,15 @@ jobs:
       - name: ThreadSanitizer (renderer at 4 threads, pool self-test)
         if: github.event_name == 'workflow_dispatch' && inputs.full_tests
         run: |
-          cmake -B build-tsan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DTYMPANIS_BUILD_PLUGIN=OFF -DCMAKE_CXX_FLAGS="-fsanitize=thread -g" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=thread"
+          cmake -B build-tsan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMODALIS_BUILD_PLUGIN=OFF -DCMAKE_CXX_FLAGS="-fsanitize=thread -g" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=thread"
           cmake --build build-tsan --parallel
           # the runners' kernel randomises addresses more than ThreadSanitizer's memory map allows
           sudo sysctl -w vm.mmap_rnd_bits=28
           export TSAN_OPTIONS="halt_on_error=1"
-          build-tsan/tools/tympanis_render/tympanis_render --bake resources/bake --seq tools/seq/kit_busy_mono.json --threads 4
+          build-tsan/tools/modalis_render/modalis_render --bake resources/bake --seq tools/seq/kit_busy_mono.json --threads 4
           build-tsan/third_party/dhpool/dhpool_selftest --quick
 
       # The noise alone after single hits, over time (the contact bursts' envelopes): catches
       # what the whole-render checks average away (the burst envelope bug, 2026-11-24).
       - name: Burst check against prototype/engine.py
-        run: python3 tools/ref_check.py --render build/tools/tympanis_render/tympanis_render --burst
+        run: python3 tools/ref_check.py --render build/tools/modalis_render/modalis_render --burst

@@ -55,7 +55,7 @@ class Assets
 public:
     Assets();
 
-    juce::Image background; // TYMPANIS_Background.png, title included
+    juce::Image background; // MODALIS_Background.png, title included
     juce::Typeface::Ptr typeface;
 
     // Em size per unit of JUCE font height for this typeface. JUCE's "points" are the em

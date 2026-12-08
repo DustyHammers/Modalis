@@ -1,6 +1,6 @@
-// tympanis_snapshot — renders the editor's pages to PNG files (docs/UI.md).
+// modalis_snapshot — renders the editor's pages to PNG files (docs/UI.md).
 //
-//   tympanis_snapshot OUT_DIR
+//   modalis_snapshot OUT_DIR
 //
 // Writes, at 1536 x 1024 unless said:
 //   drum-tom3.png           DRUM page, Tom 3 at rest
@@ -114,7 +114,7 @@ int main (int argc, char** argv)
 {
     if (argc < 2)
     {
-        std::fprintf (stderr, "usage: tympanis_snapshot OUT_DIR\n");
+        std::fprintf (stderr, "usage: modalis_snapshot OUT_DIR\n");
         return 2;
     }
     juce::ScopedJuceInitialiser_GUI gui;

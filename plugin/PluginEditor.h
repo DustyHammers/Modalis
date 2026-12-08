@@ -50,14 +50,14 @@ public:
     // The DRUM page's VELOCITY MAP window (Kris, 2026-12-06): VELOCITY MAP  > opens it in the drum's place
     void setVelocityMapOpen (bool open);
     bool velocityMapOpen() const noexcept { return velMapOpen; }
-    juce::Component* velocityMapWindowForTest() const;   // tools/tympanis_snapshot: drives it with the mouse
-    // tools/tympanis_snapshot: a hit lit on the open map's graphs, as if it had played ageSeconds ago
+    juce::Component* velocityMapWindowForTest() const;   // tools/modalis_snapshot: drives it with the mouse
+    // tools/modalis_snapshot: a hit lit on the open map's graphs, as if it had played ageSeconds ago
     void showVelocityMapHitForTest (int velocityIn, float played, float rpos, bool hasPosition, double ageSeconds);
 
     // Called by the editor's timer: hits, notes learnt on the audio thread, the LEARN pulse.
     void refresh();
 
-    // For tools/tympanis_snapshot: a hit on a row as if it had just played (ageSeconds ago), and
+    // For tools/modalis_snapshot: a hit on a row as if it had just played (ageSeconds ago), and
     // the page's wireframe view (SETTINGS: the green one's).
     // rpos, angle: where it landed (radius / the head's, rad round from where it was aimed); rpos < 0:
     // not known (the drum's Strike Position, any angle near the drummer)
@@ -126,6 +126,13 @@ private:
     std::array<std::unique_ptr<TabButton>, 4> tabs;
     std::unique_ptr<DropdownBox> drumBox, channelBox;
     juce::Path logoPath;
+    // The title and subtitle, drawn here rather than painted into the background (Kris,
+    // 2026-12-08), so the name can change without new artwork: kTitle and kSubtitle in
+    // PluginEditor.cpp. One run per word, each filled with its own left-to-right gradient.
+    struct TitleRun { juce::Path path; juce::Colour c0, c1; float x0 = 0, x1 = 0; };
+    std::vector<TitleRun> titleRuns;
+    void buildTitle();
+    void paintTitle (juce::Graphics&) const;
 
     // DRUM page
     std::array<KnobSpec, 5> knobSpecs;

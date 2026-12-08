@@ -75,7 +75,7 @@ public:
     // kit: a click on a drum (KitMap.h index).
     std::function<void (int drum)> onDrumClicked;
 
-    // For tools/tympanis_snapshot: draws the current frame now, at this physical scale; the time
+    // For tools/modalis_snapshot: draws the current frame now, at this physical scale; the time
     // the last still drawing and the last moving frame took.
     void renderNow (float scale);
     double lastStillMs() const noexcept { return stillMs; }
