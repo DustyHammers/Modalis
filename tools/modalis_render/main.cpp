@@ -17,9 +17,9 @@
 //
 // Events are rendered the way the prototype's Kit.sequence renders them: the kit is rendered up
 // to each event's sample, then the hit is struck.
-#include "Engine.h"
+#include "dsp/Engine.h"
 #include "JobPool.h"
-#include "Json.h"
+#include "dsp/Json.h"
 
 #include <algorithm>
 #include <chrono>

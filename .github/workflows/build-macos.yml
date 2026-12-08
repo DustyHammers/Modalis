@@ -42,6 +42,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          submodules: true   # third_party/cymbalis (the shared job pool; later the cymbals)
 
       - name: Select Xcode ${{ env.XCODE_VERSION }}
         run: |
@@ -89,12 +91,12 @@ jobs:
             exit 1
           fi
 
-      # The shared job pool (third_party/dhpool, a copy of Cymbalis's): every job once per run, the
+      # The shared job pool (from the Cymbalis submodule, third_party/cymbalis/shared/dhpool): every job once per run, the
       # same bits at 1-4 threads, workgroup hooks, prepare / release cycles.
       # On request only (full tests).
       - name: Job pool self-test
         if: github.event_name == 'workflow_dispatch' && inputs.full_tests
-        run: build/third_party/dhpool/dhpool_selftest
+        run: build/third_party/cymbalis/shared/dhpool/dhpool_selftest
 
       # The processor as a host drives it: the baked kit loads, 122 parameters, the Snares switches, every MIDI note
       # row plays, other channels are ignored, host block sizes 1..4096, saved state (parameters,
@@ -223,6 +225,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          submodules: true   # third_party/cymbalis (the shared job pool; later the cymbals)
 
       - name: Python
         run: |
@@ -239,6 +243,14 @@ jobs:
       - name: Derived snares-off model is current
         run: python3 tools/snares_off.py --check
 
+      # Modalis's engine and Cymbalis's (the submodule) both have Engine.h and Json.h: outside each
+      # engine's own folder, Modalis's sources include them as dsp/... only (docs/BUILDS.md).
+      - name: No engine header included by bare name
+        run: |
+          if grep -rnE '#include[[:space:]]+"(Engine|Json)\.h"' plugin tools --include='*.h' --include='*.cpp' | grep -v '^plugin/dsp/'; then
+            echo "::error::Include Modalis's engine headers as dsp/Engine.h and dsp/Json.h"; exit 1
+          fi
+
       - name: Build the engine (no JUCE)
         run: |
           cmake -B build -DCMAKE_BUILD_TYPE=Release -DMODALIS_BUILD_PLUGIN=OFF
@@ -247,7 +259,7 @@ jobs:
       # On request only (full tests).
       - name: Job pool self-test
         if: github.event_name == 'workflow_dispatch' && inputs.full_tests
-        run: build/third_party/dhpool/dhpool_selftest
+        run: build/third_party/cymbalis/shared/dhpool/dhpool_selftest
 
       - name: Port check against prototype/engine.py
         run: python3 tools/ref_check.py --render build/tools/modalis_render/modalis_render
@@ -275,7 +287,7 @@ jobs:
           sudo sysctl -w vm.mmap_rnd_bits=28
           export TSAN_OPTIONS="halt_on_error=1"
           build-tsan/tools/modalis_render/modalis_render --bake resources/bake --seq tools/seq/kit_busy_mono.json --threads 4
-          build-tsan/third_party/dhpool/dhpool_selftest --quick
+          build-tsan/third_party/cymbalis/shared/dhpool/dhpool_selftest --quick
 
       # The noise alone after single hits, over time (the contact bursts' envelopes): catches
       # what the whole-render checks average away (the burst envelope bug, 2026-11-24).
