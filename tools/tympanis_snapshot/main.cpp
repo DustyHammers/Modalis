@@ -15,6 +15,7 @@
 //                           Kick 1 hit, its beater at the default height and lowered 2" (Beater Height)
 //   kit-kick1-played.png    KIT page: Kick 1 played (selected, not highlighted, its head lit)
 //   kit-kick1-clicked.png   KIT page: then Kick 1 clicked (highlighted)
+//   kit-octo3-hit.png       KIT page: then Octoban 3 clicked (highlighted), 50 ms after a hit
 //   tuning-tom3.png         TUNING page, Tom 3
 //   tuning-kick1.png        TUNING page, Kick 1 (no Strike Position)
 //   tuning-snare1.png       TUNING page, the Snare: its SNARES switch on (Size greyed out)
@@ -180,6 +181,10 @@ int main (int argc, char** argv)
             save (*k, dir.getChildFile ("kit-kick1-played.png"));
             k->content().selectDrum (drumOf ("kick1"));
             save (*k, dir.getChildFile ("kit-kick1-clicked.png"));
+            // the octobans on the KIT page (Kris, 2026-12-07): Octoban 3 clicked, then hit
+            k->content().selectDrum (drumOf ("octo3"));
+            k->content().showHit (rowOf ("octo3"), 1.0f, 0.05);
+            save (*k, dir.getChildFile ("kit-octo3-hit.png"));
         }
         {
             // the bass drums' Beater Height (Kris, 2026-11-29): Kick 1 hit at the default height
