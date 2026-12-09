@@ -28,7 +28,7 @@ Modalis (named Tympanis until 2026-12-08; the repo was renamed with it) is a phy
 | `plugin/` | JUCE processor (`PluginProcessor.*`), editor (`PluginEditor.*`), drums and note rows (`KitMap.h`), the drums' velocity maps (`VelocityMap.h`), packed bake format (`PackedBake.*`, from Cymbalis) |
 | `plugin/ui/` | Editor assets loader, wireframe drums (`DrumModel`), their rasteriser (`WireRaster`) and view (`WireView`) |
 | `resources/ui/` | Editor background, knob filmstrip, fonts (OFL) |
-| `third_party/dhpool/` | Cymbalis's shared job pool, copied unchanged (`SOURCE.md`); never edited here |
+| `third_party/cymbalis/` | Cymbalis as a git submodule, pinned to a Cymbalis `main` commit Kris has heard (`docs/BUILDS.md`). The build uses its job pool (`shared/dhpool`); the cymbals come next. **Nothing under it is ever edited here:** cymbal and pool changes are made in Cymbalis, and the pin moves in a small PR of its own |
 | `tools/pack_bake/` | Packs each JSON bake into the plugin's compact form at build time; checks it unpacks bit for bit |
 | `tools/modalis_render/` | Console renderer for the engine (port check, CPU; `--threads N`) |
 | `tools/seq/` | Busy kit sequences for the same-bits checks at any thread count |

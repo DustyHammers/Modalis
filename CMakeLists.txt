@@ -10,9 +10,10 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 option(MODALIS_BUILD_PLUGIN "Build the JUCE plugin (VST3/AU)" ON)
 
-# The shared job pool (a copy of Cymbalis's shared/dhpool, third_party/dhpool/SOURCE.md; its
-# self-test dhpool_selftest comes with it), then the engine and console tools (no JUCE).
-add_subdirectory(third_party/dhpool)
+# The shared job pool, from the Cymbalis submodule (third_party/cymbalis, pinned to a Cymbalis
+# commit Kris has heard; docs/BUILDS.md "The Cymbalis submodule"; never edited here; its self-test
+# dhpool_selftest comes with it), then the engine and console tools (no JUCE).
+add_subdirectory(third_party/cymbalis/shared/dhpool)
 add_subdirectory(plugin/dsp)
 add_subdirectory(tools/modalis_render)
 
