@@ -1,7 +1,7 @@
 // modalis_hosttest — drives the plugin's processor the way a host does (no audio device).
 //
 //   modalis_hosttest checks           run the processor checks (exit code 1 on failure)
-//   modalis_hosttest checks --cymbals the kit cymbals' checks only
+//   modalis_hosttest checks --cymbals the kit cymbals' checks only (and theirs in the MIDI maps)
 //   modalis_hosttest bench [--seconds S] [--one-thread] [--shell X] [--calf]
 //                                      CPU use with every drum ringing: the one-thread table,
 //                                      then per block, paced, at 1-3 threads (S s per case, 4);
@@ -672,6 +672,354 @@ void cymbalChecks()
         check(differ, "the sizzle chain switched on reaches the cymbal (nova_ride sounds with it)");
         check(perPreset, "each preset keeps its own chain switch, as in Cymbalis");
     }
+}
+
+// ---- The kit cymbals in the MIDI maps (docs/PLUGIN.md, "MIDI maps"; map version 2)
+// The whole kit's MIDI as text, for comparing: the drums' channels and notes, and each kit cymbal's
+// channel, pedal CC and notes in both note sets (the cymbals' shared set, preset 0's; the hi-hat's own).
+juce::String drumMidiText(TympanisProcessor& p)
+{
+    juce::String t;
+    t << "all " << p.getMidiChannel() << " ch";
+    for (size_t d = 0; d < kDrums.size(); ++d) t << " " << p.getDrumChannel((int) d);
+    t << " notes";
+    for (size_t r = 0; r < kRows.size(); ++r) t << " " << p.getRowNote((int) r);
+    return t;
+}
+juce::String kitCymbalMidiText(TympanisProcessor& p, int k)
+{
+    juce::String t;
+    t << "ch " << p.getKitCymbalChannel(k) << " cc " << p.getKitCymbalPedalCc(k) << " cymbals";
+    for (int r = 0; r < kCymbalRows; ++r) t << " " << p.getKitCymbalPresetNote(k, 0, r);
+    t << " hi-hat";
+    for (int r = 0; r < kCymbalRows; ++r) t << " " << p.getKitCymbalPresetNote(k, cymbalPresetIndex("hihat"), r);
+    return t;
+}
+juce::String allCymbalMidiText(TympanisProcessor& p)
+{
+    juce::String t;
+    for (int k = 0; k < kNumKitCymbals; ++k) t << kitCymbalMidiText(p, k) << "\n";
+    return t;
+}
+// A kit cymbal's sound settings, which a map leaves alone: on, preset, sticks and chain of every
+// preset, its five values.
+juce::String kitCymbalSoundText(TympanisProcessor& p, int k)
+{
+    auto& nm = p.kitCymbalNoteMapForTesting(k);
+    auto& in = p.kitCymbalInstrumentForTesting(k);
+    juce::String t;
+    t << (p.isKitCymbalOn(k) ? "on" : "off") << " preset " << p.getKitCymbalPreset(k);
+    for (int q = 0; q < cymbalis::kNumPresets; ++q)
+    {
+        t << " |";
+        for (int r = 0; r < kCymbalRows; ++r) t << " " << (int) nm.slotStick(q, r);
+        t << " chain " << (int) (in.presetHasChain(q) && in.chainOn(q));
+    }
+    for (size_t v = 0; v < kCymbalValues.size(); ++v) t << " " << p.getKitCymbalValue(k, (CymbalValue) v);
+    return t;
+}
+// A map's text made version 1: its drums only, as maps were saved before the kit cymbals.
+juce::String asVersion1(const juce::String& json)
+{
+    auto v = juce::JSON::parse(json);
+    if (auto* o = v.getDynamicObject())
+    {
+        o->removeProperty("cymbals");
+        o->setProperty("version", 1);
+    }
+    return juce::JSON::toString(v);
+}
+// A map's text edited: `edit` gets its root object.
+juce::String editedMap(const juce::String& json, const std::function<void(juce::DynamicObject&)>& edit)
+{
+    auto v = juce::JSON::parse(json);
+    if (auto* o = v.getDynamicObject()) edit(*o);
+    return juce::JSON::toString(v);
+}
+juce::DynamicObject* mapObject(const juce::var& v, const char* key) { return v.getProperty(key, juce::var()).getDynamicObject(); }
+
+void cymbalMapChecks()
+{
+    std::cout << "Kit cymbals in the MIDI maps\n";
+    const double sr = 44100;
+    const int blk = 256;
+    const int snareHead = rowIndex("snare1"), kickHead = rowIndex("kick1");
+    const int snare = drumIndex("snare1");
+    const int hat = cymbalPresetIndex("hihat"); // the hi-hat preset (the preset with notes of its own)
+    const auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("ModalisHostTestCymbalMaps");
+    dir.deleteRecursively();
+    dir.createDirectory();
+    const juce::String fresh = [&] { Host h(sr, blk); return allCymbalMidiText(*h.p); }();
+    {
+        // Saving writes version 2: the drums as before, and per kit cymbal its channel, pedal CC and
+        // notes under Cymbalis's session keys; nothing of the kit's sound.
+        Host h(sr, blk);
+        const auto v = juce::JSON::parse(h.p->mapToJson());
+        const auto* cym = mapObject(v, "cymbals");
+        bool shape = v.getProperty("format", "").toString() == "Modalis MIDI map" && (int) v.getProperty("version", 0) == 2
+                     && v.getProperty("drum_channels", juce::var()).isObject() && v.getProperty("notes", juce::var()).isObject()
+                     && cym != nullptr && cym->getProperties().size() == kNumKitCymbals;
+        juce::String keys;
+        if (shape)
+            for (int k = 0; k < kNumKitCymbals; ++k)
+            {
+                const auto c = cym->getProperty(kKitCymbals[(size_t) k].key);
+                const auto* o = c.getDynamicObject();
+                const auto* n = mapObject(c, "notes");
+                shape = shape && o != nullptr && o->getProperties().size() == 3 && (int) c["channel"] == kKitCymbals[(size_t) k].channel
+                        && (int) c["pedal_cc"] == 1 && n != nullptr;
+                if (k == 0 && n != nullptr)
+                    for (int i = 0; i < n->getProperties().size(); ++i)
+                    {
+                        const auto val = n->getProperties().getValueAt(i);
+                        keys << " " << n->getProperties().getName(i).toString() << "=" << (val.isVoid() ? juce::String("null") : val.toString());
+                    }
+            }
+        const juce::String want = " note_BELL=60 note_BOW=62 note_EDGE=64 note_BELL2=61 note_BOW2=63 note_RIM=65"
+                                  " note_hihat_BELL=53 note_hihat_BOW=42 note_hihat_EDGE=46 note_hihat_BELL2=null note_hihat_BOW2=null";
+        check(shape && keys == want,
+              "map version 2: per kit cymbal its channel (1-9, 16), pedal CC 1 and notes for both note sets under Cymbalis's keys, null for none"
+              " (nothing else: no preset, on, sticks, chain or values):" + keys);
+        check(h.p->mapToJson() == TympanisProcessor::generalMidiJson() && h.p->mapName() == "General MIDI" && ! h.p->mapModified(),
+              "a new instance: GENERAL MIDI, unchanged, the kit cymbals at their default MIDI");
+    }
+    {
+        // Round trip: save, load into a fresh processor; the kit cymbals' notes in both note sets, their
+        // channels and pedal CCs; the drums as before; two cymbal rows on one note, a cymbal row on a
+        // drum's channel and note; the kit's sound is not touched by a load.
+        Host a(sr, blk);
+        a.p->setDrumChannel(snare, 2);
+        a.p->setRowNote(kickHead, 33);
+        a.p->setKitCymbalChannel(kNova, 11);
+        a.p->setKitCymbalPedalCc(kNova, 4);
+        a.p->setKitCymbalNote(kNova, kBell, 70);                   // nova plays the shared set
+        a.p->setKitCymbalNote(kNova, kEdge, -1);
+        a.p->setKitCymbalPresetNote(kNova, hat, kBow, 44);     // its hi-hat set, not playing
+        a.p->setKitCymbalPresetNote(kNova, hat, 3, 52);
+        a.p->setKitCymbalChannel(kHatKit, 12);
+        a.p->setKitCymbalNote(kHatKit, kEdge, 47);                 // the hi-hat plays its own set
+        a.p->setKitCymbalPresetNote(kHatKit, 0, kBow, 72);
+        a.p->setKitCymbalChannel(kEmptyKit, 15);
+        a.p->setKitCymbalNote(kEmptyKit, kBow, 61);                // BELL2's default too: two rows on one note
+        a.p->setKitCymbalChannel(kSwish, 10);
+        a.p->setKitCymbalNote(kSwish, kBell, 33);                  // Kick 1's note on its channel
+        const auto f = dir.getChildFile("Kit A.json");
+        const bool wrote = a.p->saveMapFile(f);
+        const auto saved = a.p->mapToJson();
+        Host b(sr, blk);
+        b.p->setKitCymbalPreset(kStine, kNova);
+        b.p->setKitCymbalOn(kAzCrash, false);
+        b.p->setKitCymbalValue(kSwish, CymbalValue::volumeDb, -9.0f);
+        b.p->setKitCymbalChain(kNova, true);
+        if (const int r = stickChoiceRow(kNova); r >= 0) b.p->setKitCymbalStick(kNova, r, cymbalis::Stick::shoulder);
+        juce::String sound;
+        for (int k = 0; k < kNumKitCymbals; ++k) sound << kitCymbalSoundText(*b.p, k) << "\n";
+        const bool loaded = b.p->loadMapFile(f);
+        juce::String soundAfter;
+        for (int k = 0; k < kNumKitCymbals; ++k) soundAfter << kitCymbalSoundText(*b.p, k) << "\n";
+        check(wrote && loaded && drumMidiText(*b.p) == drumMidiText(*a.p) && allCymbalMidiText(*b.p) == allCymbalMidiText(*a.p)
+                  && b.p->mapToJson() == saved && b.p->mapName() == "Kit A" && ! b.p->mapModified(),
+              "map version 2 round trip: the drums, and each kit cymbal's channel, pedal CC and notes in both note sets, load into a fresh "
+              "processor as saved (named after the file, unchanged)");
+        check(sound == soundAfter, "loading a map leaves the kit's sound alone: each kit cymbal's on, preset, sticks, chain switches and five values");
+        check(b.p->getKitCymbalNote(kEmptyKit, kBow) == 61 && b.p->getKitCymbalNote(kEmptyKit, 3) == 61 && b.p->getKitCymbalNote(kSwish, kBell) == 33
+                  && b.p->getRowNote(kickHead) == 33 && b.p->getKitCymbalChannel(kSwish) == b.p->getDrumChannel(drumIndex("kick1")),
+              "a map loads two cymbal rows on one note as they are, and a cymbal row on a drum's note (the drums' note rule leaves cymbal notes alone)");
+        // the notes survive preset changes after loading: each note set is the kit cymbal's, whatever it plays
+        b.p->setKitCymbalPreset(kNova, hat);
+        const bool hatSet = b.p->getKitCymbalNote(kNova, kBow) == 44 && b.p->getKitCymbalNote(kNova, 3) == 52 && b.p->getKitCymbalNote(kNova, kEdge) == 46;
+        b.p->setKitCymbalPreset(kNova, kAzCrash);
+        const bool crash = b.p->getKitCymbalNote(kNova, kBell) == 70 && b.p->getKitCymbalNote(kNova, kEdge) == -1 && b.p->getKitCymbalNote(kNova, kBow) == 62;
+        b.p->setKitCymbalPreset(kNova, kNova);
+        check(hatSet && crash && ! b.p->mapModified(),
+              "after loading, a kit cymbal's notes follow its preset's note set (the hi-hat's, the cymbals'), as in Cymbalis; a preset change is "
+              "not a map change");
+        // and they play: kit cymbal 1 on channel 11, BELL on 70
+        clearCymbalHits(b);
+        b.playMidi({ { 22050, noteOn(11, 70, 100) }, { 30000, noteOn(1, 70, 100) } }, 44100, blk,
+                   [](int64_t) { std::this_thread::sleep_for(std::chrono::microseconds(500)); });
+        const auto hits = cymbalHits(b, kNova);
+        check(hits.size() == 1 && hits[0].slot == kBell, "the loaded map plays: kit cymbal 1's BELL on note 70 on channel 11 (not on channel 1)");
+        // MIDI learn after loading changes the map
+        b.p->startKitCymbalLearn(kHatKit, kBow);
+        b.playMidi({ { 1000, noteOn(12, 41, 90) } }, 4096, blk, [](int64_t) { std::this_thread::sleep_for(std::chrono::microseconds(500)); });
+        check(b.p->getKitCymbalNote(kHatKit, kBow) == 41 && b.p->mapModified() && b.p->mapName() == "Kit A",
+              "MIDI learn on a kit cymbal changes the map: the PRESET box shows \"Kit A *\"");
+    }
+    {
+        // A version 1 map (drums only, from before the kit cymbals): its drums load as before, and
+        // every kit cymbal takes its default MIDI (a map describes the whole kit's MIDI).
+        Host a(sr, blk);
+        a.p->setDrumChannel(snare, 3);
+        a.p->setRowNote(snareHead, 39);
+        const auto v1 = asVersion1(a.p->mapToJson());
+        const auto f = dir.getChildFile("Old.json");
+        f.replaceWithText(v1);
+        Host c(sr, blk);
+        c.p->setKitCymbalChannel(kNova, 14);
+        c.p->setKitCymbalPedalCc(kHatKit, 64);
+        c.p->setKitCymbalNote(kAzCrash, kEdge, 80);
+        c.p->setKitCymbalPresetNote(kNova, hat, kEdge, 81);
+        const bool loaded = c.p->loadMapFile(f);
+        const auto now = juce::JSON::parse(c.p->mapToJson());
+        check(loaded && drumMidiText(*c.p) == drumMidiText(*a.p) && allCymbalMidiText(*c.p) == fresh && (int) now.getProperty("version", 0) == 2
+                  && c.p->mapName() == "Old" && ! c.p->mapModified(),
+              "a version 1 map loads its drums as before and sets every kit cymbal to its default MIDI (Cymbalis's notes, channels 1-9 and 16, CC 1)");
+    }
+    {
+        // GENERAL MIDI: the drums' General MIDI notes on channel 10, every kit cymbal's default MIDI.
+        Host g(sr, blk);
+        g.p->setDrumChannel(snare, 5);
+        g.p->setRowNote(kickHead, 34);
+        g.p->setKitCymbalChannel(kAzCrash, 3);
+        g.p->setKitCymbalPedalCc(kHatKit, 4);
+        g.p->setKitCymbalNote(kHatKit, kBow, 43);
+        g.p->setKitCymbalPresetNote(kAzCrash, 0, cymbalis::kRimSlot, 66);
+        Host ref(sr, blk);
+        g.p->useGeneralMidi();
+        check(drumMidiText(*g.p) == drumMidiText(*ref.p) && allCymbalMidiText(*g.p) == fresh && g.p->mapToJson() == TympanisProcessor::generalMidiJson()
+                  && g.p->mapName() == "General MIDI" && ! g.p->mapModified(),
+              "GENERAL MIDI: the drums' General MIDI notes on channel 10 and every kit cymbal's default MIDI");
+    }
+    {
+        // The drums' note rule when a map loads: the drum rows only. Two drum rows on one note and channel:
+        // the first keeps it; a kit cymbal row on the same note and channel keeps its note.
+        Host h(sr, blk);
+        const auto json = editedMap(h.p->mapToJson(), [&](juce::DynamicObject& o) {
+            if (auto* n = mapObject(juce::var(&o), "notes")) n->setProperty(kRows[(size_t) snareHead].id, 36);   // Kick 1's
+            if (auto* c = mapObject(juce::var(&o), "cymbals"))
+                if (auto* k = c->getProperty("cymbal7").getDynamicObject())
+                {
+                    k->setProperty("channel", 10);
+                    if (auto* n = k->getProperty("notes").getDynamicObject()) n->setProperty("note_EDGE", 36);
+                }
+        });
+        const bool ok = h.p->applyMapJson(json);
+        check(ok && h.p->getRowNote(kickHead) == 36 && h.p->getRowNote(snareHead) == kNoteNone && h.p->getKitCymbalChannel(kAzCrash) == 10
+                  && h.p->getKitCymbalNote(kAzCrash, kEdge) == 36,
+              "a map's drum rows sharing a note on a channel: the first keeps it; a kit cymbal row on that note and channel keeps it too");
+        // out of range and missing values: Cymbalis's ranges; what a version 2 map lacks takes its default
+        const auto odd = editedMap(TympanisProcessor::generalMidiJson(), [&](juce::DynamicObject& o) {
+            auto* c = mapObject(juce::var(&o), "cymbals");
+            if (c == nullptr) return;
+            if (auto* k = c->getProperty("cymbal1").getDynamicObject())
+            {
+                k->setProperty("channel", 40);
+                k->setProperty("pedal_cc", 0);
+                if (auto* n = k->getProperty("notes").getDynamicObject())
+                {
+                    n->setProperty("note_BOW", 200);
+                    n->setProperty("note_EDGE", -7);
+                    n->removeProperty("note_BELL");
+                }
+            }
+            c->removeProperty("cymbal2");
+        });
+        Host r(sr, blk);
+        r.p->setKitCymbalChannel(kStine, 13);
+        r.p->setKitCymbalNote(kNova, kBell, 99);
+        const bool ok2 = r.p->applyMapJson(odd);
+        check(ok2 && r.p->getKitCymbalChannel(kNova) == 16 && r.p->getKitCymbalPedalCc(kNova) == 1 && r.p->getKitCymbalNote(kNova, kBow) == 127
+                  && r.p->getKitCymbalNote(kNova, kEdge) == -1 && r.p->getKitCymbalNote(kNova, kBell) == 60
+                  && kitCymbalMidiText(*r.p, kStine) == juce::StringArray::fromLines(fresh)[kStine],
+              "a map's values out of Cymbalis's ranges are brought into them; a missing note or kit cymbal takes its default");
+    }
+    {
+        // Refusal: a file that is not a Modalis map changes nothing.
+        Host h(sr, blk);
+        h.p->setKitCymbalChannel(kNova, 6);
+        h.p->setKitCymbalNote(kHatKit, kBow, 43);
+        h.p->setRowNote(kickHead, 35);
+        const auto drums = drumMidiText(*h.p), cymbals = allCymbalMidiText(*h.p);
+        const auto json = h.p->mapToJson();
+        bool refused = true;
+        int n = 0;
+        for (const juce::String& text : { juce::String("{ \"hello\": 1 }"), juce::String("not json at all"),
+                                         editedMap(json, [](juce::DynamicObject& o) { o.setProperty("format", "Cymbalis tuning"); }),
+                                         editedMap(json, [](juce::DynamicObject& o) { o.removeProperty("notes"); }) })
+        {
+            const auto f = dir.getChildFile("junk" + juce::String(n++) + ".json");
+            f.replaceWithText(text);
+            refused = refused && ! h.p->loadMapFile(f);
+        }
+        check(refused && drumMidiText(*h.p) == drums && allCymbalMidiText(*h.p) == cymbals && h.p->mapToJson() == json
+                  && h.p->mapName() == "General MIDI" && h.p->mapModified(),
+              "files that are not Modalis maps are refused and change nothing (drums, kit cymbals, the map's name)");
+    }
+    {
+        // The map's name and " *" follow the kit cymbals' MIDI, and only their MIDI.
+        Host h(sr, blk);
+        bool soundNot = true;
+        h.p->setKitCymbalPreset(kNova, kSwish);
+        h.p->setKitCymbalOn(kStine, false);
+        h.p->setKitCymbalChain(kNova, true);
+        h.p->setKitCymbalStick(kAzCrash, kBell, cymbalis::Stick::shoulder);
+        h.p->setKitCymbalValue(kAzCrash, CymbalValue::pan, 0.5f);
+        soundNot = ! h.p->mapModified();
+        bool each = true;
+        juce::String which;
+        const std::vector<std::pair<const char*, std::function<void(bool)>>> edits {
+            { "note", [&](bool on) { h.p->setKitCymbalNote(kAzCrash, kBow, on ? 90 : 62); } },
+            { "hi-hat set note", [&](bool on) { h.p->setKitCymbalPresetNote(kAzCrash, hat, kEdge, on ? 90 : 46); } },
+            { "channel", [&](bool on) { h.p->setKitCymbalChannel(kAzCrash, on ? 14 : 7); } },
+            { "pedal CC", [&](bool on) { h.p->setKitCymbalPedalCc(kHatKit, on ? 4 : 1); } },
+        };
+        for (const auto& [name, edit] : edits)
+        {
+            edit(true);
+            const bool changed = h.p->mapModified();
+            edit(false);
+            const bool back = ! h.p->mapModified();
+            if (! (changed && back)) which << " " << name;
+            each = each && changed && back;
+        }
+        check(soundNot && each, "the PRESET box's \" *\" follows a kit cymbal's notes (both note sets), channel and pedal CC, and goes when they "
+                                "are back; not its preset, on, chain, sticks or values" + which);
+    }
+    {
+        // Sessions: the map as loaded is saved and restored with the kit cymbals' MIDI; a session from
+        // before the kit cymbals were in the maps (its map text version 1) opens with the same " *".
+        const auto f = dir.getChildFile("Stage.json");
+        Host a(sr, blk);
+        a.p->setKitCymbalChannel(kAzCrash, 13);
+        a.p->setRowNote(snareHead, 39);
+        a.p->saveMapFile(f);
+        juce::MemoryBlock clean, changed;
+        a.p->getStateInformation(clean);
+        a.p->setKitCymbalNote(kAzCrash, kEdge, 77);
+        a.p->getStateInformation(changed);
+        Host b(sr, blk), c(sr, blk);
+        b.p->setStateInformation(clean.getData(), (int) clean.getSize());
+        c.p->setStateInformation(changed.getData(), (int) changed.getSize());
+        check(b.p->mapName() == "Stage" && ! b.p->mapModified() && c.p->mapName() == "Stage" && c.p->mapModified()
+                  && allCymbalMidiText(*c.p) == allCymbalMidiText(*a.p),
+              "state: the map's name and its \" *\" restored with the kit cymbals' MIDI (\"Stage\", \"Stage *\")");
+        // the same sessions as written before this version: the map text without the kit cymbals
+        const auto older = [](const juce::MemoryBlock& mb) {
+            auto xml = juce::AudioProcessor::getXmlFromBinary(mb.getData(), (int) mb.getSize());
+            if (auto* map = xml != nullptr ? xml->getChildByName("MidiMap") : nullptr)
+                map->setAttribute("base", asVersion1(map->getStringAttribute("base")));
+            juce::MemoryBlock out;
+            if (xml != nullptr) juce::AudioProcessor::copyXmlToBinary(*xml, out);
+            return out;
+        };
+        const auto oldClean = older(clean);
+        Host d(sr, blk);
+        d.p->setStateInformation(oldClean.getData(), (int) oldClean.getSize());
+        // and one whose drums changed after its map was loaded: still " *"
+        Host e0(sr, blk);
+        e0.p->setStateInformation(oldClean.getData(), (int) oldClean.getSize());
+        e0.p->setRowNote(snareHead, 40);
+        juce::MemoryBlock drumsChanged;
+        e0.p->getStateInformation(drumsChanged);
+        const auto oldDrums = older(drumsChanged);
+        Host e(sr, blk);
+        e.p->setStateInformation(oldDrums.getData(), (int) oldDrums.getSize());
+        check(d.p->mapName() == "Stage" && ! d.p->mapModified() && allCymbalMidiText(*d.p) == allCymbalMidiText(*b.p) && e.p->mapModified()
+                  && e.p->mapName() == "Stage",
+              "state: a session from before the kit cymbals were in the maps opens with the same name and \" *\" (its kit cymbals as saved)");
+    }
+    dir.deleteRecursively();
 }
 
 int runChecks()
@@ -2285,6 +2633,7 @@ int runChecks()
         }
     }
     cymbalChecks();
+    cymbalMapChecks();
     std::cout << (failures ? "FAILED: " + std::to_string(failures) : std::string("all passed")) << "\n";
     return failures ? 1 : 0;
 }
@@ -2668,6 +3017,7 @@ int main(int argc, char** argv)
     if (mode == "checks" && argc > 2 && std::string(argv[2]) == "--cymbals")
     {
         cymbalChecks();
+        cymbalMapChecks();
         std::cout << (failures ? "FAILED: " + std::to_string(failures) : std::string("all passed")) << "\n";
         return failures ? 1 : 0;
     }

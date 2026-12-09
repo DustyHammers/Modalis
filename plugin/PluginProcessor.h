@@ -65,15 +65,18 @@ public:
     int getRowNote(int row) const { return rowNotes[(size_t) row].load(); }
     void setRowNote(int row, int note);
 
-    // MIDI map files (JSON text; docs/PLUGIN.md "MIDI maps"): the notes, the channel set for all
-    // and each drum's channel. mapToJson is the map now; applyMapJson sets it from such text
-    // (false, nothing changed, when it is not a Modalis MIDI map). The map's name is shown in the
-    // SETTINGS PRESET box: "General MIDI" or the file's name; mapModified is true when the map now
-    // differs from the one loaded or saved under that name.
+    // MIDI map files (JSON text, version 2; docs/PLUGIN.md "MIDI maps"): the whole kit's MIDI. The
+    // drums' notes, the channel set for all and each drum's channel; each kit cymbal's channel, pedal
+    // CC and notes in both note sets, under Cymbalis's session keys (not its preset, on, sticks,
+    // chain switches or five values: the kit's sound, not its MIDI). mapToJson is the map now;
+    // applyMapJson sets it from such text (false, nothing changed, when it is not a Modalis MIDI
+    // map); a version 1 map (drums only, from before the kit cymbals) sets every kit cymbal to its
+    // default MIDI. The map's name is shown in the SETTINGS PRESET box: "General MIDI" or the file's
+    // name; mapModified is true when the map now differs from the one loaded or saved under that name.
     juce::String mapToJson() const;
     bool applyMapJson(const juce::String& json);
     static juce::String generalMidiJson();
-    void useGeneralMidi();                                   // notes and channel 10, named General MIDI
+    void useGeneralMidi();                                   // the drums' notes on channel 10, the kit cymbals' default MIDI; named General MIDI
     bool saveMapFile(const juce::File& f);                   // and names the map after it
     bool loadMapFile(const juce::File& f);
     juce::String mapName() const;
@@ -97,6 +100,9 @@ public:
     void setKitCymbalChannel(int k, int ch) { cymbals[(size_t) k].noteMap->setMidiChannel(ch); }
     int getKitCymbalNote(int k, int row) const;              // -1: none
     void setKitCymbalNote(int k, int row, int note);         // the note set of its preset (the cymbals share one, the hi-hat has its own)
+    int getKitCymbalPresetNote(int k, int preset, int row) const;        // a row's note in a given preset's note set
+    void setKitCymbalPresetNote(int k, int preset, int row, int note);   // -1: none
+    void resetKitCymbalMidi(int k);                          // its default MIDI: its channel (KitCymbals.h), CC 1, Cymbalis's notes in both note sets
     cymbalis::Stick getKitCymbalStick(int k, int row) const;
     void setKitCymbalStick(int k, int row, cymbalis::Stick stick); // TIP or SHOULDER, kept per preset, on a row its preset offers the choice on
     bool getKitCymbalChain(int k) const;
@@ -282,6 +288,9 @@ private:
     void renderKitCymbal(KitCymbal& c, const juce::MidiBuffer& midi, int from, int len, int total, int nch, float* outL, float* outR) noexcept;
     void writeKitCymbals(juce::ValueTree& root) const;
     void readKitCymbals(const juce::ValueTree& root);
+    juce::var kitCymbalsMap() const;                         // the map's "cymbals" part, now
+    void applyKitCymbalsMap(const juce::var& part);          // a map's "cymbals" part (none: the default MIDI)
+    juce::String upgradedMapBase(const juce::String& base) const; // a version 1 base: with the kit cymbals' MIDI now
 
     void pushHit(int row, float velocity, float rpos = -1.0f, float angle = 0.0f, int velocityIn = 0) noexcept;
     juce::AbstractFifo hitFifo { hitFifoSize + 1 }; // room for hitFifoSize events
