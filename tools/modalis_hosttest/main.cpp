@@ -348,7 +348,8 @@ void cymbalChecks()
         for (int64_t s = 0; s < n; s += blk)
         {
             const int len = (int) std::min<int64_t>(blk, n - s);
-            in.loaderTick();
+            in.loaderTick();                           // as the processor's loader thread: denormals not flushed
+            const juce::ScopedNoDenormals noDenormals; // the block as processBlock renders it: denormals flushed (Cymbalis's too)
             in.beginBlock(dL.data() + s, dR.data() + s, len, {});
             for (; e < ev.size() && ev[e].first < s + len; ++e)
             {
