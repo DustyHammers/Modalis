@@ -78,10 +78,10 @@ struct CymbalDrawing
 // One kit cymbal at its position: its preset's geometry and the frames it is evaluated into. The
 // hits are Cymbalis's (makeHit), from the processor's cymbal hit events; the hats' opening is the
 // pedal's smoothed openness.
-// The kit cymbals' meshes thinned at the kit's size (every other ring and spoke, as the octobans
-// draw; the rim and bell lines kept): a moving cymbal cost more than 3x a moving drum head (docs/UI.md,
-// "The KIT page's cymbals").
-constexpr bool kThinKitCymbals = true;
+// Whether the kit cymbals' meshes are thinned at the kit's size (every other ring and spoke, as the
+// octobans draw; the rim and bell lines kept). Off (Kris, 2026-12-09): the full mesh, as the
+// approved mockups (docs/UI.md, "The KIT page's cymbals").
+constexpr bool kThinKitCymbals = false;
 
 class KitCymbalWire
 {
