@@ -57,6 +57,10 @@ public:
 
     juce::Image background; // MODALIS_Background.png, title included
     juce::Typeface::Ptr typeface;
+    // The typeface's file (Carlito-Regular.ttf in BinaryData; null if missing), for Cymbalis's cymbal
+    // page, which measures it itself (cymbalis::ui::Fonts, the CYMBAL tab)
+    const char* carlitoData = nullptr;
+    int carlitoDataSize = 0;
 
     // Em size per unit of JUCE font height for this typeface. JUCE's "points" are the em
     // size with CoreText but the ascent with FreeType, so the editor measures it: the ink

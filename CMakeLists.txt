@@ -163,6 +163,7 @@ target_sources(Modalis PRIVATE
     plugin/PackedBake.cpp
     plugin/PluginEditor.cpp
     plugin/ui/UiAssets.cpp
+    plugin/ui/CymbalTab.cpp
     plugin/ui/DrumModel.cpp
     plugin/ui/WireRaster.cpp
     plugin/ui/WireView.cpp
@@ -206,6 +207,7 @@ target_link_libraries(ModalisHostTest
         Modalis
         modalis_engine
         cymbalis_instrument
+        cymbalis_cymbal_ui
         juce::juce_audio_formats
     PUBLIC
         juce::juce_recommended_config_flags
@@ -222,6 +224,7 @@ target_link_libraries(ModalisSnapshot
         Modalis
         modalis_engine
         cymbalis_instrument
+        cymbalis_cymbal_ui
         juce::juce_audio_utils
     PUBLIC
         juce::juce_recommended_config_flags

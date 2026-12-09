@@ -1,9 +1,10 @@
 #pragma once
 
-// The editor (docs/UI.md): three pages in Cymbalis's look, 1536 x 1024 design units scaled with
+// The editor (docs/UI.md): its pages in Cymbalis's look, 1536 x 1024 design units scaled with
 // one transform. DRUM: the selected drum's wireframe, its note rows, Velocity Sensitivity,
 // Level, Pan and Strike Position, and Main Volume. KIT: the kit's wireframe; a click on a drum selects it. TUNING: the
-// selected drum's parameters as sliders, and the whole kit's.
+// selected drum's parameters as sliders, and the whole kit's. CYMBAL: Cymbalis's cymbal page for the
+// selected kit cymbal (ui/CymbalTab.h). SETTINGS: the finishes, the MIDI map, every drum's velocity.
 
 #include "ui/EditorSize.h"
 #include "PluginProcessor.h"
@@ -29,6 +30,7 @@ class GridSlider;
 class FinishButton;
 class PresetBox;
 class VelocityMapWindow;
+class CymbalTab;
 
 class Content final : public juce::Component, private juce::Slider::Listener
 {
@@ -42,11 +44,16 @@ public:
         kitPage = 1,
         tuningPage = 2,
         settingsPage = 3,
-        cymbalPage = 4     // CYMBAL: a placeholder for the cymbals (Kris, 2026-12-08)
+        cymbalPage = 4     // CYMBAL: the selected kit cymbal (Cymbalis's cymbal page; Kris, 2026-12-09)
     };
     void showPage (int page);
     // fromPlay: selected by playing it on the KIT page: not highlighted there (Kris, 2026-11-28)
     void selectDrum (int drum, bool fromPlay = false);
+    // The CYMBAL tab's kit cymbal (one with a preset; the processor keeps it with the session)
+    void selectKitCymbal (int kitCymbal);
+    CymbalTab& cymbalTabForTest() const { return *cymbalTab; }
+    void openCymbalMenuForTest() { openCymbalMenu(); }
+    juce::Component* popupForTest() const { return popup.get(); }
     void setFinish (int finish); // 0 green, 1 natural maple
     // The DRUM page's VELOCITY MAP window (Kris, 2026-12-06): VELOCITY MAP  > opens it in the drum's place
     void setVelocityMapOpen (bool open);
@@ -116,6 +123,9 @@ private:
     void paintTuningPage (juce::Graphics& g);
     void paintSettingsPage (juce::Graphics& g);
     void paintSettingsContent (juce::Graphics& g);   // the page's content, before scrolling
+    void paintCymbalPage (juce::Graphics& g);
+    void openCymbalMenu();
+    juce::String cymbalLine() const;   // under the CYMBAL box: its type and the kit cymbal
     juce::Rectangle<int> rowLabelArea (int box) const;
 
     TympanisProcessor& processor;
@@ -181,6 +191,15 @@ private:
     void loadMap();
     void loadMapFile (const juce::File& f);
     juce::String ownChannelsText() const; // the drums on their own channel, for the MIDI MAP band
+
+    // CYMBAL page: Cymbalis's cymbal page for the selected kit cymbal (its groups placed here), the
+    // CYMBAL box (the kit cymbal's preset; its list: the presets of its type), the line under it and
+    // VELOCITY MAP  > (a placeholder until the cymbals' velocity map)
+    std::unique_ptr<CymbalTab> cymbalTab;
+    std::unique_ptr<DropdownBox> cymbalBox;
+    std::unique_ptr<FooterButton> cymbalVelMapButton;
+    int shownCymbalPreset = -2;
+    int kitHitCymbal = -1; // the KIT page: the kit cymbal last played since the last refresh()
 
     // TUNING page
     std::vector<std::unique_ptr<TuneRow>> drumTuneRows;

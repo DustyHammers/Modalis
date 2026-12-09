@@ -93,6 +93,8 @@ Assets::Assets()
     const char* fontData = resource ("Carlito-Regular.ttf", size);
     if (fontData != nullptr)
         typeface = juce::Typeface::createSystemTypefaceFor (fontData, (size_t) size);
+    carlitoData = fontData;
+    carlitoDataSize = fontData != nullptr ? size : 0;
 
     if (typeface != nullptr && fontData != nullptr)
     {

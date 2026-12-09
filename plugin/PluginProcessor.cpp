@@ -639,6 +639,7 @@ void TympanisProcessor::setDrumChannel(int drum, int ch)
 void TympanisProcessor::setKitCymbalPreset(int k, int preset)
 {
     cymbals[(size_t) k].preset.store(preset < 0 ? -1 : juce::jlimit(0, cymbalis::kNumPresets - 1, preset));
+    keepSelectedKitCymbal();
 }
 
 juce::String TympanisProcessor::getKitCymbalPresetError(int k) const
@@ -718,6 +719,7 @@ void TympanisProcessor::resetKitCymbals()
             if (c.instrument->presetHasChain(p)) c.instrument->setChainOn(p, false);
         for (size_t v = 0; v < kCymbalValues.size(); ++v) c.values[v].store(kCymbalValues[v].def);
     }
+    keepSelectedKitCymbal();
 }
 
 // A kit cymbal's default MIDI (a new note map's, as in Cymbalis): its channel (KitCymbals.h), the
@@ -1062,6 +1064,11 @@ void TympanisProcessor::renderKitCymbal(KitCymbal& c, const juce::MidiBuffer& mi
     // no cymbal playing: silence, cleared through the buffer, as Cymbalis's shell does
     if (! in.isPlaying()) block.clear(0, len);
     in.endBlock();
+    // its hits for the editor, with the kit cymbal (this thread is its instrument's FIFO's one reader)
+    {
+        cymbalis::HitEvent h;
+        while (in.popHit(h)) pushCymbalHit((int) (&c - cymbals.data()), h);
+    }
     bool silent = true;
     for (int i = 0; i < len && silent; ++i) silent = std::fpclassify(bl[i]) == FP_ZERO && std::fpclassify(br[i]) == FP_ZERO;
     c.silent = silent;
@@ -1097,6 +1104,39 @@ void TympanisProcessor::clearHits() noexcept
 {
     HitEvent e;
     while (popHit(e)) {}
+    CymbalHitEvent c;
+    while (popCymbalHit(c)) {}
+}
+
+void TympanisProcessor::pushCymbalHit(int kitCymbal, const cymbalis::HitEvent& h) noexcept
+{
+    const auto scope = cymbalHitFifo.write(1);
+    if (scope.blockSize1 > 0)
+        cymbalHitBuffer[(size_t) scope.startIndex1] = { (std::int8_t) kitCymbal, h };
+}
+
+bool TympanisProcessor::popCymbalHit(CymbalHitEvent& e) noexcept
+{
+    const auto scope = cymbalHitFifo.read(1);
+    if (scope.blockSize1 <= 0) return false;
+    e = cymbalHitBuffer[(size_t) scope.startIndex1];
+    return true;
+}
+
+void TympanisProcessor::setSelectedKitCymbal(int k) noexcept
+{
+    if (k >= 0 && k < kNumKitCymbals && cymbals[(size_t) k].preset.load() >= 0) uiCymbal.store(k);
+}
+
+void TympanisProcessor::keepSelectedKitCymbal() noexcept
+{
+    if (cymbals[(size_t) uiCymbal.load()].preset.load() >= 0) return;
+    for (int k = 0; k < kNumKitCymbals; ++k)
+        if (cymbals[(size_t) k].preset.load() >= 0)
+        {
+            uiCymbal.store(k);
+            return;
+        }
 }
 
 juce::AudioProcessorEditor* TympanisProcessor::createEditor()
@@ -1143,6 +1183,7 @@ void TympanisProcessor::getStateInformation(juce::MemoryBlock& destData)
     juce::ValueTree ui("Editor");
     ui.setProperty("page", uiPage.load(), nullptr);
     ui.setProperty("drum", kDrums[(size_t) uiDrum.load()].key, nullptr);
+    ui.setProperty("cymbal", kKitCymbals[(size_t) uiCymbal.load()].key, nullptr);
     // "natural" is Antique Maple (the name before 2026-11-28); "brown_fade" Brown Fade
     ui.setProperty("finish", uiFinish.load() == 3 ? "violet_shade" : uiFinish.load() == 2 ? "brown_fade" : uiFinish.load() == 1 ? "natural" : "green", nullptr);
     ui.setProperty("width", editorWidth.load(), nullptr);
@@ -1228,12 +1269,17 @@ void TympanisProcessor::setStateInformation(const void* data, int sizeInBytes)
     // kit cymbals' MIDI as they open
     mapBase = upgradedMapBase(mapBase);
     const auto ui = root.getChildWithName("Editor");
+    // the selected kit cymbal: a session from before it (or without one) opens on kit cymbal 1
+    uiCymbal.store(0);
     if (ui.isValid())
     {
         setEditorPage((int) ui.getProperty("page", 1));    // a session without one opens on KIT
         const juce::String key = ui.getProperty("drum", "").toString();
         for (size_t d = 0; d < kDrums.size(); ++d)
             if (key == kDrums[d].key) setSelectedDrum((int) d);
+        const juce::String cymbalKey = ui.getProperty("cymbal", "").toString();
+        for (size_t k = 0; k < kKitCymbals.size(); ++k)
+            if (cymbalKey == kKitCymbals[k].key) uiCymbal.store((int) k);
         {
             const auto f = ui.getProperty("finish", "green").toString();
             setDrumFinish(f == "violet_shade" ? 3 : f == "brown_fade" ? 2 : f == "natural" ? 1 : 0);
@@ -1241,6 +1287,7 @@ void TympanisProcessor::setStateInformation(const void* data, int sizeInBytes)
         const int w = (int) ui.getProperty("width", 0), h = (int) ui.getProperty("height", 0);
         if (w > 0 && h > 0) setEditorSize(w, h);
     }
+    keepSelectedKitCymbal();
 }
 
 // The kit cymbals in the session: a KitCymbals element beside the drums' MidiMap, with a Cymbal

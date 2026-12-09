@@ -52,11 +52,16 @@
 //   settings-violet.png, drum-tom3-violet.png, kit-violet.png, drum-kick1-violet.png: Violet Shade
 //   drum-tom3-natural.png, kit-natural.png, tuning-tom3-natural.png, drum-kick1-natural.png:
 //                           the pages in Antique Maple
+//   cymbal-<preset>.png     the CYMBAL tab on each kit cymbal of the default kit (its preset's id); the
+//                           cymbal drawn still, without OpenGL (CymbalView::setOpenGLAllowed)
+//   cymbal-nova_ride-list.png, cymbal-azcrash-list.png, cymbal-hihat-list.png: the CYMBAL box's list open
+//   cymbal-960.png          the CYMBAL tab at 960 x 640
 // and prints how long the wireframes took to draw: the still drawing, and one moving frame.
 //
 // The plugin is built without JUCE's splash logo (JUCE_DISPLAY_SPLASH_SCREEN=0).
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
+#include "CymbalView.h" // Cymbalis's (shared/cymbal_ui)
 
 #include <cstdio>
 #include <tuple>
@@ -118,6 +123,7 @@ int main (int argc, char** argv)
         return 2;
     }
     juce::ScopedJuceInitialiser_GUI gui;
+    cymbalis::ui::CymbalView::setOpenGLAllowed (false); // the CYMBAL tab's cymbal drawn still, without OpenGL
     const juce::File dir = juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]);
     dir.createDirectory();
 
@@ -356,6 +362,27 @@ int main (int argc, char** argv)
         {
             auto c = open (Content::cymbalPage, drumOf ("tom3"));
             save (*c, dir.getChildFile ("cymbal.png"));
+        }
+        {
+            // the CYMBAL tab: every kit cymbal of the default kit (each preset), the CYMBAL box's
+            // list open on a ride, a crash and the hi-hat, and the tab at 960 x 640
+            for (int k = 0; k < tympanis::kNumKitCymbals; ++k)
+                if (const int pr = processor.getKitCymbalPreset (k); pr >= 0)
+                {
+                    processor.setSelectedKitCymbal (k);
+                    auto c = open (Content::cymbalPage, drumOf ("tom3"));
+                    c->content().refresh();
+                    save (*c, dir.getChildFile (juce::String ("cymbal-") + cymbalis::kPresets[(size_t) pr].id + ".png"));
+                    if (k == 0 || k == 6 || k == 8)
+                    {
+                        c->content().openCymbalMenuForTest();
+                        save (*c, dir.getChildFile (juce::String ("cymbal-") + cymbalis::kPresets[(size_t) pr].id + "-list.png"));
+                    }
+                }
+            processor.setSelectedKitCymbal (0);
+            auto c = open (Content::cymbalPage, drumOf ("tom3"), 960);
+            c->content().refresh();
+            save (*c, dir.getChildFile ("cymbal-960.png"));
         }
         // scrolled to VELOCITY (Tom 3 at 70 %), then part way
         processor.params.getParameter ("tom3_vel_sens")->setValueNotifyingHost (0.7f);

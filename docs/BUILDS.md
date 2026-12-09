@@ -22,8 +22,9 @@ While the kit is being developed (Kris, 2026-11-26), CI is lean: the multi-core 
 |---|---|---|
 | macOS | build; processor checks; the cymbals' identity check (arm64, and x86_64 under Rosetta); CPU benchmark, one thread (`bench --one-thread`: the real-time figure, CLAUDE.md's 3x rule, gated on the drums-only table and each cymbal alone); architectures, macOS 11.0, no AVX; ad-hoc sign; pluginval; auval (native and Rosetta); package and upload | job pool self-test; the CPU benchmark's paced cases at 1-3 threads (the full `bench`); ThreadSanitizer on the kit cymbals' checks (the loader thread against the audio thread); editor drawing times |
 | Linux | locked files; bake is current; the derived snares-off model is current; no header picked up from the other tree by name; build the engine; port check against `prototype/engine.py`; burst check | job pool self-test; threads give the same bits; ThreadSanitizer |
+| Cymbalis's UI checks (macOS, a job of its own) | (none) | Cymbalis's own checks of the cymbal page the CYMBAL tab hosts, at the pin (its `docs/CYMBAL_PAGE.md`, "Checks"), built from the submodule's own tree as Cymbalis builds them, nothing of Modalis's in it, arm64: `CymbalPageTest` (the groups with a fake owner), the mouse test through Cymbalis's VST3 and AU (`CymbalisUiTest` with the step list the pinned Cymbalis's workflow gives it, read from that file, never copied) and the hit display timing. Nothing is uploaded |
 
-The test tools (`dhpool_selftest`, the host test, the snapshot tool, the cymbals' identity driver) are still built every time, so a broken one shows up as a build error; only the ThreadSanitizer build waits for full tests.
+The test tools (`dhpool_selftest`, the host test, the snapshot tool, the cymbals' identity driver) are still built every time, so a broken one shows up as a build error; only the ThreadSanitizer build and Cymbalis's UI checks wait for full tests.
 
 **Running the full tests:** Actions → "Build macOS (VST3 + AU)" → Run workflow → pick the branch → tick "full tests" → Run workflow. Run them when a change touches threads, the pool or the processor's threading.
 

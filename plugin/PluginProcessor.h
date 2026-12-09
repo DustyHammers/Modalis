@@ -116,6 +116,32 @@ public:
     void cancelKitCymbalLearn(int k) { cymbals[(size_t) k].noteMap->cancelMidiLearn(); }
     int getKitCymbalLearnRow(int k) const { return cymbals[(size_t) k].noteMap->midiLearnSlot(); }
     void resetKitCymbals();                                  // the default kit cymbals
+    // What the CYMBAL tab shows of a kit cymbal (Cymbalis's cymbal page, docs/UI.md), as Cymbalis's
+    // shell gives it for its one cymbal: a row's stick box (the stick it shows, whether it offers a
+    // choice), its preset's sizzle chain (whether the preset has one, its switch) and the instrument's
+    // own values for the drawing, published by the audio thread: the hi-hat's smoothed opening (0 closed
+    // to 1 open) and the chain's envelope.
+    cymbalis::Stick getKitCymbalShownStick(int k, int row) const { return cymbals[(size_t) k].noteMap->shownStick(notePreset(k), row); }
+    bool getKitCymbalStickSelectable(int k, int row) const { return cymbals[(size_t) k].noteMap->stickSelectable(notePreset(k), row); }
+    bool kitCymbalPresetHasChain(int k, int preset) const { return cymbals[(size_t) k].instrument->presetHasChain(preset); }
+    bool getKitCymbalPresetChain(int k, int preset) const { return cymbals[(size_t) k].instrument->chainOn(preset); }
+    float getKitCymbalPedalOpenness(int k) const noexcept { return cymbals[(size_t) k].instrument->pedalOpenness(); }
+    float getKitCymbalChainEnvelope(int k) const noexcept { return cymbals[(size_t) k].instrument->chainEnvelope(); }
+
+    // Hits for the editor from the kit cymbals: one event per strike, the kit cymbal and what its
+    // instrument reports (cymbalis::HitEvent: the row, its stick, a rim strike, the place struck after
+    // the blend knobs, the engine velocity; Cymbalis's hit display picks the angle). On the audio
+    // thread, after each kit cymbal's block, its instrument's events go into one preallocated
+    // single-producer, single-consumer FIFO; when it is full, as when no editor reads it, an event is
+    // dropped. The editor takes them on its timer; clearHits() drops these too. A cymbal hit never
+    // changes the selected drum.
+    struct CymbalHitEvent
+    {
+        std::int8_t kitCymbal;
+        cymbalis::HitEvent hit;
+    };
+    static constexpr int cymbalHitFifoSize = 64;
+    bool popCymbalHit(CymbalHitEvent& e) noexcept;
 
     // MIDI learn: the next note-on on the row's drum's channel goes to this row (and plays it).
     void startMidiLearn(int row) noexcept { learnRow.store(row); }
@@ -154,6 +180,11 @@ public:
     void setDrumFinish(int f) noexcept { uiFinish.store(juce::jlimit(0, 3, f)); }
     int selectedDrum() const noexcept { return uiDrum.load(); }
     void setSelectedDrum(int d) noexcept { uiDrum.store(juce::jlimit(0, (int) tympanis::kDrums.size() - 1, d)); }
+    // The selected kit cymbal (the CYMBAL tab's; kit cymbal 1 at first), saved with the session as the
+    // drum is. A kit cymbal without a preset is never selected: setting one does nothing, and when the
+    // selected one has none (a session's) the first with a preset is selected.
+    int selectedKitCymbal() const noexcept { return uiCymbal.load(); }
+    void setSelectedKitCymbal(int k) noexcept;
     juce::Point<int> editorSize() const noexcept { return { editorWidth.load(), editorHeight.load() }; }
     void setEditorSize(int w, int h) noexcept { editorWidth.store(w); editorHeight.store(h); }
 
@@ -295,8 +326,13 @@ private:
     void pushHit(int row, float velocity, float rpos = -1.0f, float angle = 0.0f, int velocityIn = 0) noexcept;
     juce::AbstractFifo hitFifo { hitFifoSize + 1 }; // room for hitFifoSize events
     std::array<HitEvent, hitFifoSize + 1> hitBuffer {};
+    void pushCymbalHit(int kitCymbal, const cymbalis::HitEvent& h) noexcept;
+    juce::AbstractFifo cymbalHitFifo { cymbalHitFifoSize + 1 };
+    std::array<CymbalHitEvent, cymbalHitFifoSize + 1> cymbalHitBuffer {};
+    void keepSelectedKitCymbal() noexcept; // the selected one has a preset, if any kit cymbal has one
 
     std::atomic<int> uiPage { 1 }, uiDrum { 8 };    // the KIT page (Kris, 2026-11-27), Tom 3
+    std::atomic<int> uiCymbal { 0 };                // kit cymbal 1
     std::atomic<int> uiFinish { 0 };                // green
     std::atomic<int> editorWidth { 0 }, editorHeight { 0 };
 
