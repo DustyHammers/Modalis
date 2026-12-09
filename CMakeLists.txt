@@ -12,10 +12,27 @@ option(MODALIS_BUILD_PLUGIN "Build the JUCE plugin (VST3/AU)" ON)
 
 # The shared job pool, from the Cymbalis submodule (third_party/cymbalis, pinned to a Cymbalis
 # commit Kris has heard; docs/BUILDS.md "The Cymbalis submodule"; never edited here; its self-test
-# dhpool_selftest comes with it), then the engine and console tools (no JUCE).
+# dhpool_selftest comes with it), then the cymbals from the same submodule (below), then the
+# drum engine and console tools (no JUCE).
+set(MODALIS_CYMBALIS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/cymbalis")
 add_subdirectory(third_party/cymbalis/shared/dhpool)
+
+# The cymbals: Cymbalis's engine (plugin/dsp: cymbalis_engine, cymbalis_fast) and its instrument
+# layer (shared/cymbal: cymbalis_instrument, which links the system zlib), in that order after
+# dhpool, as Cymbalis's docs/INSTRUMENT.md section 7 says. With the tuning hand-over, as
+# Cymbalis's default build (CYMBALIS_TUNING, a public definition of cymbalis_fast). Their compiler
+# rules come with their targets and are not overridden here. Only what Modalis links is built
+# (EXCLUDE_FROM_ALL: not Cymbalis's profiling engine, its engine pool or its layer test).
+set(CYMBALIS_WITH_TUNING ON)
+set(CYMBALIS_INSTRUMENT_TESTS OFF)
+add_subdirectory(third_party/cymbalis/plugin/dsp EXCLUDE_FROM_ALL)
+add_subdirectory(third_party/cymbalis/shared/cymbal EXCLUDE_FROM_ALL)
+
 add_subdirectory(plugin/dsp)
 add_subdirectory(tools/modalis_render)
+# The cymbals bit for bit as Cymbalis plays them (docs/BUILDS.md, "The cymbals' identity check"):
+# a driver of Modalis's own, without JUCE, built here and against Cymbalis's own root build.
+add_subdirectory(tools/cymbal_identity)
 
 if(NOT MODALIS_BUILD_PLUGIN)
     return()
@@ -84,6 +101,43 @@ foreach(key ${MODALIS_BAKE_KEYS})
     list(APPEND MODALIS_RESOURCES "${packed}")
 endforeach()
 
+# The cymbals' presets: Cymbalis's nine JSON bakes, from the submodule, packed by Cymbalis's own
+# packer (its tools/pack_bake and plugin/PackedBake.cpp, built here as Cymbalis builds it: a JUCE
+# console app, CymbalisPackBake) into the form Cymbalis embeds, which the instrument layer unpacks
+# (docs/BUILDS.md, "The cymbals' presets"). Never copies of the bakes. ModalisPackBake (above)
+# stays the drums' packer.
+juce_add_console_app(CymbalisPackBake PRODUCT_NAME "cymbalis_pack_bake")
+target_sources(CymbalisPackBake PRIVATE "${MODALIS_CYMBALIS}/tools/pack_bake/main.cpp" "${MODALIS_CYMBALIS}/plugin/PackedBake.cpp")
+target_include_directories(CymbalisPackBake PRIVATE "${MODALIS_CYMBALIS}/plugin")
+target_compile_definitions(CymbalisPackBake PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_link_libraries(CymbalisPackBake
+    PRIVATE
+        cymbalis_engine
+        juce::juce_core
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags
+)
+
+# Cymbalis's presets (its kPresets, shared/cymbal/SlotTable.h; modalis_hosttest checks every one
+# loads). Their packed names (nova_ride.bake.pack, ...) sit beside the drums' in the binary data,
+# so none may be a drum's.
+set(MODALIS_CYMBAL_PRESETS nova_ride stine_flat_ride hammered_thin_ride swish raven paperthin azcrash crash18 hihat)
+foreach(preset ${MODALIS_CYMBAL_PRESETS})
+    if(preset IN_LIST MODALIS_BAKE_KEYS)
+        message(FATAL_ERROR "Cymbalis preset ${preset} has a drum's packed name (${preset}.bake.pack)")
+    endif()
+    set(json "${MODALIS_CYMBALIS}/resources/presets/${preset}.bake.json")
+    set(packed "${CMAKE_CURRENT_BINARY_DIR}/presets/${preset}.bake.pack")
+    add_custom_command(OUTPUT "${packed}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/presets"
+        COMMAND CymbalisPackBake "${json}" "${packed}"
+        DEPENDS CymbalisPackBake "${json}"
+        COMMENT "Packing Cymbalis's ${preset}.bake.json"
+        VERBATIM)
+    list(APPEND MODALIS_RESOURCES "${packed}")
+endforeach()
+
 # The editor's artwork and fonts (docs/UI.md).
 list(APPEND MODALIS_RESOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/resources/ui/MODALIS_Background.png"
@@ -127,6 +181,7 @@ target_link_libraries(Modalis
     PRIVATE
         ModalisBinaryData
         modalis_engine
+        cymbalis_instrument # the cymbals (it links cymbalis_fast, Cymbalis's engine)
         juce::juce_audio_utils
     PUBLIC
         juce::juce_recommended_config_flags
@@ -143,6 +198,7 @@ target_link_libraries(ModalisHostTest
     PRIVATE
         Modalis
         modalis_engine
+        cymbalis_instrument
         juce::juce_audio_formats
     PUBLIC
         juce::juce_recommended_config_flags
@@ -158,6 +214,7 @@ target_link_libraries(ModalisSnapshot
     PRIVATE
         Modalis
         modalis_engine
+        cymbalis_instrument
         juce::juce_audio_utils
     PUBLIC
         juce::juce_recommended_config_flags

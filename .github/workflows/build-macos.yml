@@ -43,7 +43,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          submodules: true   # third_party/cymbalis (the shared job pool; later the cymbals)
+          submodules: true   # third_party/cymbalis (the shared job pool and the cymbals)
 
       - name: Select Xcode ${{ env.XCODE_VERSION }}
         run: |
@@ -86,7 +86,7 @@ jobs:
       - name: Build
         run: |
           set -o pipefail
-          if ! cmake --build build --target ${PRODUCT}_VST3 ${PRODUCT}_AU ModalisHostTest ModalisSnapshot modalis_render dhpool_selftest --parallel 2>&1 | tee build.log; then
+          if ! cmake --build build --target ${PRODUCT}_VST3 ${PRODUCT}_AU ModalisHostTest ModalisSnapshot modalis_render modalis_cymbal_identity dhpool_selftest --parallel 2>&1 | tee build.log; then
             .github/scripts/annotate_errors.sh build.log Build
             exit 1
           fi
@@ -108,6 +108,31 @@ jobs:
           echo "HOSTTEST=$HOSTTEST" >> "$GITHUB_ENV"
           "$HOSTTEST" checks
 
+      # The cymbals bit for bit as Cymbalis builds them (docs/BUILDS.md, "The cymbals' identity check"): one
+      # driver (tools/cymbal_identity, Modalis's own source, no JUCE) plays a fixed script on every preset,
+      # built in Modalis's tree and against Cymbalis's own root build without its plugin, both reading the
+      # presets Modalis packed (build/presets). Both architectures: arm64 natively, x86_64 under Rosetta.
+      - name: Cymbals bit for bit as Cymbalis builds them
+        run: |
+          set -o pipefail
+          cmake -S tools/cymbal_identity -B build-cymref -G Ninja \
+            -DCMAKE_BUILD_TYPE=${BUILD_TYPE} \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+            -DCYMBALIS_BUILD_PLUGIN=OFF \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build build-cymref --target modalis_cymbal_identity --parallel
+          if ! arch -x86_64 /usr/bin/true 2>/dev/null; then
+            sudo softwareupdate --install-rosetta --agree-to-license
+          fi
+          for A in arm64 x86_64; do
+            arch -$A build/tools/cymbal_identity/modalis_cymbal_identity build/presets > "id_modalis_$A.txt"
+            arch -$A build-cymref/modalis_cymbal_identity build/presets > "id_cymbalis_$A.txt"
+            { echo "### Cymbals' identity check ($A)"; echo '```'; cat "id_modalis_$A.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            diff "id_modalis_$A.txt" "id_cymbalis_$A.txt" || { echo "::error::The cymbals ($A) differ from Cymbalis's own build"; exit 1; }
+            echo "$A: Modalis's build and Cymbalis's give the same bits: $(tail -1 "id_modalis_$A.txt")"
+          done
+
       # One thread back to back (the plugin's real-time figure; CLAUDE.md's 3x rule), every run.
       # With full tests, then per block, paced to each block's deadline on a real-time thread, at
       # 1, 2 and 3 threads (the drums through the pool, the processor's test-only setting): block
@@ -121,6 +146,22 @@ jobs:
           CPU=$(sysctl -n machdep.cpu.brand_string)
           { echo "### CPU on ${CPU}"; echo '```'; "$HOSTTEST" bench $BENCH_ARGS; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
           test "${PIPESTATUS[0]}" -eq 0
+
+      # The kit cymbals' loader thread against the audio thread (switching kit cymbals off and on while
+      # they ring, presets changing): the cymbal checks built with ThreadSanitizer, arm64 only.
+      # On request only (full tests).
+      - name: ThreadSanitizer (kit cymbals' loader and audio thread)
+        if: github.event_name == 'workflow_dispatch' && inputs.full_tests
+        run: |
+          cmake -B build-tsan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DFETCHCONTENT_BASE_DIR="${GITHUB_WORKSPACE}/.deps" \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_C_FLAGS="-fsanitize=thread -g" -DCMAKE_CXX_FLAGS="-fsanitize=thread -g" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=thread" -DCMAKE_MODULE_LINKER_FLAGS="-fsanitize=thread" \
+            -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=OFF
+          cmake --build build-tsan --target ModalisHostTest --parallel
+          TSAN=$(find build-tsan/ModalisHostTest_artefacts -type f -perm -u+x -name 'ModalisHostTest' | head -1)
+          TSAN_OPTIONS="halt_on_error=1" "$TSAN" checks --cymbals
 
       # How long the editor's wireframes take to draw on this machine (tools/modalis_snapshot).
       # Only the timings are kept: the pictures stay on the runner. On request only (full tests).
@@ -226,7 +267,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          submodules: true   # third_party/cymbalis (the shared job pool; later the cymbals)
+          submodules: true   # third_party/cymbalis (the shared job pool and the cymbals)
 
       - name: Python
         run: |
@@ -250,6 +291,11 @@ jobs:
           if grep -rnE '#include[[:space:]]+"(Engine|Json)\.h"' plugin tools --include='*.h' --include='*.cpp' | grep -v '^plugin/dsp/'; then
             echo "::error::Include Modalis's engine headers as dsp/Engine.h and dsp/Json.h"; exit 1
           fi
+
+      # Generally: no header name both trees have (Engine.h, Json.h today) is ever resolved by include order,
+      # in Modalis's sources or in the Cymbalis headers they reach (tools/check_header_names.py).
+      - name: No header picked up from the other tree by name
+        run: python3 tools/check_header_names.py
 
       - name: Build the engine (no JUCE)
         run: |

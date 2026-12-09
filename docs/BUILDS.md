@@ -12,7 +12,7 @@
 
 Changes to `docs/` or Markdown files alone do not start a build.
 
-Each run: configures and builds (Ninja, ccache, JUCE cached), runs the processor checks (`modalis_hosttest checks`) and the CPU benchmark, checks both architectures, macOS 11.0 minimum and no AVX in the x86_64 slice, signs ad hoc, validates the VST3 with pluginval and the AU with auval (native and under Rosetta), and uploads `Modalis-VST3-macOS-<commit>.zip` and `Modalis-AU-macOS-<commit>.zip` as the artifact `Modalis-macOS-<commit>` (kept 30 days). A Linux job checks the locked files (`docs/locked.md5`), that the committed bake matches `tools/bake_kit.py`, that the C++ engine matches the Python prototype (`tools/ref_check.py`) and the contact bursts (the burst check).
+Each run: configures and builds (Ninja, ccache, JUCE cached), runs the processor checks (`modalis_hosttest checks`), the cymbals' identity check (below) and the CPU benchmark, checks both architectures, macOS 11.0 minimum and no AVX in the x86_64 slice, signs ad hoc, validates the VST3 with pluginval and the AU with auval (native and under Rosetta), and uploads `Modalis-VST3-macOS-<commit>.zip` and `Modalis-AU-macOS-<commit>.zip` as the artifact `Modalis-macOS-<commit>` (kept 30 days). A Linux job checks the locked files (`docs/locked.md5`), that the committed bake matches `tools/bake_kit.py`, that the C++ engine matches the Python prototype (`tools/ref_check.py`) and the contact bursts (the burst check).
 
 ## What runs: every time, and on request
 
@@ -20,10 +20,10 @@ While the kit is being developed (Kris, 2026-11-26), CI is lean: the multi-core 
 
 | Job | Every push to `main` and every pull request | Only with "full tests" |
 |---|---|---|
-| macOS | build; processor checks; CPU benchmark, one thread (`bench --one-thread`: the real-time figure, CLAUDE.md's 3x rule); architectures, macOS 11.0, no AVX; ad-hoc sign; pluginval; auval (native and Rosetta); package and upload | job pool self-test; the CPU benchmark's paced cases at 1-3 threads (the full `bench`); editor drawing times |
-| Linux | locked files; bake is current; the derived snares-off model is current; build the engine; port check against `prototype/engine.py`; burst check | job pool self-test; threads give the same bits; ThreadSanitizer |
+| macOS | build; processor checks; the cymbals' identity check (arm64, and x86_64 under Rosetta); CPU benchmark, one thread (`bench --one-thread`: the real-time figure, CLAUDE.md's 3x rule, gated on the drums-only table and each cymbal alone); architectures, macOS 11.0, no AVX; ad-hoc sign; pluginval; auval (native and Rosetta); package and upload | job pool self-test; the CPU benchmark's paced cases at 1-3 threads (the full `bench`); ThreadSanitizer on the kit cymbals' checks (the loader thread against the audio thread); editor drawing times |
+| Linux | locked files; bake is current; the derived snares-off model is current; no header picked up from the other tree by name; build the engine; port check against `prototype/engine.py`; burst check | job pool self-test; threads give the same bits; ThreadSanitizer |
 
-The test tools (`dhpool_selftest`, the host test, the snapshot tool) are still built every time, so a broken one shows up as a build error; only the ThreadSanitizer build waits for full tests.
+The test tools (`dhpool_selftest`, the host test, the snapshot tool, the cymbals' identity driver) are still built every time, so a broken one shows up as a build error; only the ThreadSanitizer build waits for full tests.
 
 **Running the full tests:** Actions → "Build macOS (VST3 + AU)" → Run workflow → pick the branch → tick "full tests" → Run workflow. Run them when a change touches threads, the pool or the processor's threading.
 
@@ -72,6 +72,28 @@ Same sound: renders through the processor give the same samples, bit for bit, as
 
 Every copy of the plugin's code carries the kit once: the universal VST3 and AU have two each (arm64 and x86_64), so packing saves about 3 MB over the two. Loading the kit when the plugin opens went from about 200 ms to about 65 ms (Linux build, `modalis_hosttest`). Most of the rest is the baked strike-position and mode-shape grids (about 3.0 of the 3.8 MB), which could be computed when the plugin loads instead.
 
+## The cymbals in the build
+
+The kit cymbals (docs/PLUGIN.md, "The kit cymbals") come from the submodule: the root `CMakeLists.txt` adds Cymbalis's engine (`third_party/cymbalis/plugin/dsp`: `cymbalis_engine`, `cymbalis_fast`) and then its instrument layer (`shared/cymbal`: `cymbalis_instrument`), after dhpool and before JUCE, with `CYMBALIS_WITH_TUNING` ON as Cymbalis's plugin builds it (the bakes' tuning used as it is) and the layer's own unit test off. They are added `EXCLUDE_FROM_ALL`, so only what links them is built, and with Cymbalis's own CMake files and compiler options, never overridden here; Cymbalis's root `CMakeLists.txt` and its tools are not added (except for the identity check's reference build, below). `cymbalis_instrument` is linked into the plugin, the host test and the snapshot tool. The instrument layer unpacks presets with the system zlib (`ZLIB::ZLIB`; on the Mac the SDK's, universal).
+
+Header names: Modalis's sources include the Cymbalis headers they use by name (`CymbalInstrument.h`, `PresetLibrary.h`, `SlotTable.h`, `SessionState.h`: names Modalis has no header of). Where both trees have a header of the same name (`Engine.h` and `Json.h` today), include order must never decide which one a file gets: CI's Linux job runs `tools/check_header_names.py`, which finds every header name both trees' include folders have, and fails if a Modalis source includes one by its bare name from a folder without Modalis's copy, or if a Cymbalis header that Modalis's sources reach does so from a folder without Cymbalis's (besides the older check on `Engine.h` and `Json.h`, below).
+
+### The cymbals' presets
+
+Cymbalis's nine JSON bakes (`third_party/cymbalis/resources/presets/<id>.bake.json`, its `kPresets`) are packed when the plugin's binary data is built, by Cymbalis's own packer: `CymbalisPackBake`, its `tools/pack_bake/main.cpp` and `plugin/PackedBake.cpp` built from the submodule exactly as Cymbalis's `CMakeLists.txt` builds it (a JUCE console app), into `<build>/presets/<id>.bake.pack`, the form Cymbalis embeds and its instrument layer unpacks. The packer checks every packed preset unpacks to its JSON, bit for bit, or the build stops. The packed names sit beside the drums' in the binary data; CMake stops if a preset has a drum's name. `ModalisPackBake` stays the drums' packer, unchanged. The preset list is in the root `CMakeLists.txt` (`MODALIS_CYMBAL_PRESETS`); the host test checks every preset of Cymbalis's `kPresets` loads, so a preset added in Cymbalis and not here fails the checks.
+
+| | Bytes |
+|---|---|
+| The nine packed presets | 6.22 MB (nova_ride 1.96 MB, swish 1.06, hihat 0.91, hammered_thin_ride 0.55, stine_flat_ride 0.55, raven 0.40, paperthin 0.30, crash18 0.26, azcrash 0.23) |
+| Plugin binary, Linux VST3, before (main, `d229ce3`) | 10,517,984 |
+| Plugin binary, Linux VST3, with the cymbals | 17,653,472 (+7.1 MB: the presets and Cymbalis's engine and layer) |
+
+The universal Mac binaries carry everything twice (arm64 and x86_64); CI's "Check both architectures" step prints their sizes. Loading the nine presets when the plugin opens takes about 170 ms (Linux, the identity driver), on the thread that makes the processor; each kit cymbal's cymbal then builds in 0.5-3 ms on the loader thread.
+
+### The cymbals' identity check
+
+The cymbals must play bit for bit as Cymbalis plays them. `tools/cymbal_identity` (`modalis_cymbal_identity PRESETS_DIR [--full]`, Modalis's own source, no JUCE) plays a fixed script on every preset through `cymbalis::CymbalInstrument`: every row the preset plays with each stick it offers there, velocities 1-127, Velocity Sensitivity at 100, 50 and 0 %, the blend knobs moving, the pedal moving (the hats play it), the sizzle chain on and off, and a switch to the next preset while it rings; at 44.1 kHz in blocks of 37 and 4096 and at 96 kHz in blocks of 128 (`--full`: 1, 37, 64, 128 and 4096 at both rates). It prints a 64-bit FNV-1a hash of every output sample's bits per case, and one over them all. CI builds it twice in the macOS job: in Modalis's tree, and on its own against Cymbalis's root `CMakeLists.txt` without its plugin (`cmake -S tools/cymbal_identity -B build-cymref -DCYMBALIS_BUILD_PLUGIN=OFF`, the same architectures), both reading the presets Modalis packed; the two must print the same, natively (arm64) and under Rosetta (x86_64). Linux (2026-12-09): the same 27 hashes from both builds (`391332fffae79506` over all), and the same again from Cymbalis's build with `CYMBALIS_WITH_TUNING` off and in a Debug build.
+
 ## Plugin identity
 
 | Field | Value |
@@ -94,7 +116,7 @@ The plugin is built with `JUCE_DISPLAY_SPLASH_SCREEN=0` (Kris, 2026-11-25, as Cy
 `third_party/cymbalis/` is Cymbalis (github.com/DustyHammers/Cymbalis) as a git submodule, pinned to one Cymbalis `main` commit: `76705a3` (2026-12-08, Cymbalis #112, the cymbal instrument layer). Cymbalis is the cymbal engine's home (the Modalis merge plan): its engine, presets, instrument layer, cymbal page and the job pool are changed there only, and reach Modalis through this pin.
 
 - **Getting it:** `git clone --recurse-submodules`, or after a plain clone `git submodule update --init` (shallow is enough: `.gitmodules` sets `shallow = true`). CI checks it out with `submodules: true`. The repo is public; if it ever goes private, CI and the Claude Code session need a deploy key or token to read it.
-- **What the build takes from it:** the job pool, `shared/dhpool` (target `dhpool`, linked by the engine, with its self-test `dhpool_selftest`), version 2. Until 2026-12-08 Modalis had its own copy of version 1 in `third_party/dhpool/` (Cymbalis `cf9aad1`); version 2 changed only the self-test (Cymbalis #78: the thread-count check waits for the count to settle) and the version number, and the drums play the same bits through it at 1-4 threads. The cymbals (Cymbalis's engine, its instrument layer and its presets, packed with its packer) come in the next change.
+- **What the build takes from it:** the job pool, `shared/dhpool` (target `dhpool`, linked by the engine, with its self-test `dhpool_selftest`), version 2, and the cymbals: Cymbalis's engine, its instrument layer and its presets, packed with its packer (above, "The cymbals in the build"). Until 2026-12-08 Modalis had its own copy of version 1 in `third_party/dhpool/` (Cymbalis `cf9aad1`); version 2 changed only the self-test (Cymbalis #78: the thread-count check waits for the count to settle) and the version number, and the drums play the same bits through it at 1-4 threads.
 - **Never edited here.** Anything wrong under `third_party/cymbalis/` goes back to Cymbalis as a report or a PR there.
 - **Moving the pin:** only to a Cymbalis `main` commit Kris has heard, in a small Modalis PR of its own (`git -C third_party/cymbalis fetch --depth 1 origin <commit> && git -C third_party/cymbalis checkout <commit>`, then commit the new pointer), with every check run again, the full tests included (`full_tests`: the pool's self-test, the same bits at 1-3 threads, ThreadSanitizer).
-- **Same file names in both engines:** Cymbalis's `plugin/dsp` and Modalis's both have `Engine.h`, `Engine.cpp`, `Json.h` and `Json.cpp` (namespaces `cymbalis` and `tympanis`, so no symbol clash). Outside its own folder, Modalis includes its engine as `dsp/Engine.h` and `dsp/Json.h`, never by bare name; CI's engine job checks that ("No engine header included by bare name").
+- **Same file names in both engines:** Cymbalis's `plugin/dsp` and Modalis's both have `Engine.h`, `Engine.cpp`, `Json.h` and `Json.cpp` (namespaces `cymbalis` and `tympanis`, so no symbol clash). Outside its own folder, Modalis includes its engine as `dsp/Engine.h` and `dsp/Json.h`, never by bare name; CI's engine job checks that ("No engine header included by bare name"), and generally for any name both trees share ("No header picked up from the other tree by name", above).
