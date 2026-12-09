@@ -1,9 +1,16 @@
 #pragma once
 
+#include "CymbalOutput.h"
+#include "KitCymbals.h"
 #include "KitMap.h"
 #include "VelocityMap.h"
 #include "dsp/Engine.h"
 #include "JobPool.h"
+
+// The cymbals: Cymbalis's instrument layer (third_party/cymbalis/shared/cymbal)
+#include "CymbalInstrument.h"
+#include "NoteMap.h"
+#include "PresetLibrary.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -18,7 +25,7 @@ class TympanisProcessor : public juce::AudioProcessor
 {
 public:
     TympanisProcessor();
-    ~TympanisProcessor() override = default;
+    ~TympanisProcessor() override;
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override { renderPool.release(); }
@@ -45,11 +52,12 @@ public:
     void setStateInformation(const void* data, int sizeInBytes) override;
 
     // MIDI map (session state; Kris, 2026-11-26): a note per row and a channel per drum.
-    // setMidiChannel sets every drum's channel (SETTINGS: it overrides all); getMidiChannel is the
-    // channel last set for all of them. setDrumChannel sets one drum's (the DRUM page). A note on
-    // a channel belongs to at most one row: setting a row's note, or moving a drum to a channel,
-    // sets any other row with that note on that channel to none (when every drum is moved at
-    // once, the first row in kRows order keeps it).
+    // setMidiChannel sets every drum's channel (SETTINGS: it overrides all; the kit cymbals' channels
+    // are each set on their own, Kris 2026-12-08); getMidiChannel is the channel last set for all of
+    // them. setDrumChannel sets one drum's (the DRUM page). A note on a channel belongs to at most
+    // one drum row: setting a row's note, or moving a drum to a channel, sets any other drum row with
+    // that note on that channel to none (when every drum is moved at once, the first row in kRows
+    // order keeps it). The kit cymbals' notes are Cymbalis's, apart from this rule.
     int getMidiChannel() const { return midiChannel.load(); }
     void setMidiChannel(int ch);
     int getDrumChannel(int drum) const { return drumChannels[(size_t) drum].load(); }
@@ -71,6 +79,37 @@ public:
     juce::String mapName() const;
     juce::File mapFile() const;                              // none for General MIDI
     bool mapModified() const;
+
+    // The kit cymbals (KitCymbals.h; Kris, 2026-12-08): ten, each a cymbalis::CymbalInstrument, all
+    // sharing one preset library, each with its own cymbalis::NoteMap, so its MIDI works exactly as in
+    // Cymbalis. Session state, not parameters: whether each is on, its preset (an index into
+    // cymbalis::kPresets, -1 none), its note map's settings (its MIDI channel, the note of each row of
+    // each note set, the sticks of each preset, the hi-hat pedal's CC), its sizzle-chain switch per
+    // preset and its five values (CymbalValue). A row's note, stick and chain switch here are those
+    // of the kit cymbal's preset (the first preset's while it has none). Set on the message thread;
+    // the audio thread reads them at each block. docs/PLUGIN.md, "The kit cymbals".
+    bool isKitCymbalOn(int k) const { return cymbals[(size_t) k].on.load(); }
+    void setKitCymbalOn(int k, bool on) { cymbals[(size_t) k].on.store(on); }
+    int getKitCymbalPreset(int k) const { return cymbals[(size_t) k].preset.load(); }
+    void setKitCymbalPreset(int k, int preset);              // -1: none (an on kit cymbal without one plays nothing)
+    juce::String getKitCymbalPresetError(int k) const;       // why its preset plays nothing (empty: it plays)
+    int getKitCymbalChannel(int k) const { return cymbals[(size_t) k].noteMap->midiChannel(); }
+    void setKitCymbalChannel(int k, int ch) { cymbals[(size_t) k].noteMap->setMidiChannel(ch); }
+    int getKitCymbalNote(int k, int row) const;              // -1: none
+    void setKitCymbalNote(int k, int row, int note);         // the note set of its preset (the cymbals share one, the hi-hat has its own)
+    cymbalis::Stick getKitCymbalStick(int k, int row) const;
+    void setKitCymbalStick(int k, int row, cymbalis::Stick stick); // TIP or SHOULDER, kept per preset, on a row its preset offers the choice on
+    bool getKitCymbalChain(int k) const;
+    void setKitCymbalChain(int k, bool on);                  // its preset's switch (each preset keeps its own)
+    float getKitCymbalValue(int k, tympanis::CymbalValue v) const { return cymbals[(size_t) k].values[(size_t) v].load(); }
+    void setKitCymbalValue(int k, tympanis::CymbalValue v, float x);
+    int getKitCymbalPedalCc(int k) const { return cymbals[(size_t) k].noteMap->pedalCc(); }
+    void setKitCymbalPedalCc(int k, int cc) { cymbals[(size_t) k].noteMap->setPedalCc(cc); }
+    // MIDI learn, as in Cymbalis: the next note-on on the kit cymbal's channel goes to this row of its preset.
+    void startKitCymbalLearn(int k, int row) { cymbals[(size_t) k].noteMap->startMidiLearn(row); }
+    void cancelKitCymbalLearn(int k) { cymbals[(size_t) k].noteMap->cancelMidiLearn(); }
+    int getKitCymbalLearnRow(int k) const { return cymbals[(size_t) k].noteMap->midiLearnSlot(); }
+    void resetKitCymbals();                                  // the default kit cymbals
 
     // MIDI learn: the next note-on on the row's drum's channel goes to this row (and plays it).
     void startMidiLearn(int row) noexcept { learnRow.store(row); }
@@ -139,6 +178,13 @@ public:
     dhpool::JobPool& renderPoolForTesting() { return renderPool; }
     // Test only: the loaded kit's data (read only), for engine-level checks.
     const tympanis::KitData* kitDataForTesting() const { return kitData.get(); }
+    // Test only: the cymbals' shared preset library, and a kit cymbal's instrument (its hit events,
+    // which the processor never reads, and its state between blocks).
+    std::shared_ptr<const cymbalis::PresetLibrary> cymbalLibraryForTesting() const { return cymbalLibrary; }
+    cymbalis::CymbalInstrument& kitCymbalInstrumentForTesting(int k) { return *cymbals[(size_t) k].instrument; }
+    cymbalis::NoteMap& kitCymbalNoteMapForTesting(int k) { return *cymbals[(size_t) k].noteMap; }
+    // Test only: whether a kit cymbal's instrument is called each block (on, or fading out after it was switched off).
+    bool kitCymbalActiveForTesting(int k) const { return cymbals[(size_t) k].mode.load() != KitCymbal::Mode::idle; }
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
@@ -203,6 +249,39 @@ private:
     juce::File mapFileNow;
     std::array<std::atomic<int>, tympanis::kRows.size()> rowNotes {};
     std::atomic<int> learnRow { -1 };
+
+    // The kit cymbals. The audio thread calls an instrument while its kit cymbal is on (playing) and,
+    // after it is switched off while ringing, until the ring has faded (parking: the instrument is
+    // switched to another preset, never struck, so the ringing cymbal fades out over 30 ms as at
+    // any preset switch, CymbalInstrument::setPreset); then not at all (idle) until it is on again.
+    struct KitCymbal
+    {
+        std::unique_ptr<cymbalis::CymbalInstrument> instrument;
+        std::unique_ptr<cymbalis::NoteMap> noteMap; // its MIDI, as Cymbalis's (channel, notes, learn, pedal CC, sticks)
+        std::atomic<bool> on { false };
+        std::atomic<int> preset { -1 };
+        std::array<std::atomic<float>, tympanis::kCymbalValues.size()> values {};
+        // audio thread (mode is read by the test only)
+        enum class Mode { idle, playing, parking };
+        std::atomic<Mode> mode { Mode::idle };
+        int parkPreset = -1;
+        bool waitPreset = false;      // back on, its preset not built yet: strikes are dropped until it is
+        bool silent = true;           // its instrument's last block was silence (exact zeros)
+        juce::AudioBuffer<float> buffer; // 2 x the prepared block, allocated in prepareToPlay
+        tympanis::cymbal_output::Stage output;
+    };
+    std::shared_ptr<const cymbalis::PresetLibrary> cymbalLibrary;
+    std::array<KitCymbal, tympanis::kNumKitCymbals> cymbals;
+    juce::SmoothedValue<float> cymbalMain { 1.0f };   // Main Volume on the cymbals (20 ms, linear)
+    std::vector<float> cymbalMainGains;               // its gain at each sample of a block
+    class CymbalLoader;
+    std::unique_ptr<CymbalLoader> cymbalLoader;       // calls every instrument's loaderTick every 10 ms
+    int notePreset(int k) const { return std::max(0, cymbals[(size_t) k].preset.load()); } // the preset its rows' settings are read for
+    void renderCymbals(juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& midi, int n) noexcept;
+    void renderDrums(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi);
+    void renderKitCymbal(KitCymbal& c, const juce::MidiBuffer& midi, int from, int len, int total, int nch, float* outL, float* outR) noexcept;
+    void writeKitCymbals(juce::ValueTree& root) const;
+    void readKitCymbals(const juce::ValueTree& root);
 
     void pushHit(int row, float velocity, float rpos = -1.0f, float angle = 0.0f, int velocityIn = 0) noexcept;
     juce::AbstractFifo hitFifo { hitFifoSize + 1 }; // room for hitFifoSize events

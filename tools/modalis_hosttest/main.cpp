@@ -1,6 +1,7 @@
 // modalis_hosttest — drives the plugin's processor the way a host does (no audio device).
 //
 //   modalis_hosttest checks           run the processor checks (exit code 1 on failure)
+//   modalis_hosttest checks --cymbals the kit cymbals' checks only
 //   modalis_hosttest bench [--seconds S] [--one-thread] [--shell X] [--calf]
 //                                      CPU use with every drum ringing: the one-thread table,
 //                                      then per block, paced, at 1-3 threads (S s per case, 4);
@@ -8,7 +9,9 @@
 //                                      --shell X: every drum's Shell Resonance at X (default 0, off)
 //                                      --calf: Heads at Calftone (the snares, toms and bass drums), the bass drums' Beater at Felt
 //   modalis_hosttest render SEQ OUT   play SEQ (JSON: sample_rate, duration, block,
-//                                      events [[time_s, row_id, velocity 1..127], ...])
+//                                      events [[time_s, row_id, velocity 1..127], ...]; a kit cymbal's
+//                                      row as "ride/BELL"; optional "pedal": [[time_s, 0..127], ...],
+//                                      "kit_cymbals": { key: { on, preset, chain, volume_db, ... } })
 //                                      through processBlock and write a 24-bit stereo WAV
 //                                      (optional "params": { parameter_id: value, ... };
 //                                      "automation": [[time_s, parameter_id, value], ...],
@@ -17,7 +20,10 @@
 //                                      "strike": [[vel, offset], ...], "rim_from": vel }, ... })
 //                         [--raw OUT.f32]  also the float samples, L then R (md5sum)
 //                         [--threads N]    the drums through a pool of N threads (test only)
+//                         [--session-out F] write the session after the render (getStateInformation)
+//                                      (optional "session": a saved session's file, loaded first)
 #include "PluginProcessor.h"
+#include "SessionState.h"
 #include "dsp/Shell.h"
 #include "PluginEditor.h"
 #include "ui/EditorSize.h"
@@ -94,7 +100,30 @@ struct Host
         }
         return out;
     }
+    // Plays any MIDI messages (sample, message) for n samples in blocks of `blk`, as play() does.
+    std::vector<float> playMidi(std::vector<std::pair<int64_t, juce::MidiMessage>> ev, int64_t n, int blk,
+                                const std::function<void(int64_t)>& onBlock = {})
+    {
+        std::stable_sort(ev.begin(), ev.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
+        std::vector<float> out((size_t) n);
+        lastRight.assign((size_t) n, 0.0f);
+        juce::AudioBuffer<float> buf(2, blk);
+        size_t ei = 0;
+        for (int64_t s = 0; s < n; s += blk)
+        {
+            const int len = (int) std::min<int64_t>(blk, n - s);
+            buf.setSize(2, len, false, false, true);
+            juce::MidiBuffer midi;
+            if (onBlock) onBlock(s);
+            for (; ei < ev.size() && ev[ei].first < s + len; ++ei) midi.addEvent(ev[ei].second, (int) (ev[ei].first - s));
+            p->processBlock(buf, midi);
+            std::copy(buf.getReadPointer(0), buf.getReadPointer(0) + len, out.begin() + s);
+            std::copy(buf.getReadPointer(1), buf.getReadPointer(1) + len, lastRight.begin() + s);
+        }
+        return out;
+    }
 };
+using MidiEvents = std::vector<std::pair<int64_t, juce::MidiMessage>>;
 
 // A drum's index in kDrums by its key.
 int drumIndex(const char* key)
@@ -145,6 +174,504 @@ bool finite(const std::vector<float>& x)
 {
     for (float v : x) if (! std::isfinite(v)) return false;
     return true;
+}
+
+// ---- The kit cymbals (KitCymbals.h; docs/PLUGIN.md, "The kit cymbals")
+// The default kit: kit cymbal k plays Cymbalis's preset k (kPresets order) on channel k + 1; kit cymbal 10 is empty.
+constexpr int kNova = 0, kStine = 1, kSwish = 3, kAzCrash = 6, kHatKit = 8, kEmptyKit = 9;
+constexpr int kBell = 0, kBow = 1, kEdge = 2;
+
+juce::MidiMessage noteOn(int ch, int note, int vel) { return juce::MidiMessage::noteOn(ch, note, (juce::uint8) vel); }
+juce::MidiMessage controller(int ch, int cc, int value) { return juce::MidiMessage::controllerEvent(ch, cc, value); }
+
+// Every hit event a kit cymbal's instrument pushed since the last call (the processor never reads them).
+std::vector<cymbalis::HitEvent> cymbalHits(Host& h, int k)
+{
+    std::vector<cymbalis::HitEvent> out;
+    cymbalis::HitEvent e {};
+    while (h.p->kitCymbalInstrumentForTesting(k).popHit(e)) out.push_back(e);
+    return out;
+}
+void clearCymbalHits(Host& h)
+{
+    for (int k = 0; k < kNumKitCymbals; ++k) h.p->kitCymbalInstrumentForTesting(k).clearHits();
+}
+bool allZero(const std::vector<float>& x, size_t a = 0, size_t b = SIZE_MAX)
+{
+    for (size_t i = a; i < std::min(b, x.size()); ++i)
+        if (x[i] != 0.0f) return false;
+    return true;
+}
+// The first row of a preset that offers a choice of stick, or -1.
+int stickChoiceRow(int preset)
+{
+    for (int r = 0; r < kCymbalRows; ++r)
+        if (cymbalis::hasStickChoice(preset, r)) return r;
+    return -1;
+}
+// A drum row with this default note.
+int drumRowWithNote(int note)
+{
+    for (size_t r = 0; r < kRows.size(); ++r)
+        if (kRows[r].defaultNote == note) return (int) r;
+    return -1;
+}
+// A kit cymbal's whole setting, for comparing sessions: its own, and its note map's and chain
+// switches for every preset.
+juce::String kitCymbalText(TympanisProcessor& p, int k)
+{
+    auto& nm = p.kitCymbalNoteMapForTesting(k);
+    auto& in = p.kitCymbalInstrumentForTesting(k);
+    juce::String t;
+    t << (p.isKitCymbalOn(k) ? "on" : "off") << " preset " << p.getKitCymbalPreset(k) << " ch " << p.getKitCymbalChannel(k) << " pedal CC "
+      << p.getKitCymbalPedalCc(k);
+    for (int q = 0; q < cymbalis::kNumPresets; ++q)
+    {
+        t << " | " << q << " notes";
+        for (int r = 0; r < kCymbalRows; ++r) t << " " << nm.slotNote(q, r);
+        t << " sticks";
+        for (int r = 0; r < kCymbalRows; ++r) t << " " << (int) nm.slotStick(q, r);
+        t << " chain " << (int) (in.presetHasChain(q) && in.chainOn(q));
+    }
+    t << " | values";
+    for (size_t v = 0; v < kCymbalValues.size(); ++v) t << " " << p.getKitCymbalValue(k, (CymbalValue) v);
+    return t;
+}
+juce::String allKitCymbalsText(TympanisProcessor& p)
+{
+    juce::String t;
+    for (int k = 0; k < kNumKitCymbals; ++k) t << kitCymbalText(p, k) << "\n";
+    return t;
+}
+// The session with its KitCymbals child edited by `edit` (or removed, with a null edit): sessions
+// from before the kit cymbals, and saved values Modalis would not write itself.
+juce::MemoryBlock editedSession(TympanisProcessor& p, const std::function<void(juce::ValueTree&)>& edit)
+{
+    juce::MemoryBlock mb;
+    p.getStateInformation(mb);
+    auto xml = juce::AudioProcessor::getXmlFromBinary(mb.getData(), (int) mb.getSize());
+    auto root = juce::ValueTree::fromXml(*xml);
+    auto kc = root.getChildWithName("KitCymbals");
+    if (edit) edit(kc);
+    else root.removeChild(kc, nullptr);
+    juce::MemoryBlock out;
+    juce::AudioProcessor::copyXmlToBinary(*root.createXml(), out);
+    return out;
+}
+
+void cymbalChecks()
+{
+    std::cout << "Kit cymbals\n";
+    const double sr = 44100;
+    const int blk = 256;
+    {
+        Host h(sr, blk);
+        bool ok = true;
+        juce::String bad;
+        for (int k = 0; k < kNumKitCymbals; ++k)
+        {
+            const auto& info = kKitCymbals[(size_t) k];
+            const int preset = cymbalPresetIndex(info.preset), q = std::max(0, preset);
+            bool good = h.p->isKitCymbalOn(k) == info.on && h.p->getKitCymbalPreset(k) == preset && h.p->getKitCymbalChannel(k) == info.channel
+                        && h.p->getKitCymbalPedalCc(k) == 1 && ! h.p->getKitCymbalChain(k) && h.p->getKitCymbalLearnRow(k) == -1;
+            for (int r = 0; r < kCymbalRows; ++r)
+                good = good && h.p->getKitCymbalNote(k, r) == cymbalis::defaultNote(q, r)
+                       && h.p->getKitCymbalStick(k, r) == cymbalis::kPresets[(size_t) q].slots[(size_t) r].defaultStick;
+            for (size_t v = 0; v < kCymbalValues.size(); ++v) good = good && h.p->getKitCymbalValue(k, (CymbalValue) v) == kCymbalValues[v].def;
+            if (! good) bad << " " << info.key;
+            ok = ok && good;
+        }
+        check(ok, "default kit cymbals: the nine presets in Cymbalis's order on kit cymbals 1-9, on channels 1-9, kit cymbal 10 empty and off "
+                  "(channel 16); Cymbalis's default notes and sticks, pedal CC 1, chains off, Velocity Sensitivity 100 %, 0 dB, centre, blends 0" + bad);
+        bool apart = true;
+        for (int k = 0; k < kNumKitCymbals; ++k)
+            apart = apart && (! h.p->isKitCymbalOn(k) || h.p->getKitCymbalChannel(k) != h.p->getMidiChannel());
+        check(apart, "no kit cymbal that is on shares the drums' channel (10) by default");
+        const auto lib = h.p->cymbalLibraryForTesting();
+        juce::String errors;
+        for (int k = 0; k < cymbalis::kNumPresets; ++k)
+            if (! lib->preset(k).error.empty()) errors << " " << cymbalis::kPresets[(size_t) k].id << ": " << lib->preset(k).error;
+        for (int k = 0; k < kNumKitCymbals; ++k)
+            if (h.p->getKitCymbalPresetError(k).isNotEmpty()) errors << " kit cymbal " << k << ": " << h.p->getKitCymbalPresetError(k);
+        check(errors.isEmpty(), "all 9 presets load from the plugin's binary data; no kit cymbal reports a preset error" + errors);
+        check(h.p->getParameters().size() == 173, "the kit cymbals add no host parameters (173)");
+    }
+    {
+        // Present but not struck: the drums' output bit for bit as with every kit cymbal off (a busy
+        // drum sequence, every row, snare buzz up, levels moving).
+        std::vector<std::tuple<int64_t, int, int>> ev;
+        juce::Random rnd(20261208);
+        for (int64_t t = 300; t < 44100 * 3; t += 300 + rnd.nextInt(5000))
+            ev.emplace_back(t, kRows[(size_t) rnd.nextInt((int) kRows.size())].defaultNote, 20 + rnd.nextInt(108));
+        std::vector<float> ref, refR;
+        bool same = true, active = true;
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            Host h(sr, blk);
+            h.set("snare_buzz", 0.8f);
+            if (pass == 1)
+                for (int k = 0; k < kNumKitCymbals; ++k) h.p->setKitCymbalOn(k, false);
+            const auto y = h.play(ev, 44100 * 3, blk, 10, [&](int64_t s) {
+                if (s % 16384 < blk) h.set("tom1_level", -6.0f + (float) (s / 16384 % 4) * 2.0f);
+            });
+            if (pass == 0)
+            {
+                ref = y;
+                refR = h.lastRight;
+                for (int k = 0; k < kNumKitCymbals; ++k) active = active && h.p->kitCymbalActiveForTesting(k) == kKitCymbals[(size_t) k].on;
+            }
+            else
+                same = y == ref && h.lastRight == refR;
+        }
+        check(active, "the nine default kit cymbals run every block; the empty one is never called");
+        check(same, "default kit cymbals present but not struck: the drums bit for bit as with every kit cymbal off");
+    }
+    {
+        // Through the processor at 0 dB, centre and Main Volume 0 dB: exactly the instrument's output,
+        // as a CymbalInstrument driven directly with the same strikes gives it. Then Volume, Pan and
+        // Main Volume follow the formula (Cymbalis's output stage, CymbalOutput.h).
+        const int ride = cymbalPresetIndex("nova_ride");
+        const int64_t n = (int64_t) (sr * 1.5);
+        MidiEvents ev;
+        const int notes[] = { 62, 60, 64, 62, 62, 64, 60, 62 }; // Cymbalis's default notes: BELL 60, BOW 62, EDGE 64
+        const int vels[] = { 100, 60, 127, 30, 90, 110, 1, 75 };
+        for (int i = 0; i < 8; ++i) ev.push_back({ (int64_t) (sr * 0.05) + i * 7777 + i * i * 13, noteOn(1, notes[i], vels[i]) });
+        Host h(sr, blk);
+        const auto y = h.playMidi(ev, n, blk);
+        const auto yR = h.lastRight;
+
+        cymbalis::CymbalInstrument in(h.p->cymbalLibraryForTesting());
+        in.setPreset(ride);
+        in.prepare(sr);
+        std::vector<float> dL((size_t) n), dR((size_t) n);
+        size_t e = 0;
+        for (int64_t s = 0; s < n; s += blk)
+        {
+            const int len = (int) std::min<int64_t>(blk, n - s);
+            in.loaderTick();                           // as the processor's loader thread: denormals not flushed
+            const juce::ScopedNoDenormals noDenormals; // the block as processBlock renders it: denormals flushed (Cymbalis's too)
+            in.beginBlock(dL.data() + s, dR.data() + s, len, {});
+            for (; e < ev.size() && ev[e].first < s + len; ++e)
+            {
+                const int note = ev[e].second.getNoteNumber();
+                const int row = note == 60 ? kBell : note == 62 ? kBow : kEdge;
+                in.strikeRow(row, cymbalis::kPresets[(size_t) ride].slots[(size_t) row].defaultStick, ev[e].second.getVelocity() / 127.0,
+                             (int) (ev[e].first - s));
+            }
+            in.endBlock();
+        }
+        // Main Volume's default as the host reads it (0 dB, through the parameter's normalised range,
+        // which on some platforms lands a hair off 0 dB): the cymbal goes out x its gain, as the drums do
+        const float mainDb = h.p->params.getRawParameterValue("main_volume")->load();
+        const float mainGain = (float) std::pow(10.0, mainDb / 20.0);
+        bool same = peak(y) > 0.01;
+        size_t first = SIZE_MAX;
+        double worst = 0;
+        for (size_t i = 0; i < (size_t) n; ++i)
+        {
+            const float l = dL[i] * mainGain, r = dR[i] * mainGain;
+            if (y[i] != l || yR[i] != r)
+            {
+                same = false;
+                if (first == SIZE_MAX) first = i;
+                worst = std::max(worst, (double) std::max(std::fabs(y[i] - l), std::fabs(yR[i] - r)));
+            }
+        }
+        check(same, "20\" MEDIUM NOVA RIDE (kit cymbal 1, channel 1) through processBlock at 0 dB, centre: bit for bit the instrument's own "
+                    "output x Main Volume (" + juce::String(mainDb, 9) + " dB, gain " + juce::String(mainGain, 9) + "; peak " + juce::String(peak(y), 3)
+                    + (same ? juce::String(")") : "; first difference at sample " + juce::String((juce::int64) first) + ", largest " + juce::String(worst, 12) + ")"));
+
+        Host g(sr, blk);
+        g.p->setKitCymbalValue(kNova, CymbalValue::volumeDb, -6.0f);
+        g.p->setKitCymbalValue(kNova, CymbalValue::pan, 0.4f);
+        g.set("main_volume", -3.0f);
+        const auto z = g.playMidi(ev, n, blk);
+        const auto zR = g.lastRight;
+        float pg[4];
+        cymbal_output::panGains(0.4f, pg);
+        const double vol = juce::Decibels::decibelsToGain(-6.0f, -1000.0f), main = std::pow(10.0, -3.0 / 20.0);
+        double err = 0;
+        for (size_t i = (size_t) (sr * 0.05); i < (size_t) n; ++i)
+        {
+            err = std::max(err, std::fabs(z[i] - (dL[i] * pg[0] + dR[i] * pg[1]) * vol * main));
+            err = std::max(err, std::fabs(zR[i] - (dL[i] * pg[2] + dR[i] * pg[3]) * vol * main));
+        }
+        check(err < 1e-5 * peak(dL) + 1e-7, "at -6 dB, pan 0.4 right, Main Volume -3 dB: (instrument x Volume x Pan) x Main Volume, Cymbalis's law "
+                                            "(largest difference " + juce::String(err, 9) + ")");
+    }
+    {
+        // Routing, as Cymbalis's note map: each kit cymbal's default notes on its own channel strike
+        // the rows of its preset on that note, and nothing else.
+        Host h(sr, blk);
+        clearCymbalHits(h);
+        bool ok = true;
+        juce::String bad;
+        for (int k = 0; k < kNumKitCymbals; ++k)
+        {
+            const int preset = h.p->getKitCymbalPreset(k);
+            if (! h.p->isKitCymbalOn(k) || preset < 0) continue;
+            for (int r = 0; r < kCymbalRows; ++r)
+            {
+                const int note = h.p->getKitCymbalNote(k, r);
+                if (note < 0 || ! cymbalis::rowPlays(preset, r)) continue;
+                h.playMidi({ { 10, noteOn(h.p->getKitCymbalChannel(k), note, 100) } }, 512, blk);
+                size_t want = 0;
+                for (int q = 0; q < kCymbalRows; ++q) want += h.p->getKitCymbalNote(k, q) == note && cymbalis::rowPlays(preset, q) ? 1 : 0;
+                for (int j = 0; j < kNumKitCymbals; ++j)
+                {
+                    const auto hits = cymbalHits(h, j);
+                    bool good = j == k ? hits.size() == want : hits.empty();
+                    for (const auto& e : hits) good = good && h.p->getKitCymbalNote(k, e.slot) == note;
+                    if (! good) bad << " note " << note << " ch " << h.p->getKitCymbalChannel(k) << " kit cymbal " << j << " (" << (int) hits.size() << " hits)";
+                    ok = ok && good;
+                }
+            }
+        }
+        TympanisProcessor::HitEvent he {};
+        int drumHits = 0;
+        while (h.p->popHit(he)) ++drumHits;
+        check(ok, "each kit cymbal's default notes on its own channel strike its own rows, once each" + bad);
+        check(drumHits == 0 && h.p->selectedDrum() == 8, "cymbal hits push no drum hit events and leave the selected drum alone ("
+                                                             + juce::String(drumHits) + " drum events)");
+        h.playMidi({ { 10, noteOn(11, 62, 100) }, { 300, juce::MidiMessage::noteOff(1, 62) }, { 400, noteOn(1, 62, 0) },
+                     { 500, controller(1, 62, 100) } },
+                   1024, blk);
+        bool none = true;
+        for (int j = 0; j < kNumKitCymbals; ++j) none = none && cymbalHits(h, j).empty();
+        check(none, "a cymbal note on a channel no kit cymbal is on, a note-off, a note-on at velocity 0 and other messages do nothing");
+
+        // several rows on one note all strike, in row order (Cymbalis's note map)
+        h.p->setKitCymbalNote(kNova, kBell, 62);
+        h.playMidi({ { 10, noteOn(1, 62, 100) } }, 512, blk);
+        const auto two = cymbalHits(h, kNova);
+        check(two.size() == 2 && two[0].slot == kBell && two[1].slot == kBow, "two rows on one note both strike, in row order, as in Cymbalis");
+        h.p->setKitCymbalNote(kNova, kBell, cymbalis::defaultNote(0, kBell));
+    }
+    {
+        // Sticks, kept per preset as in Cymbalis; a row offering a choice plays the chosen stick.
+        Host h(sr, blk);
+        const int nova = cymbalPresetIndex("nova_ride"), hat = cymbalPresetIndex("hihat"), row = stickChoiceRow(nova);
+        if (row >= 0)
+        {
+            h.p->setKitCymbalStick(kNova, row, cymbalis::Stick::shoulder);
+            clearCymbalHits(h);
+            h.playMidi({ { 10, noteOn(1, h.p->getKitCymbalNote(kNova, row), 100) } }, 512, blk);
+            bool played = false;
+            for (const auto& e : cymbalHits(h, kNova)) played = played || (e.slot == row && e.stick == (int8_t) cymbalis::Stick::shoulder);
+            check(played, "SHOULDER chosen on " + juce::String(cymbalis::kSlots[(size_t) row].label) + " plays SHOULDER");
+            h.p->setKitCymbalPreset(kNova, hat);
+            bool hatDefaults = true;
+            for (int r = 0; r < kCymbalRows; ++r)
+                hatDefaults = hatDefaults && h.p->getKitCymbalStick(kNova, r) == cymbalis::kPresets[(size_t) hat].slots[(size_t) r].defaultStick;
+            h.p->setKitCymbalPreset(kNova, nova);
+            check(hatDefaults && h.p->getKitCymbalStick(kNova, row) == cymbalis::Stick::shoulder,
+                  "each preset keeps its own sticks: the hi-hat chosen shows its own, the ride chosen again keeps SHOULDER");
+        }
+        int fixedRow = -1;
+        for (int r = 0; r < kCymbalRows && fixedRow < 0; ++r)
+            if (! cymbalis::hasStickChoice(nova, r)) fixedRow = r;
+        if (fixedRow >= 0)
+        {
+            const auto before = h.p->getKitCymbalStick(kNova, fixedRow);
+            h.p->setKitCymbalStick(kNova, fixedRow, before == cymbalis::Stick::tip ? cymbalis::Stick::shoulder : cymbalis::Stick::tip);
+            check(h.p->getKitCymbalStick(kNova, fixedRow) == before, "a stick is chosen only where the preset offers the choice");
+        }
+    }
+    {
+        // MIDI learn, as in Cymbalis: the next note-on on the kit cymbal's channel goes to the row (and plays it).
+        Host h(sr, blk);
+        clearCymbalHits(h);
+        h.p->startKitCymbalLearn(kSwish, kBow);
+        h.playMidi({ { 10, noteOn(1, 100, 90) }, { 200, noteOn(4, 100, 90) } }, 1024, blk);
+        const auto hits = cymbalHits(h, kSwish);
+        check(h.p->getKitCymbalNote(kSwish, kBow) == 100 && h.p->getKitCymbalLearnRow(kSwish) == -1 && hits.size() == 1 && hits[0].slot == kBow,
+              "MIDI learn on a kit cymbal's row takes the next note-on on its own channel (4) and plays it; another channel's is passed over");
+    }
+    {
+        // Channels: SETTINGS' channel sets the drums only; a kit cymbal on the drums' channel plays
+        // beside the drums (no note rule between them), both on a shared note.
+        Host h(sr, blk);
+        h.p->setMidiChannel(3);
+        bool kept = true;
+        for (int k = 0; k < kNumKitCymbals; ++k) kept = kept && h.p->getKitCymbalChannel(k) == kKitCymbals[(size_t) k].channel;
+        bool drums = true;
+        for (size_t d = 0; d < kDrums.size(); ++d) drums = drums && h.p->getDrumChannel((int) d) == 3;
+        check(kept && drums, "SETTINGS' MIDI channel sets every drum's channel (3) and no kit cymbal's");
+        Host g(sr, blk);
+        const int oct = drumRowWithNote(60);
+        g.p->setKitCymbalChannel(kNova, 10);
+        clearCymbalHits(g);
+        g.playMidi({ { 10, noteOn(10, 60, 100) } }, 512, blk);
+        TympanisProcessor::HitEvent he {};
+        int drumHits = 0;
+        while (g.p->popHit(he)) drumHits += he.row == oct ? 1 : 0;
+        check(g.p->getKitCymbalChannel(kNova) == 10 && g.p->getRowNote(oct) == 60 && g.p->getKitCymbalNote(kNova, kBell) == 60 && drumHits == 1
+                  && cymbalHits(g, kNova).size() == 1,
+              "a kit cymbal moved onto the drums' channel keeps its notes and so do the drums: a shared note plays both");
+    }
+    {
+        // The hi-hat pedal, as in Cymbalis: its kit cymbal's pedal CC (1) on any channel opens and
+        // closes it. Its closing fires FOOT (Cymbalis's engine), so the pedal alone sounds.
+        auto pedalRun = [&](Host& h, int cc, int ch) {
+            return h.playMidi({ { 2000, controller(ch, cc, 127) }, { 22050, controller(ch, cc, 0) } }, 44100, blk);
+        };
+        Host h(sr, blk);
+        float openMid = 0;
+        const auto y = h.playMidi({ { 2000, controller(1, 1, 127) }, { 22050, controller(1, 1, 0) } }, 44100, blk, [&](int64_t s) {
+            if (s == 80 * blk) openMid = h.p->kitCymbalInstrumentForTesting(kHatKit).pedalOpenness();
+        });
+        const float openEnd = h.p->kitCymbalInstrumentForTesting(kHatKit).pedalOpenness();
+        check(openMid > 0.5f && openEnd < 0.05f && allZero(y, 0, 22050) && peak(y, 22050) > 1e-4,
+              "the pedal (CC 1, channel 1) opens and closes the hi-hat (openness " + juce::String(openMid, 2) + " then " + juce::String(openEnd, 2)
+                  + "); silent while it opens, FOOT as it closes (peak " + juce::String(peak(y, 22050), 4) + ")");
+        Host g(sr, blk);
+        g.p->setKitCymbalPedalCc(kHatKit, 4);
+        const auto y1 = pedalRun(g, 1, 10);
+        const float o1 = g.p->kitCymbalInstrumentForTesting(kHatKit).pedalOpenness();
+        const auto y4 = pedalRun(g, 4, 16);
+        check(g.p->getKitCymbalPedalCc(kHatKit) == 4 && allZero(y1) && o1 < 0.05f && peak(y4, 22050) > 1e-4,
+              "the hi-hat's pedal CC set to 4: CC 1 does nothing, CC 4 (channel 16) plays the pedal");
+        // other kit cymbals: the same crash with the pedal moving and without (the hi-hat off)
+        std::vector<float> ref;
+        bool same = true;
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            Host c(sr, blk);
+            c.p->setKitCymbalOn(kHatKit, false);
+            MidiEvents ev { { 1000, noteOn(7, 64, 120) } };
+            if (pass == 1)
+                for (int m = 0; m < 100; ++m) ev.push_back({ 441 * m, controller(7, 1, (m * 37) % 128) });
+            const auto yc = c.playMidi(ev, 44100, blk);
+            if (pass == 0) ref = yc;
+            else same = yc == ref && peak(yc) > 0.01;
+        }
+        check(same, "the pedal CC does nothing to a kit cymbal playing another preset (16\" THIN CRASH bit for bit with and without it)");
+    }
+    {
+        // On and off. An off kit cymbal plays nothing. Switched off while ringing it fades out over
+        // 30 ms (a preset switch's fade, Cymbalis's), then is left idle; switched on again it starts silent.
+        const auto crash = noteOn(7, 64, 127); // 16" THIN CRASH, kit cymbal 7, channel 7, EDGE
+        Host h(sr, blk);
+        h.p->setKitCymbalOn(kAzCrash, false);
+        clearCymbalHits(h);
+        const auto y = h.playMidi({ { 1000, crash } }, 8192, blk);
+        check(allZero(y) && allZero(h.lastRight) && cymbalHits(h, kAzCrash).empty() && ! h.p->kitCymbalActiveForTesting(kAzCrash),
+              "an off kit cymbal plays nothing");
+
+        const int64_t n = (int64_t) sr * 2, offAt = (int64_t) (sr * 0.3);
+        Host a(sr, blk), b(sr, blk);
+        const MidiEvents ev { { 1000, crash } };
+        const auto ya = a.playMidi(ev, n, blk);
+        int64_t idleAt = -1;
+        const auto yb = b.playMidi(ev, n, blk, [&](int64_t s) {
+            if (s >= offAt && b.p->isKitCymbalOn(kAzCrash)) b.p->setKitCymbalOn(kAzCrash, false);
+            if (s >= offAt && idleAt < 0)
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(2)); // the loader thread builds the parking preset
+                if (! b.p->kitCymbalActiveForTesting(kAzCrash)) idleAt = s;
+            }
+        });
+        size_t d = 0;
+        while (d < (size_t) n && ya[d] == yb[d] && a.lastRight[d] == b.lastRight[d]) ++d;
+        size_t z = (size_t) n;
+        while (z > 0 && yb[z - 1] == 0.0f && b.lastRight[z - 1] == 0.0f) --z;
+        const double fadeMs = 1000.0 * (double) (z - d) / sr, startMs = 1000.0 * (double) ((int64_t) d - offAt) / sr;
+        check(d >= (size_t) offAt && fadeMs > 25.0 && fadeMs < 31.0 && peak(yb, d, z) <= peak(ya, d, z) * 1.0001 && idleAt > 0,
+              "switched off while ringing: fades out over " + juce::String(fadeMs, 1) + " ms (" + juce::String(startMs, 1)
+                  + " ms after, the loader's build), no cut; then idle");
+        b.p->setKitCymbalOn(kAzCrash, true);
+        const auto yc = b.playMidi({ { 22050, noteOn(7, 64, 100) } }, 44100, blk, [&](int64_t) { std::this_thread::sleep_for(std::chrono::microseconds(500)); });
+        const bool ghost = allZero(yc, 0, 22050) && allZero(b.lastRight, 0, 22050) && peak(yc, 22050) > 0.01;
+        check(ghost, "switched on again: silent until struck (no ghost of the last ring), then it plays");
+    }
+    {
+        // Sessions: every kit cymbal setting round-trips (its note map's as Cymbalis saves it); a session
+        // from before the kit cymbals opens the defaults; saved presets fall back as Cymbalis's do.
+        const int hammered = cymbalPresetIndex("hammered_thin_ride");
+        Host a(sr, blk);
+        a.p->setKitCymbalOn(kSwish, false);
+        a.p->setKitCymbalPreset(kNova, hammered);
+        a.p->setKitCymbalChannel(kNova, 12);
+        a.p->setKitCymbalNote(kNova, kBow, 70);
+        if (const int r = stickChoiceRow(hammered); r >= 0) a.p->setKitCymbalStick(kNova, r, cymbalis::Stick::shoulder);
+        a.p->setKitCymbalChain(kNova, true);
+        a.p->setKitCymbalValue(kNova, CymbalValue::velocitySensitivity, 0.7f);
+        a.p->setKitCymbalValue(kNova, CymbalValue::volumeDb, -4.5f);
+        a.p->setKitCymbalValue(kNova, CymbalValue::pan, -0.3f);
+        a.p->setKitCymbalValue(kNova, CymbalValue::blend1, 0.2f);
+        a.p->setKitCymbalValue(kNova, CymbalValue::blend2, 0.9f);
+        a.p->setKitCymbalOn(kEmptyKit, true);
+        a.p->setKitCymbalPreset(kEmptyKit, cymbalPresetIndex("raven"));
+        a.p->setKitCymbalNote(kEmptyKit, kBow, 55);
+        a.p->setKitCymbalPreset(kStine, -1);
+        a.p->setKitCymbalPedalCc(kHatKit, 11);
+        a.p->setKitCymbalNote(kHatKit, kEdge, 90);
+        juce::MemoryBlock mb;
+        a.p->getStateInformation(mb);
+        Host b(sr, blk);
+        b.p->setStateInformation(mb.getData(), (int) mb.getSize());
+        juce::MemoryBlock mb2;
+        b.p->getStateInformation(mb2);
+        check(allKitCymbalsText(*a.p) == allKitCymbalsText(*b.p) && mb == mb2,
+              "session: every kit cymbal's on/off, preset (or none), channel, pedal CC, notes, sticks and chains per preset, and five values, round-trip");
+
+        Host c(sr, blk);
+        const juce::String defaults = allKitCymbalsText(*c.p);
+        const auto old = editedSession(*a.p, nullptr);
+        b.p->setStateInformation(old.getData(), (int) old.getSize());
+        check(allKitCymbalsText(*b.p) == defaults, "a session from before the kit cymbals opens the default kit cymbals");
+
+        const int stine = cymbalPresetIndex("stine_flat_ride"), stineRow = stickChoiceRow(stine);
+        const auto fb = editedSession(*c.p, [&](juce::ValueTree& kc) {
+            auto first = kc.getChildWithProperty("key", "cymbal1");
+            first.setProperty("preset", "smoke_flat_ride", nullptr);
+            if (stineRow >= 0)
+            {
+                // a session from before the rename has the old id's stick keys only
+                first.removeProperty(juce::Identifier(cymbalis::session::stickKey(stine, stineRow)), nullptr);
+                first.setProperty(juce::String("stick_smoke_flat_ride_") + cymbalis::kSlots[(size_t) stineRow].label, "SHOULDER", nullptr);
+            }
+            auto second = kc.getChildWithProperty("key", "cymbal2");
+            second.setProperty("preset", "konstan", nullptr);
+            second.setProperty("note_EDGE", 99, nullptr);
+            second.setProperty("chain_konstan", 1, nullptr);
+            kc.getChildWithProperty("key", "cymbal4").setProperty("volume_db", 99.0, nullptr);
+            kc.getChildWithProperty("key", "cymbal5").removeProperty("preset", nullptr);
+        });
+        b.p->setStateInformation(fb.getData(), (int) fb.getSize());
+        const int nova = cymbalPresetIndex("nova_ride");
+        bool sticksDefault = true;
+        for (int r = 0; r < kCymbalRows; ++r)
+            sticksDefault = sticksDefault && b.p->getKitCymbalStick(kStine, r) == cymbalis::kPresets[(size_t) nova].slots[(size_t) r].defaultStick;
+        check(b.p->getKitCymbalPreset(kNova) == stine && (stineRow < 0 || b.p->getKitCymbalStick(kNova, stineRow) == cymbalis::Stick::shoulder),
+              "a saved former preset (smoke_flat_ride) opens stine_flat_ride with the old id's sticks");
+        check(b.p->getKitCymbalPreset(kStine) == nova && sticksDefault && ! b.p->getKitCymbalChain(kStine) && b.p->getKitCymbalNote(kStine, kEdge) == 99,
+              "an unknown saved preset (konstan) opens the first preset (nova_ride), its sticks default, chain off, the notes kept");
+        check(b.p->getKitCymbalValue(kSwish, CymbalValue::volumeDb) == 6.0f, "a saved value out of range is kept in range (+99 dB opens at +6 dB)");
+        check(b.p->getKitCymbalPreset(4) == -1, "a kit cymbal saved without a preset opens without one");
+    }
+    {
+        // The sizzle chain: each preset keeps its own switch, and it reaches the cymbal (20" MEDIUM NOVA RIDE has a chain).
+        std::vector<float> off;
+        bool differ = false, perPreset = false;
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            Host h(sr, blk);
+            h.p->setKitCymbalChain(kNova, pass == 1);
+            const auto y = h.playMidi({ { 1000, noteOn(1, 62, 120) } }, 22050, blk);
+            if (pass == 0) off = y;
+            else
+            {
+                differ = y != off && h.p->kitCymbalInstrumentForTesting(kNova).chainOn(cymbalPresetIndex("nova_ride"));
+                h.p->setKitCymbalPreset(kNova, cymbalPresetIndex("azcrash"));
+                const bool other = ! h.p->getKitCymbalChain(kNova);
+                h.p->setKitCymbalPreset(kNova, cymbalPresetIndex("nova_ride"));
+                perPreset = other && h.p->getKitCymbalChain(kNova);
+            }
+        }
+        check(differ, "the sizzle chain switched on reaches the cymbal (nova_ride sounds with it)");
+        check(perPreset, "each preset keeps its own chain switch, as in Cymbalis");
+    }
 }
 
 int runChecks()
@@ -1757,6 +2284,7 @@ int runChecks()
             check(same, "drums through a pool: bit-identical to one thread at " + juce::String(blk) + "-sample blocks: " + detail.dropLastCharacters(2));
         }
     }
+    cymbalChecks();
     std::cout << (failures ? "FAILED: " + std::to_string(failures) : std::string("all passed")) << "\n";
     return failures ? 1 : 0;
 }
@@ -1771,6 +2299,43 @@ std::vector<std::tuple<int64_t, int, int>> benchHits(double sr, int64_t n)
         for (size_t r = 0; r < kRows.size(); r += 1)
             if ((r + (size_t) k) % 2 == 0) ev.emplace_back(t, kRows[r].defaultNote, 64 + (int) ((r * 17 + (size_t) k) % 64));
     return ev;
+}
+
+// A kit cymbal for the bench: on, playing `preset`, on channel 10, a note of its own on each row the
+// preset plays (from `nextNote` on, 78 and up: no drum's; returned in `notes`), none on the others.
+void benchCymbal(Host& h, int k, int preset, std::vector<int>& notes, int& nextNote)
+{
+    h.p->setKitCymbalPreset(k, preset);
+    h.p->setKitCymbalOn(k, true);
+    h.p->setKitCymbalChannel(k, 10);
+    for (int r = 0; r < kCymbalRows; ++r)
+    {
+        const int note = cymbalis::rowPlays(preset, r) && nextNote <= 127 ? nextNote++ : kNoteNone;
+        h.p->setKitCymbalNote(k, r, note);
+        if (note != kNoteNone) notes.push_back(note);
+    }
+}
+// cymbalis_bench's strikes on one kit cymbal's notes (its rows): a strike every 1/8 s cycling through
+// them, velocities 0.3 .. 1.0, a second strike every 0.5 s on another; the pedal CC every 10 ms,
+// opening and closing every 1.5 s, if `pedal`. From `offset` seconds on.
+void cymbalBenchEvents(MidiEvents& ev, double sr, int64_t n, const std::vector<int>& notes, double offset, bool pedal)
+{
+    if (notes.empty()) return;
+    const double vel[] = { 0.3, 0.45, 0.6, 0.75, 0.9, 1.0, 0.5 };
+    const size_t rows = notes.size();
+    int k = 0;
+    for (double t = offset; t * sr < (double) n; t += 0.125, ++k)
+    {
+        const auto s = (int64_t) (t * sr);
+        ev.push_back({ s, noteOn(10, notes[(size_t) k % rows], (int) std::lround(vel[k % 7] * 127.0)) });
+        if (k % 4 == 0) ev.push_back({ s, noteOn(10, notes[(size_t) (k / 4 + 2) % rows], (int) std::lround(vel[(k + 3) % 7] * 127.0)) });
+    }
+    if (pedal)
+        for (int64_t m = 0; (double) m * 0.01 * sr < (double) n; ++m)
+        {
+            const double o = 0.5 - 0.5 * std::cos(2.0 * 3.14159265358979323846 * (double) m * 0.01 / 1.5);
+            ev.push_back({ (int64_t) ((double) m * 0.01 * sr), controller(1, 1, (int) std::lround(127.0 * o)) });
+        }
 }
 
 double quantile(std::vector<float> v, double q)
@@ -1794,8 +2359,13 @@ int runBench(double pacedSeconds, bool oneThread, float shell, bool calf)
             }
     };
     const auto benchStart = std::chrono::steady_clock::now();
+    bool gateFailed = false;
+    const auto gate = [&gateFailed](double sr, double x) {
+        if (sr < 50000.0 && x < 3.0) gateFailed = true;
+        return sr < 50000.0 && x < 3.0 ? "   BELOW 3x" : "";
+    };
     std::cout << "CPU on one thread: every 250 ms alternate halves of the rows are struck (all 15 drums ringing), snare buzz 0.5,\n"
-                 "20 s rendered back to back\n";
+                 "20 s rendered back to back (the default kit cymbals present, not struck)\n";
     if (shell > 0) std::printf("every drum's Shell Resonance at %.2f\n", shell);
     if (calf) std::printf("Heads at Calftone on the snares, toms and bass drums, the bass drums' Beater at Felt\n");
     std::cout << "sample rate  block   x real time   % of one core\n";
@@ -1809,12 +2379,75 @@ int runBench(double pacedSeconds, bool oneThread, float shell, bool calf)
             const auto t0 = std::chrono::steady_clock::now();
             h.play(ev, n, blk);
             const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-            std::printf("%8.0f   %5d   %10.1f   %11.1f\n", sr, blk, 20.0 / secs, 100.0 * secs / 20.0);
+            std::printf("%8.0f   %5d   %10.1f   %11.1f%s\n", sr, blk, 20.0 / secs, 100.0 * secs / 20.0, gate(sr, 20.0 / secs));
         }
+
+    // The kit cymbals (no threads yet: all on the audio thread, after the drums). Gated: each preset
+    // alone on one kit cymbal, struck as Cymbalis's bench strikes it. Reported, not gated: the busy
+    // kit with six cymbals, and the worst case, 15 drums and 10 cymbals.
+    std::cout << "\nEach cymbal alone, on one kit cymbal, every other kit cymbal off, no drums: struck as cymbalis_bench does (a strike every\n"
+                 "1/8 s cycling through its rows, velocities 0.3 .. 1.0, a second strike every 0.5 s; the hi-hat's pedal CC every 10 ms,\n"
+                 "opening and closing every 1.5 s), 20 s rendered back to back\n";
+    std::cout << "preset               sample rate  block   x real time   % of one core\n";
+    for (int preset = 0; preset < cymbalis::kNumPresets; ++preset)
+        for (double sr : { 44100.0, 48000.0, 96000.0 })
+            for (int blk : { 64, 256 })
+            {
+                Host h(sr, blk);
+                const int64_t n = (int64_t) (sr * 20);
+                MidiEvents ev;
+                std::vector<int> notes;
+                int nextNote = 78;
+                for (int k = 0; k < kNumKitCymbals; ++k) h.p->setKitCymbalOn(k, false);
+                benchCymbal(h, 0, preset, notes, nextNote);
+                cymbalBenchEvents(ev, sr, n, notes, 0.0, cymbalis::kPresets[(size_t) preset].pedal);
+                const auto t0 = std::chrono::steady_clock::now();
+                h.playMidi(ev, n, blk);
+                const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+                std::printf("%-20s %8.0f   %5d   %10.1f   %11.1f%s\n", cymbalis::kPresets[(size_t) preset].id, sr, blk, 20.0 / secs,
+                            100.0 * secs / 20.0, gate(sr, 20.0 / secs));
+            }
+
+    std::cout << "\nReported, not gated: the drums' hits above with the kit cymbals struck as above, each from its own offset\n"
+                 "  busy kit + 6 cymbals: hihat, azcrash, crash18, nova_ride, swish and stine_flat_ride\n"
+                 "  worst case: 15 drums + 10 cymbals, the nine presets and nova_ride again\n";
+    std::cout << "case                 sample rate  block   x real time   % of one core\n";
+    for (int worst = 0; worst < 2; ++worst)
+        for (double sr : { 44100.0, 48000.0, 96000.0 })
+            for (int blk : { 64, 256 })
+            {
+                Host h(sr, blk);
+                shells(h);
+                const int64_t n = (int64_t) (sr * 20);
+                MidiEvents ev;
+                for (const auto& [t, note, vel] : benchHits(sr, n)) ev.push_back({ t, noteOn(10, note, vel) });
+                // busy: hi-hat, two crashes, a ride, a china and a second ride; worst: the nine presets and NOVA again
+                const char* busy[] = { "hihat", "azcrash", "crash18", "nova_ride", "swish", "stine_flat_ride" };
+                const int count = worst ? kNumKitCymbals : 6;
+                int nextNote = 78;
+                bool pedalSent = false;
+                for (int k = 0; k < kNumKitCymbals; ++k) h.p->setKitCymbalOn(k, false);
+                for (int k = 0; k < count; ++k)
+                {
+                    const int preset = worst ? (k < cymbalis::kNumPresets ? k : cymbalPresetIndex("nova_ride")) : cymbalPresetIndex(busy[k]);
+                    std::vector<int> notes;
+                    benchCymbal(h, k, preset, notes, nextNote);
+                    const bool pedal = cymbalis::kPresets[(size_t) preset].pedal && ! pedalSent;
+                    pedalSent = pedalSent || pedal;
+                    cymbalBenchEvents(ev, sr, n, notes, 0.0137 * k, pedal);
+                }
+                const auto t0 = std::chrono::steady_clock::now();
+                h.playMidi(ev, n, blk);
+                const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+                std::printf("%-20s %8.0f   %5d   %10.1f   %11.1f\n", worst ? "15 drums + 10 cymb." : "busy kit + 6 cymb.", sr, blk, 20.0 / secs,
+                            100.0 * secs / 20.0);
+            }
+    std::printf("\n%s\n", gateFailed ? "FAILED: below 3x real time at 44.1/48 kHz (drums-only or a cymbal alone)"
+                                       : "3x rule: drums-only and each cymbal alone at least 3x real time at 44.1/48 kHz");
     if (oneThread)
     {
         std::printf("\nbench time: %.0f s\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - benchStart).count());
-        return 0;
+        return gateFailed ? 1 : 0;
     }
 
     // Per block, paced: the same hits, each block started at its deadline (one block's duration
@@ -1896,10 +2529,10 @@ int runBench(double pacedSeconds, bool oneThread, float shell, bool calf)
                             wakes ? 100.0 * (double) fromSleep / (double) wakes : 0.0, 100.0 * (cpu1 - cpu0) / pacedSeconds);
             }
     std::printf("\nbench time: %.0f s\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - benchStart).count());
-    return 0;
+    return gateFailed ? 1 : 0;
 }
 
-int runRender(const std::string& seqPath, const std::string& outPath, const std::string& rawPath, int threads)
+int runRender(const std::string& seqPath, const std::string& outPath, const std::string& rawPath, int threads, const std::string& sessionOut)
 {
     const auto seq = json::parseFile(seqPath);
     const double sr = seq.at("sample_rate").number();
@@ -1908,6 +2541,13 @@ int runRender(const std::string& seqPath, const std::string& outPath, const std:
     std::map<std::string, int> note;
     for (const auto& r : kRows) note[r.id] = r.defaultNote;
     Host h(sr, blk, threads);
+    // "session": a saved session (the plugin's state, as getStateInformation writes it) loaded first
+    if (const auto* ss = seq.find("session"))
+    {
+        juce::MemoryBlock mb;
+        if (! juce::File(ss->string()).loadFileAsData(mb)) { std::cerr << "cannot read " << ss->string() << "\n"; return 1; }
+        h.p->setStateInformation(mb.getData(), (int) mb.getSize());
+    }
     if (const auto* ps = seq.find("params"))
         for (const auto& [id, v] : ps->object())
             if (auto* prm = h.p->params.getParameter(id)) prm->setValueNotifyingHost(prm->convertTo0to1((float) v.number()));
@@ -1929,13 +2569,53 @@ int runRender(const std::string& seqPath, const std::string& outPath, const std:
                     if (const auto* r = m.find("rim_from")) map.rimFrom = (int) r->number();
                     h.p->setVelocityMap((int) d, map);
                 }
-    std::vector<std::tuple<int64_t, int, int>> ev;
+    // "kit_cymbals": { kit cymbal key (cymbal1 ..): { "on": bool, "preset": id or "", "chain": bool, "volume_db": dB, "pan": -1..1,
+    //                  "velocity_sensitivity": 0..1, "blend_1": 0..1, "blend_2": 0..1 }, ... } (the rest as default)
+    if (const auto* kc = seq.find("kit_cymbals"))
+        for (const auto& [key, c] : kc->object())
+            for (int k = 0; k < kNumKitCymbals; ++k)
+                if (key == kKitCymbals[(size_t) k].key)
+                {
+                    if (const auto* v = c.find("on")) h.p->setKitCymbalOn(k, v->boolean());
+                    if (const auto* v = c.find("preset")) h.p->setKitCymbalPreset(k, cymbalPresetIndex(v->string().c_str()));
+                    if (const auto* v = c.find("chain")) h.p->setKitCymbalChain(k, v->boolean());
+                    for (size_t i = 0; i < kCymbalValues.size(); ++i)
+                        if (const auto* v = c.find(kCymbalValues[i].key)) h.p->setKitCymbalValue(k, (CymbalValue) i, (float) v->number());
+                }
+    // events: a drum row's ID, or a kit cymbal's row as "<kit cymbal key>/<ROW>" (e.g. "cymbal1/BELL"), on its note
+    // and channel; "pedal": [[time_s, 0..127], ...], the pedal CC of the first kit cymbal playing the hi-hat, on channel 10
+    const auto cymbalRow = [&h](const std::string& id, int& rowNote, int& ch) {
+        const auto slash = id.find('/');
+        if (slash == std::string::npos) return false;
+        for (int k = 0; k < kNumKitCymbals; ++k)
+            if (id.compare(0, slash, kKitCymbals[(size_t) k].key) == 0)
+                for (int r = 0; r < kCymbalRows; ++r)
+                    if (id.substr(slash + 1) == cymbalis::kSlots[(size_t) r].label)
+                    {
+                        rowNote = h.p->getKitCymbalNote(k, r);
+                        ch = h.p->getKitCymbalChannel(k);
+                        return rowNote != kNoteNone;
+                    }
+        std::cerr << "no cymbal row " << id << " (or it has no note)\n";
+        return false;
+    };
+    MidiEvents ev;
     for (const auto& e : seq.at("events").array())
     {
         const auto& a = e.array();
-        ev.emplace_back((int64_t) (a[0].number() * sr), note.at(a[1].string()), (int) a[2].number());
+        const auto t = (int64_t) (a[0].number() * sr);
+        int cn = 0, ch = 10;
+        if (cymbalRow(a[1].string(), cn, ch)) ev.push_back({ t, noteOn(ch, cn, (int) a[2].number()) });
+        else if (a[1].string().find('/') == std::string::npos) ev.push_back({ t, noteOn(10, note.at(a[1].string()), (int) a[2].number()) });
     }
-    std::stable_sort(ev.begin(), ev.end(), [](auto& x, auto& y) { return std::get<0>(x) < std::get<0>(y); });
+    if (const auto* pd = seq.find("pedal"))
+        for (const auto& e : pd->array())
+        {
+            int cc = kDefaultPedalCc;
+            for (int k = kNumKitCymbals - 1; k >= 0; --k)
+                if (const int q = h.p->getKitCymbalPreset(k); q >= 0 && cymbalis::kPresets[(size_t) q].pedal) cc = h.p->getKitCymbalPedalCc(k);
+            ev.push_back({ (int64_t) (e.array()[0].number() * sr), controller(10, cc, (int) e.array()[1].number()) });
+        }
     // "automation": [[time_s, parameter id, value], ...], each set before the block it falls in
     std::vector<std::tuple<int64_t, std::string, double>> au;
     if (const auto* a = seq.find("automation"))
@@ -1943,7 +2623,7 @@ int runRender(const std::string& seqPath, const std::string& outPath, const std:
             au.emplace_back((int64_t) (e.array()[0].number() * sr), e.array()[1].string(), e.array()[2].number());
     std::stable_sort(au.begin(), au.end(), [](auto& x, auto& y) { return std::get<0>(x) < std::get<0>(y); });
     size_t ai = 0;
-    const auto y = h.play(ev, n, blk, 10, [&](int64_t s) {
+    const auto y = h.playMidi(ev, n, blk, [&](int64_t s) {
         while (ai < au.size() && std::get<0>(au[ai]) < s + blk)
         {
             if (auto* prm = h.p->params.getParameter(std::get<1>(au[ai])))
@@ -1970,6 +2650,13 @@ int runRender(const std::string& seqPath, const std::string& outPath, const std:
         f.write((const char*) y.data(), (std::streamsize) (y.size() * sizeof(float)));
         f.write((const char*) h.lastRight.data(), (std::streamsize) (h.lastRight.size() * sizeof(float)));
     }
+    // the session as the plugin saves it after the render
+    if (! sessionOut.empty())
+    {
+        juce::MemoryBlock mb;
+        h.p->getStateInformation(mb);
+        juce::File(sessionOut).replaceWithData(mb.getData(), mb.getSize());
+    }
     return 0;
 }
 } // namespace
@@ -1978,6 +2665,12 @@ int main(int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
     const std::string mode = argc > 1 ? argv[1] : "checks";
+    if (mode == "checks" && argc > 2 && std::string(argv[2]) == "--cymbals")
+    {
+        cymbalChecks();
+        std::cout << (failures ? "FAILED: " + std::to_string(failures) : std::string("all passed")) << "\n";
+        return failures ? 1 : 0;
+    }
     if (mode == "checks") return runChecks();
     if (mode == "bench")
     {
@@ -1996,15 +2689,16 @@ int main(int argc, char** argv)
     }
     if (mode == "render" && argc > 3)
     {
-        std::string raw;
+        std::string raw, sessionOut;
         int threads = 1;
         for (int i = 4; i + 1 < argc; i += 2)
         {
             if (std::string(argv[i]) == "--raw") raw = argv[i + 1];
             if (std::string(argv[i]) == "--threads") threads = std::max(1, std::atoi(argv[i + 1]));
+            if (std::string(argv[i]) == "--session-out") sessionOut = argv[i + 1];
         }
-        return runRender(argv[2], argv[3], raw, threads);
+        return runRender(argv[2], argv[3], raw, threads, sessionOut);
     }
-    std::cerr << "usage: modalis_hosttest checks | bench | render SEQ.json OUT.wav [--raw OUT.f32] [--threads N]\n";
+    std::cerr << "usage: modalis_hosttest checks [--cymbals] | bench | render SEQ.json OUT.wav [--raw OUT.f32] [--threads N] [--session-out FILE]\n";
     return 2;
 }

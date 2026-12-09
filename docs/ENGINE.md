@@ -43,6 +43,17 @@ Why 2-4 stay serial: float addition is not associative, so the sum has to be in 
 
 **The plugin renders on one thread.** `TympanisProcessor` owns a pool but uses it only when `setRenderThreadsForTesting` (`modalis_hosttest` only; not a parameter, not saved, not in the editor) asks for more than one thread. Turning threads on is a later step, with Cymbalis's, after tests in hosts: the pool's wake-up made 2 threads slower than 1 at 96 kHz / 64 samples in Cymbalis's measurements.
 
+## The kit cymbals (plugin)
+
+The cymbals are Cymbalis's engine, unchanged, through its instrument layer (`third_party/cymbalis`; docs/PLUGIN.md, "The kit cymbals"): one `cymbalis::CymbalInstrument` per kit cymbal, ten in all, sharing one preset library. Where they render, in `TympanisProcessor::processBlock`:
+
+1. The drums, exactly as before (`Kit`, above), into the output.
+2. Then each kit cymbal, in kit-cymbal order, on the audio thread: `beginBlock` (Velocity Sensitivity and the two Blend Positions), its strikes and the pedal at their samples, `endBlock`, into its own preallocated stereo buffer (cleared when the instrument has no cymbal playing, as Cymbalis's shell does); then its Volume and Pan (`plugin/CymbalOutput.h`, Cymbalis's output stage); then added into the output x Main Volume (ramped). A block longer than the prepared size is done in pieces of that size.
+
+An off kit cymbal is never called (no CPU). An on one is called every block, silent or not (its engine does next to nothing while silent); a block it leaves all zeros adds nothing, so with the default kit cymbals present and not struck the drums' output is bit for bit as before. Nothing on the audio thread allocates, frees or locks: the buffers are sized in `prepareToPlay`; the presets load once, when the processor is made, off the audio thread; a background thread (`juce::Thread`, "Modalis cymbal loader") calls every instrument's `loaderTick()` every 10 ms (it builds a chosen preset's cymbal and frees retired ones) and stops before the instruments go.
+
+**Threads next.** The cymbals do not go through the pool yet: every kit cymbal renders on the audio thread after the drums, one after another. Rendering them alongside the drums through `dhpool` (Cymbalis's `docs/PORT_MAP.md`, "Multi-cymbal rendering") is the next step, with the full tests on every pull request again (docs/BUILDS.md). Until then the 3x rule is gated on the drums-only bench and on each cymbal alone; the busy kit with cymbals and the worst case (15 drums and 10 cymbals) are reported ("CPU", below).
+
 ## Bake
 
 `tools/bake_kit.py` turns the locked models into `resources/bake/*.bake.json`. It copies the model data and adds what the C++ engine cannot compute itself (no Bessel functions, no numpy random generator):
@@ -209,7 +220,7 @@ The sympathetic ring and the snare buzz (the kit's) are as before; Shell Resonan
 
 ## CPU
 
-`modalis_hosttest bench [--seconds S] [--one-thread] [--shell X] [--calf]` (`--shell`: every drum's Shell Resonance at X; off by default; `--calf`: Heads at Calftone on the snares, toms and bass drums, the bass drums' Beater at Felt). The hits: every 250 ms, alternate halves of the 25 rows are struck (row r when r + k is even, k the step; velocities 64-127), so all 15 drums keep ringing (the snares' wires-on models: the switches at their default; a snare switched while it rings has both models sounding for a while, one drum more); snare buzz on. Two tables (`--one-thread`: the first only, as CI runs it unless full tests are asked for):
+`modalis_hosttest bench [--seconds S] [--one-thread] [--shell X] [--calf]` (`--shell`: every drum's Shell Resonance at X; off by default; `--calf`: Heads at Calftone on the snares, toms and bass drums, the bass drums' Beater at Felt; the kit cymbals' cases below). The hits: every 250 ms, alternate halves of the 25 rows are struck (row r when r + k is even, k the step; velocities 64-127), so all 15 drums keep ringing (the snares' wires-on models: the switches at their default; a snare switched while it rings has both models sounding for a while, one drum more); snare buzz on. Two tables (`--one-thread`: the first only, as CI runs it unless full tests are asked for):
 
 1. **One thread, back to back** (unchanged, the plugin's real-time figure): 20 s at 44.1, 48 and 96 kHz, 64- and 256-sample blocks. On a 2.1 GHz Xeon (Linux, one core): about 6x real time at 44.1 kHz, 5.5x at 48 kHz and 2.7x at 96 kHz (2026-11-26, 15 drums; about 4.7x, 4.2x and 2.2x with the 17 before).
 2. **Per block, paced** (2026-11-25): after a 1 s lead, each block starts at its deadline on a real-time thread, as in a host, and is timed (S s per case, 4 in CI), at 1, 2 and 3 threads (the drums through the pool). Per case: the block time as a % of the block (mean, p99, worst, blocks over 100 %); pool runs per block; the caller's wait in shared runs (median / p99 / max); the workers' wake-up delay (median / p99, the share that found them asleep); the workers' CPU (% of one core, spinning included). Then the bench's own time.
@@ -232,6 +243,18 @@ The CI job prints both for the macOS runner (Apple M1, virtual) in its summary. 
 - Reading it as Cymbalis's runs are read: one 4 s run per case on a virtual machine, so differences under about 1.5x are noise (48 kHz / 64 at 2 threads, worse than 1, is such a run). The large ones hold: the mean block time halves at 2-3 threads, and at 96 kHz the blocks over the deadline go from hundreds to tens or a few.
 
 Locally (Linux VM, 2.1 GHz Xeon, 4 cores, 2 s per case), 3 threads against 1: mean block time 26 -> 21 % at 44.1 kHz / 64, 28 -> 14 % at 44.1 kHz / 256, 56 -> 37 % at 96 kHz / 64 (blocks over 100 %: 46 -> 16); runs per block 1.00-1.02; wake-ups 37-90 us median at 2 threads (150-300 us at 3, this VM); the workers 10-37 % of a core. A wake-up is a large part of a 64-sample block, which is why turning threads on waits for tests in hosts.
+
+**The kit cymbals** (2026-12-09; part of `bench --one-thread`, as CI runs it). The drums' table above runs with the default kit cymbals present and not struck: on the Linux box, run back to back with `main`'s, the same within the box's noise (4.5-5.0x real time at 44.1/48 kHz both). Then, gated by the 3x rule at 44.1/48 kHz (the bench exits 1 below it): **each preset alone** on one kit cymbal, no drums, struck as `cymbalis_bench` strikes it (a strike every 1/8 s cycling through its rows, velocities 0.3 .. 1.0, a second strike every 0.5 s; on the hi-hat the pedal CC every 10 ms). Reported, not gated: the **busy kit with six cymbals** (the drums' hits above, with hihat, azcrash, crash18, nova_ride, swish and stine_flat_ride each struck that way) and the **worst case** (15 drums and 10 cymbals: the nine presets and nova_ride again). Linux box (2.1 GHz Xeon VM, one core), x real time:
+
+| Case | 44.1 / 48 kHz | 96 kHz |
+|---|---|---|
+| nova_ride alone (the heaviest) | 5.1-6.0 | 3.1-3.2 |
+| stine_flat_ride alone | 7.6-9.4 | 4.2-4.8 |
+| the other seven alone | 9.7-18.1 | 6.4-10.5 |
+| busy kit + 6 cymbals | 1.2-1.3 | 0.7 |
+| 15 drums + 10 cymbals | 0.8 | 0.4 |
+
+So a kit with every cymbal struck ten times a second does not keep up on one thread on this machine; a groove does (`modalis_hosttest render` of a 30 s General MIDI groove with the drums, the hi-hat with its pedal moving, the ride and both crashes and the china: 5.2x real time on the same box). Spreading the cymbals and the drums over threads is the next step.
 
 The bank, noise bands, bursts and transients run SIMD across modes/bands (`#pragma omp simd`, SSE4.1 on x86_64).
 

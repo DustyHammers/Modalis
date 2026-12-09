@@ -1,6 +1,6 @@
 # Modalis — rules for Claude Code
 
-Modalis (named Tympanis until 2026-12-08; the repo was renamed with it) is a physically modelled drum instrument (macOS VST3 + AU, JUCE 7.0.12): the TAMA Starclassic Maple Simon Phillips kit as modal resonator models derived from the Clavia ddrum4 SP sounds. It is built like Cymbalis (github.com/DustyHammers/Cymbalis), whose cymbals it will add (Kris, 2026-12-07): the drum engine and drum UI are changed here only; cymbal changes are made in Cymbalis, never here. **No samples: no recorded audio anywhere in the engine or the models.** Kris judges the sound by ear.
+Modalis (named Tympanis until 2026-12-08; the repo was renamed with it) is a physically modelled drum instrument (macOS VST3 + AU, JUCE 7.0.12): the TAMA Starclassic Maple Simon Phillips kit as modal resonator models derived from the Clavia ddrum4 SP sounds. It is built like Cymbalis (github.com/DustyHammers/Cymbalis), whose cymbals it plays (Kris, 2026-12-07; the kit cymbals, `docs/PLUGIN.md`): the drum engine and drum UI are changed here only; cymbal changes are made in Cymbalis, never here. **No samples: no recorded audio anywhere in the engine or the models.** Kris judges the sound by ear.
 
 ## Standing rules
 
@@ -11,7 +11,7 @@ Modalis (named Tympanis until 2026-12-08; the repo was renamed with it) is a phy
 - Always show Kris a mockup before building any custom UI. The editor follows the approved mockups (`docs/UI.md`).
 - One change per task. Work on a branch and open a pull request; do not push to `main` directly.
 - Renders for Kris are engine/plugin output only; never play him the original ddrum4 recordings unless he asks. Audio files under 20 MB (MP3 320k + 16-bit WAV). No audio in the repo, CI or pull requests.
-- Real-time requirement: the plugin stays at least 3x faster than real time at 44.1/48 kHz in `modalis_hosttest bench`.
+- Real-time requirement: the plugin stays at least 3x faster than real time at 44.1/48 kHz in `modalis_hosttest bench`: the drums-only bench and each cymbal alone, until threads are on (the busy kit with cymbals and the worst case are reported, not gated).
 - Report anything in the engine or models that looks wrong; don't change sound behaviour unless the task asks for it.
 - Sound changes are modelled physically in the engine, not as effects: no filters of any kind without Kris's approval first (Kris, 2026-12-05). Approved: a panned drum's far channel (its high cut) and the snare wires' band noise.
 - There is no `README.md` for now. Put documentation in `docs/`.
@@ -25,11 +25,13 @@ Modalis (named Tympanis until 2026-12-08; the repo was renamed with it) is a phy
 | `resources/models/` | The 19 locked kit models (modal data per articulation and velocity layer): the 17 fitted ones and the Popcorn Snare's and the piccolo's (Snare 3) wires-off models derived from them (`tools/snares_off.py`) |
 | `resources/bake/` | Baked kit for the C++ engine (`tools/bake_kit.py`), packed into the plugin (`tools/pack_bake`) |
 | `plugin/dsp/` | C++ engine, no JUCE (`Engine.h`, `KitData.h`, `Filters.h`, `Json.h`, `Shell.h`) |
-| `plugin/` | JUCE processor (`PluginProcessor.*`), editor (`PluginEditor.*`), drums and note rows (`KitMap.h`), the drums' velocity maps (`VelocityMap.h`), packed bake format (`PackedBake.*`, from Cymbalis) |
+| `plugin/` | JUCE processor (`PluginProcessor.*`), editor (`PluginEditor.*`), drums and note rows (`KitMap.h`), the drums' velocity maps (`VelocityMap.h`), the kit cymbals (`KitCymbals.h`) and their Volume and Pan (`CymbalOutput.h`, Cymbalis's output stage transcribed), packed bake format (`PackedBake.*`, from Cymbalis) |
 | `plugin/ui/` | Editor assets loader, wireframe drums (`DrumModel`), their rasteriser (`WireRaster`) and view (`WireView`) |
 | `resources/ui/` | Editor background, knob filmstrip, fonts (OFL) |
-| `third_party/cymbalis/` | Cymbalis as a git submodule, pinned to a Cymbalis `main` commit Kris has heard (`docs/BUILDS.md`). The build uses its job pool (`shared/dhpool`); the cymbals come next. **Nothing under it is ever edited here:** cymbal and pool changes are made in Cymbalis, and the pin moves in a small PR of its own |
+| `third_party/cymbalis/` | Cymbalis as a git submodule, pinned to a Cymbalis `main` commit Kris has heard (`docs/BUILDS.md`). The build uses its job pool (`shared/dhpool`), its engine (`plugin/dsp`) and instrument layer (`shared/cymbal`) for the kit cymbals, and its presets, packed by its packer (`tools/pack_bake`). **Nothing under it is ever edited here:** cymbal and pool changes are made in Cymbalis, and the pin moves in a small PR of its own |
 | `tools/pack_bake/` | Packs each JSON bake into the plugin's compact form at build time; checks it unpacks bit for bit |
+| `tools/cymbal_identity/` | The cymbals' identity check: a fixed script on every preset, hashed; built in Modalis's tree and against Cymbalis's own, both must print the same (`docs/BUILDS.md`) |
+| `tools/check_header_names.py` | No header name Modalis and Cymbalis share is ever resolved by include order (CI) |
 | `tools/modalis_render/` | Console renderer for the engine (port check, CPU; `--threads N`) |
 | `tools/seq/` | Busy kit sequences for the same-bits checks at any thread count |
 | `tools/modalis_hosttest/` | Drives the processor like a host: checks, CPU bench, renders through processBlock |

@@ -4,6 +4,9 @@
 #include "PackedBake.h"
 #include "PluginEditor.h"
 
+#include "SessionState.h" // Cymbalis's saved-state fall-backs (third_party/cymbalis/shared/cymbal)
+#include <cmath>
+
 using namespace tympanis;
 
 namespace
@@ -55,7 +58,45 @@ json::Value bakeTree(const juce::String& key)
     if (data == nullptr) throw std::runtime_error(("missing resource " + res).toStdString());
     return packed::unpack(data, (size_t) size, file.toStdString());
 }
+
+// A cymbal preset's packed bake (Cymbalis's packer, CMakeLists.txt), compiled in beside the drums'
+// bakes, found by its file name (nova_ride.bake.pack) as Cymbalis's findResource finds it: the
+// preset library's lookup.
+const void* findCymbalPack(const std::string& packName, std::size_t& size)
+{
+    for (int i = 0; i < BinaryData::namedResourceListSize; ++i)
+        if (packName == BinaryData::originalFilenames[i])
+        {
+            int n = 0;
+            const char* data = BinaryData::getNamedResource(BinaryData::namedResourceList[i], n);
+            size = data != nullptr ? (std::size_t) n : 0;
+            return data;
+        }
+    size = 0;
+    return nullptr;
+}
+
 } // namespace
+
+// Builds the kit cymbals' next cymbals and frees retired ones (each instrument's loaderTick), off
+// the audio thread, every 10 ms, as Cymbalis's loader thread does. It polls: the audio thread only
+// stores atomics and never wakes it.
+class TympanisProcessor::CymbalLoader final : public juce::Thread
+{
+public:
+    explicit CymbalLoader(TympanisProcessor& p) : juce::Thread("Modalis cymbal loader"), owner(p) {}
+    void run() override
+    {
+        while (! threadShouldExit())
+        {
+            for (auto& c : owner.cymbals) c.instrument->loaderTick();
+            wait(10);
+        }
+    }
+
+private:
+    TympanisProcessor& owner;
+};
 
 juce::AudioProcessorValueTreeState::ParameterLayout TympanisProcessor::createLayout()
 {
@@ -309,6 +350,27 @@ TympanisProcessor::TympanisProcessor()
         loadError = e.what();
         DBG("Modalis: kit failed to load: " << loadError);
     }
+
+    // The kit cymbals: Cymbalis's presets parsed once, here, off the audio thread, into one library
+    // the ten instruments share (one copy of each bake). A preset that fails to load plays nothing
+    // and keeps its error (getKitCymbalPresetError).
+    cymbalLibrary = cymbalis::PresetLibrary::load(findCymbalPack);
+    for (auto& c : cymbals)
+    {
+        c.instrument = std::make_unique<cymbalis::CymbalInstrument>(cymbalLibrary);
+        c.noteMap = std::make_unique<cymbalis::NoteMap>(*c.instrument);
+    }
+    resetKitCymbals();
+    for (auto& c : cymbals)
+        if (const int k = c.preset.load(); k >= 0) c.instrument->setPreset(k); // built at prepareToPlay
+    cymbalLoader = std::make_unique<CymbalLoader>(*this);
+    cymbalLoader->startThread();
+}
+
+TympanisProcessor::~TympanisProcessor()
+{
+    // the loader stops before the instruments go
+    if (cymbalLoader != nullptr) cymbalLoader->stopThread(2000);
 }
 
 bool TympanisProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
@@ -321,6 +383,20 @@ void TympanisProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
     left.assign((size_t) std::max(samplesPerBlock, 32), 0.0);
     right = left;
+    // The kit cymbals: each instrument loaded with its preset and prepared at this rate (a new rate
+    // stops a ring, the same rate keeps it), its block buffer, its Volume and Pan at their values.
+    // One fading out after it was switched off keeps the preset it fades to.
+    for (auto& c : cymbals)
+    {
+        if (c.mode.load() != KitCymbal::Mode::parking)
+            if (const int k = c.preset.load(); k >= 0) c.instrument->setPreset(k);
+        c.instrument->prepare(sampleRate);
+        c.buffer.setSize(2, (int) left.size());
+        c.output.prepare(sampleRate, c.values[(size_t) CymbalValue::volumeDb].load(), c.values[(size_t) CymbalValue::pan].load());
+    }
+    cymbalMainGains.assign(left.size(), 1.0f);
+    cymbalMain.reset(sampleRate, 0.02);
+    cymbalMain.setCurrentAndTargetValue((float) dbGain(mainParam->load()));
     if (! kitLoaded) return;
     kit.prepare(sampleRate);
     // one thread unless a test asked for more (setRenderThreadsForTesting)
@@ -487,6 +563,7 @@ void TympanisProcessor::applyParameters()
     if (! juce::exactlyEqual(b, lastBuzz)) { kit.setSnareBuzz(kBuzzScale * b); lastBuzz = b; }
 }
 
+// A note on a channel belongs to at most one drum row (the kit cymbals' notes are Cymbalis's, apart).
 void TympanisProcessor::clearClashes(int keepRow)
 {
     const int note = rowNotes[(size_t) keepRow].load();
@@ -508,7 +585,7 @@ void TympanisProcessor::setMidiChannel(int ch)
 {
     ch = juce::jlimit(1, 16, ch);
     midiChannel.store(ch);
-    for (auto& c : drumChannels) c.store(ch);
+    for (auto& c : drumChannels) c.store(ch);                        // the drums only: each kit cymbal has its own (Kris, 2026-12-08)
     for (size_t r = 0; r < kRows.size(); ++r) clearClashes((int) r); // in row order: the first keeps a note
 }
 
@@ -517,6 +594,86 @@ void TympanisProcessor::setDrumChannel(int drum, int ch)
     drumChannels[(size_t) drum].store(juce::jlimit(1, 16, ch));
     for (size_t r = 0; r < kRows.size(); ++r)
         if (kRows[r].drum == drum) clearClashes((int) r);              // the drum moved keeps its notes
+}
+
+// A preset chosen keeps the kit cymbal's note map (its notes, its sticks per preset), its chain
+// switches per preset and its five values, as a preset chosen in Cymbalis does.
+void TympanisProcessor::setKitCymbalPreset(int k, int preset)
+{
+    cymbals[(size_t) k].preset.store(preset < 0 ? -1 : juce::jlimit(0, cymbalis::kNumPresets - 1, preset));
+}
+
+juce::String TympanisProcessor::getKitCymbalPresetError(int k) const
+{
+    const int preset = cymbals[(size_t) k].preset.load();
+    return preset < 0 ? juce::String() : juce::String(cymbals[(size_t) k].instrument->presetError(preset));
+}
+
+int TympanisProcessor::getKitCymbalNote(int k, int row) const
+{
+    return cymbals[(size_t) k].noteMap->slotNote(notePreset(k), row);
+}
+
+void TympanisProcessor::setKitCymbalNote(int k, int row, int note)
+{
+    cymbals[(size_t) k].noteMap->setSlotNote(notePreset(k), row, note < 0 ? -1 : note);
+}
+
+cymbalis::Stick TympanisProcessor::getKitCymbalStick(int k, int row) const
+{
+    return cymbals[(size_t) k].noteMap->slotStick(notePreset(k), row);
+}
+
+// As Cymbalis's note map: TIP or SHOULDER, on a row its preset offers the choice on, kept for that preset.
+void TympanisProcessor::setKitCymbalStick(int k, int row, cymbalis::Stick stick)
+{
+    cymbals[(size_t) k].noteMap->setSlotStick(notePreset(k), row, stick);
+}
+
+bool TympanisProcessor::getKitCymbalChain(int k) const
+{
+    const auto& in = *cymbals[(size_t) k].instrument;
+    const int preset = cymbals[(size_t) k].preset.load();
+    return preset >= 0 && in.presetHasChain(preset) && in.chainOn(preset);
+}
+
+// As in Cymbalis, each preset keeps its own switch (the instrument holds one per preset).
+void TympanisProcessor::setKitCymbalChain(int k, bool on)
+{
+    const int preset = cymbals[(size_t) k].preset.load();
+    if (preset >= 0) cymbals[(size_t) k].instrument->setChainOn(preset, on);
+}
+
+void TympanisProcessor::setKitCymbalValue(int k, CymbalValue v, float x)
+{
+    const auto& info = kCymbalValues[(size_t) v];
+    cymbals[(size_t) k].values[(size_t) v].store(juce::jlimit(info.min, info.max, std::isfinite(x) ? x : info.def));
+}
+
+// The default kit cymbals: each with Cymbalis's defaults (a new note map's notes, sticks and pedal
+// CC, every chain off) on its own channel (KitCymbals.h), its five values at their defaults.
+void TympanisProcessor::resetKitCymbals()
+{
+    for (size_t k = 0; k < cymbals.size(); ++k)
+    {
+        const auto& info = kKitCymbals[k];
+        auto& c = cymbals[k];
+        auto& nm = *c.noteMap;
+        c.on.store(info.on);
+        c.preset.store(cymbalPresetIndex(info.preset));
+        nm.cancelMidiLearn();
+        nm.setMidiChannel(info.channel);
+        nm.setPedalCc(kDefaultPedalCc);
+        for (int p = 0; p < cymbalis::kNumPresets; ++p)
+            for (int r = 0; r < kCymbalRows; ++r)
+            {
+                nm.setSlotNote(p, r, cymbalis::defaultNote(p, r));
+                if (cymbalis::hasStickChoice(p, r)) nm.setSlotStick(p, r, cymbalis::kPresets[(size_t) p].slots[(size_t) r].defaultStick);
+            }
+        for (int p = 0; p < cymbalis::kNumPresets; ++p)
+            if (c.instrument->presetHasChain(p)) c.instrument->setChainOn(p, false);
+        for (size_t v = 0; v < kCymbalValues.size(); ++v) c.values[v].store(kCymbalValues[v].def);
+    }
 }
 
 juce::String TympanisProcessor::mapToJson() const
@@ -608,7 +765,15 @@ void TympanisProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();
     buffer.clear();
-    if (! kitLoaded || n == 0) return;
+    if (n == 0) return;
+    if (kitLoaded) renderDrums(buffer, midi);
+    // then the kit cymbals, one after another on this thread, added to the drums
+    renderCymbals(buffer, midi, n);
+}
+
+void TympanisProcessor::renderDrums(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    const int n = buffer.getNumSamples();
     applyParameters();
 
     const int cap = (int) left.size();
@@ -682,6 +847,131 @@ void TympanisProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     renderTo(pos, n);
 }
 
+// The kit cymbals' block, after the drums' (docs/ENGINE.md, "The kit cymbals (plugin)"). Each
+// kit cymbal that is on renders its whole block in turn (in pieces of the prepared block size if
+// the host's block is longer): its instrument's block, its note-ons and the pedal CC placed at their
+// samples, then Cymbalis's Volume and Pan (CymbalOutput.h), then Main Volume, added to the output.
+// Not under the drums' fixed output gain (kOutputGain): each cymbal enters the mix at the level
+// Cymbalis plays it (Kris, 2026-12-08). A kit cymbal that is silent (exact zeros) adds nothing, so
+// with no cymbal struck the drums reach the output bit for bit as without cymbals. Nothing here
+// allocates, frees or locks.
+void TympanisProcessor::renderCymbals(juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& midi, int n) noexcept
+{
+    // On, off, a preset chosen: what each kit cymbal does this block (see KitCymbal).
+    for (auto& c : cymbals)
+    {
+        auto& in = *c.instrument;
+        const int chosen = c.preset.load();
+        const bool want = c.on.load() && chosen >= 0;
+        switch (c.mode.load())
+        {
+            case KitCymbal::Mode::idle:
+                if (want)
+                {
+                    if (in.presetIndex() != chosen) in.setPreset(chosen);
+                    c.waitPreset = in.playingPreset() != chosen;
+                    c.output.snap(c.values[(size_t) CymbalValue::volumeDb].load(), c.values[(size_t) CymbalValue::pan].load());
+                    c.mode.store(KitCymbal::Mode::playing);
+                }
+                break;
+            case KitCymbal::Mode::playing:
+                if (! want)
+                {
+                    if (c.silent) { c.mode.store(KitCymbal::Mode::idle); break; }
+                    // switched off while ringing: the instrument goes over to a preset it never plays (the
+                    // first that is neither the playing one nor the one chosen), so the ringing cymbal
+                    // fades out over 30 ms as at any preset switch; then it is left idle
+                    const int playing = in.playingPreset();
+                    c.parkPreset = 0;
+                    while (c.parkPreset == playing || c.parkPreset == in.presetIndex()) ++c.parkPreset;
+                    in.setPreset(c.parkPreset);
+                    c.mode.store(KitCymbal::Mode::parking);
+                }
+                else if (in.presetIndex() != chosen)
+                    in.setPreset(chosen);   // a preset chosen while on: switched as in Cymbalis (the last one fades)
+                break;
+            case KitCymbal::Mode::parking:
+                if (want)
+                {
+                    in.setPreset(chosen);
+                    c.waitPreset = in.playingPreset() != chosen;
+                    c.mode.store(KitCymbal::Mode::playing);
+                }
+                else if (in.playingPreset() == c.parkPreset && c.silent)
+                    c.mode.store(KitCymbal::Mode::idle);
+                break;
+        }
+    }
+
+    const int nch = buffer.getNumChannels();
+    const int cap = (int) cymbalMainGains.size();
+    cymbalMain.setTargetValue((float) dbGain(mainParam->load()));
+    for (int from = 0; from < n; from += cap)
+    {
+        const int len = std::min(n - from, cap);
+        // Main Volume, ramped as the drums' levels ramp (no zipper noise)
+        for (int i = 0; i < len; ++i) cymbalMainGains[(size_t) i] = cymbalMain.getNextValue();
+        float* outL = nch >= 1 ? buffer.getWritePointer(0, from) : nullptr;
+        float* outR = nch >= 2 ? buffer.getWritePointer(1, from) : nullptr;
+        for (auto& c : cymbals)
+            if (c.mode.load() != KitCymbal::Mode::idle) renderKitCymbal(c, midi, from, len, n, nch, outL, outR);
+    }
+}
+
+void TympanisProcessor::renderKitCymbal(KitCymbal& c, const juce::MidiBuffer& midi, int from, int len, int total, int nch,
+                                        float* outL, float* outR) noexcept
+{
+    auto& in = *c.instrument;
+    // the block: this kit cymbal's preallocated buffer, len samples (referring to it allocates nothing)
+    juce::AudioBuffer<float> block(c.buffer.getArrayOfWritePointers(), 2, len);
+    float* bl = block.getWritePointer(0);
+    float* br = block.getWritePointer(1);
+    const auto value = [&c](CymbalValue v) { return c.values[(size_t) v].load(); };
+    in.beginBlock(bl, br, len, { (double) value(CymbalValue::velocitySensitivity), (double) value(CymbalValue::blend1),
+                                      (double) value(CymbalValue::blend2) });
+    const bool playing = c.mode.load() == KitCymbal::Mode::playing;
+    const int chosen = c.preset.load();
+    if (c.waitPreset && in.playingPreset() == chosen) c.waitPreset = false;
+    const bool strikes = playing && ! c.waitPreset;
+    // Its MIDI exactly as Cymbalis's (its own note map): the note-ons on its channel strike every row
+    // of its preset on that note (MIDI learn first), the pedal CC on any channel moves the pedal. While
+    // it fades out after being switched off nothing reaches it; while it waits for its preset to be
+    // built the pedal does (the new cymbal takes the pedal where it is) and the notes don't.
+    auto& nm = *c.noteMap;
+    nm.beginBlock();
+    for (const auto meta : midi)
+    {
+        // raw bytes, as Cymbalis's shell reads them (a long sysex event never allocates): note-ons with
+        // a velocity above 0 and control changes count, note-offs and the rest do nothing to cymbals.
+        // An event at or past the block's end lands at its end, as the drums' do.
+        if (meta.numBytes < 3 || ! playing) continue;
+        const int at = juce::jlimit(0, total, meta.samplePosition) - from;
+        if (at < 0 || at > len || (at == len && from + len < total)) continue;
+        const juce::uint8* d = meta.data;
+        if ((d[0] & 0xf0) == 0xb0)
+            nm.controlChange(d[1] & 0x7f, d[2] & 0x7f, at);
+        else if ((d[0] & 0xf0) == 0x90 && (d[2] & 0x7f) != 0 && strikes)
+            nm.noteOn((d[0] & 0x0f) + 1, d[1] & 0x7f, d[2] & 0x7f, at);
+    }
+    // no cymbal playing: silence, cleared through the buffer, as Cymbalis's shell does
+    if (! in.isPlaying()) block.clear(0, len);
+    in.endBlock();
+    bool silent = true;
+    for (int i = 0; i < len && silent; ++i) silent = std::fpclassify(bl[i]) == FP_ZERO && std::fpclassify(br[i]) == FP_ZERO;
+    c.silent = silent;
+    c.output.process(block, bl, br, len, value(CymbalValue::volumeDb), value(CymbalValue::pan));
+    if (silent) return;
+    const float* g = cymbalMainGains.data();
+    if (nch >= 2)
+        for (int i = 0; i < len; ++i)
+        {
+            outL[i] += bl[i] * g[i];
+            outR[i] += br[i] * g[i];
+        }
+    else if (nch == 1)
+        for (int i = 0; i < len; ++i) outL[i] += (bl[i] + br[i]) * 0.5f * g[i]; // mono: (L + R) / 2, as the drums
+}
+
 void TympanisProcessor::pushHit(int row, float velocity, float rpos, float angle, int velocityIn) noexcept
 {
     const auto scope = hitFifo.write(1);
@@ -743,6 +1033,7 @@ void TympanisProcessor::getStateInformation(juce::MemoryBlock& destData)
             }
         root.appendChild(maps, nullptr);
     }
+    writeKitCymbals(root);
     juce::ValueTree ui("Editor");
     ui.setProperty("page", uiPage.load(), nullptr);
     ui.setProperty("drum", kDrums[(size_t) uiDrum.load()].key, nullptr);
@@ -823,6 +1114,10 @@ void TympanisProcessor::setStateInformation(const void* data, int sizeInBytes)
         mapFileNow = path.isNotEmpty() && juce::File::isAbsolutePath(path) ? juce::File(path) : juce::File();
         mapBase = map.hasProperty("base") ? map.getProperty("base").toString() : generalMidiJson();
     }
+    // the kit cymbals (a session from before them: the default kit cymbals), then the note rule over
+    // every row, the drums' first, so a drum keeps a note a cymbal row shares with it
+    readKitCymbals(root);
+    for (size_t r = 0; r < kRows.size(); ++r) clearClashes((int) r);
     const auto ui = root.getChildWithName("Editor");
     if (ui.isValid())
     {
@@ -836,6 +1131,75 @@ void TympanisProcessor::setStateInformation(const void* data, int sizeInBytes)
         }
         const int w = (int) ui.getProperty("width", 0), h = (int) ui.getProperty("height", 0);
         if (w > 0 && h > 0) setEditorSize(w, h);
+    }
+}
+
+// The kit cymbals in the session: a KitCymbals element beside the drums' MidiMap, with a Cymbal
+// element per kit cymbal: its key, on, then its settings exactly as Cymbalis saves its own on its
+// session's Session element (cymbalis::session::toAttributes: preset, midiChannel, pedalCc, note_...,
+// stick_..., chain_<id> when on; the tuning aside: each preset plays its bake's), the preset left out
+// when the kit cymbal has none, then its five values under Cymbalis's parameter IDs.
+void TympanisProcessor::writeKitCymbals(juce::ValueTree& root) const
+{
+    juce::ValueTree all("KitCymbals");
+    for (size_t k = 0; k < cymbals.size(); ++k)
+    {
+        const auto& c = cymbals[k];
+        juce::ValueTree t("Cymbal");
+        t.setProperty("key", kKitCymbals[k].key, nullptr);
+        t.setProperty("on", c.on.load() ? 1 : 0, nullptr);
+        auto state = cymbalis::session::capture(*c.instrument, *c.noteMap);
+        const int preset = c.preset.load();
+        state.preset = std::max(0, preset);          // the kit cymbal's chosen preset, not the one its instrument parks on
+        for (const auto& a : cymbalis::session::toAttributes(state))
+            if (a.name != "preset" || preset >= 0)
+                t.setProperty(juce::Identifier(a.name), juce::String(a.value), nullptr);
+        for (size_t v = 0; v < kCymbalValues.size(); ++v) t.setProperty(kCymbalValues[v].key, c.values[v].load(), nullptr);
+        all.appendChild(t, nullptr);
+    }
+    root.appendChild(all, nullptr);
+}
+
+// Back from the session. A session from before the kit cymbals, or a kit cymbal it lacks, takes the
+// defaults. The settings are read by Cymbalis's own function (cymbalis::session::fromAttributes),
+// with its fall-backs: a missing value takes its default; a former preset id (kFormerPresets) opens
+// the preset in its place with the old id's notes and sticks; an unknown id opens the first preset,
+// its sticks and chain switch passed over. They are set as cymbalis::session::apply sets them, the
+// preset aside (the kit cymbal's own, which the audio thread hands to its instrument).
+void TympanisProcessor::readKitCymbals(const juce::ValueTree& root)
+{
+    resetKitCymbals();
+    const auto all = root.getChildWithName("KitCymbals");
+    if (! all.isValid()) return;
+    for (size_t k = 0; k < cymbals.size(); ++k)
+    {
+        const auto t = all.getChildWithProperty("key", kKitCymbals[k].key);
+        if (! t.isValid() || ! t.hasType("Cymbal")) continue;
+        auto& c = cymbals[k];
+        auto& nm = *c.noteMap;
+        cymbalis::SessionAttributes a;
+        for (int i = 0; i < t.getNumProperties(); ++i)
+        {
+            const auto name = t.getPropertyName(i);
+            a.push_back({ name.toString().toStdString(), t.getProperty(name).toString().toStdString() });
+        }
+        const auto s = cymbalis::session::fromAttributes(a);
+        nm.setMidiChannel(s.midiChannel);
+        nm.setPedalCc(s.pedalCc);
+        for (int r = 0; r < kCymbalRows; ++r) nm.setSlotNote(0, r, s.notes[(size_t) cymbalis::noteSet(0)][(size_t) r]);
+        for (int p = 0; p < cymbalis::kNumPresets; ++p)
+            if (cymbalis::kPresets[(size_t) p].ownNotes)
+                for (int r = 0; r < kCymbalRows; ++r) nm.setSlotNote(p, r, s.notes[(size_t) cymbalis::noteSet(p)][(size_t) r]);
+        for (int p = 0; p < cymbalis::kNumPresets; ++p)
+            for (int r = 0; r < kCymbalRows; ++r)
+                if (cymbalis::hasStickChoice(p, r))
+                    nm.setSlotStick(p, r, s.sticks[(size_t) p][(size_t) r] == cymbalis::Stick::tip ? cymbalis::Stick::tip : cymbalis::Stick::shoulder);
+        for (int p = 0; p < cymbalis::kNumPresets; ++p)
+            if (c.instrument->presetHasChain(p)) c.instrument->setChainOn(p, s.chainOn[(size_t) p]);
+        setKitCymbalPreset((int) k, t.hasProperty("preset") ? s.preset : -1);
+        for (size_t v = 0; v < kCymbalValues.size(); ++v)
+            setKitCymbalValue((int) k, (CymbalValue) v, (float) t.getProperty(kCymbalValues[v].key, kCymbalValues[v].def));
+        c.on.store((int) t.getProperty("on", kKitCymbals[k].on ? 1 : 0) != 0);
     }
 }
 
