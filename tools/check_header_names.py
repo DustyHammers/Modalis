@@ -2,16 +2,19 @@
 """Header names shared by Modalis and Cymbalis (the submodule) must never be resolved by include order.
 
 Modalis's targets see Modalis's headers (plugin/, plugin/dsp/, plugin/ui/) and, through the targets
-they link, the headers Cymbalis's targets export (shared/cymbal/, plugin/dsp/, shared/dhpool/ under
-third_party/cymbalis). Where both trees have a header of the same name (Engine.h and Json.h today),
+they link, the headers Cymbalis's targets export (shared/cymbal/, shared/cymbal_ui/, plugin/dsp/,
+shared/dhpool/ under third_party/cymbalis). The cymbal page's sources (shared/cymbal_ui/*.cpp, an
+INTERFACE library) also compile inside Modalis's plugin target, with its include directories. Where
+both trees have a header of the same name (Engine.h and Json.h today),
 an `#include "Name.h"` finds the including file's own folder first and then whichever include
 directory comes first, so it could pick up the other tree's header. This checks, for every such
 shared name:
 
   1. no Modalis source (plugin/, tools/) includes it by its bare name, unless the file sits in the
      folder that holds Modalis's own copy (Modalis's sources include them as dsp/Engine.h, dsp/Json.h);
-  2. no Cymbalis header a Modalis source reaches (its includes followed through Cymbalis's folders)
-     includes it by its bare name from a folder without its own copy.
+  2. no Cymbalis header a Modalis source reaches (its includes followed through Cymbalis's folders),
+     and no cymbal page source compiled in Modalis's target, includes it by its bare name from a
+     folder without its own copy.
 
 Exit 1 with the offending lines, else 0. docs/BUILDS.md, "The cymbals in the build".
 """
@@ -22,7 +25,9 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CYM = os.path.join(ROOT, "third_party", "cymbalis")
 MODALIS_DIRS = [os.path.join(ROOT, d) for d in ("plugin", "plugin/dsp", "plugin/ui")]
-CYMBALIS_DIRS = [os.path.join(CYM, d) for d in ("shared/cymbal", "plugin/dsp", "shared/dhpool")]
+CYMBALIS_DIRS = [os.path.join(CYM, d) for d in ("shared/cymbal", "shared/cymbal_ui", "plugin/dsp", "shared/dhpool")]
+# Cymbalis sources compiled inside Modalis's targets (the cymbal page: an INTERFACE library's sources)
+CYMBALIS_SOURCES_IN_MODALIS = os.path.join(CYM, "shared", "cymbal_ui")
 INCLUDE = re.compile(r'^\s*#\s*include\s+"([^"]+)"')
 
 
@@ -64,7 +69,10 @@ def main():
             if "/" not in inc and inc in cym and inc not in mod:
                 reached += [os.path.join(d, inc) for d in cym[inc]]
 
-    # 2. Cymbalis's headers that Modalis's sources reach
+    # 2. Cymbalis's headers that Modalis's sources reach, and the cymbal page's sources Modalis compiles
+    if os.path.isdir(CYMBALIS_SOURCES_IN_MODALIS):
+        reached += [os.path.join(CYMBALIS_SOURCES_IN_MODALIS, f) for f in sorted(os.listdir(CYMBALIS_SOURCES_IN_MODALIS))
+                    if f.endswith(".cpp")]
     seen = set()
     while reached:
         h = os.path.normpath(reached.pop())
@@ -85,7 +93,7 @@ def main():
             reached += [os.path.join(d, inc) for d in cym.get(inc, [])]
 
     print("header names in both trees:", ", ".join(shared) if shared else "none")
-    print(f"Cymbalis headers Modalis's sources reach: {len(seen)}")
+    print(f"Cymbalis headers and sources Modalis's sources reach or compile: {len(seen)}")
     for e in errors:
         print("error:", e)
     return 1 if errors else 0
