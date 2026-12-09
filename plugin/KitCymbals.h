@@ -87,4 +87,45 @@ constexpr std::array<CymbalValueInfo, 5> kCymbalValues { {
     { "blend_2", 0.0f, 1.0f, 0.0f },
 } };
 
+// The cymbals' types (Kris, 2026-12-09): the CYMBAL tab's dropdown lists the presets of the selected
+// kit cymbal's type, under the type's name; the line under it names the type. One line per preset, by
+// its id (a preset with none is a ride): the 22" SWISH is a ride for now (whether it gets a china type
+// of its own is Kris's to decide).
+enum class CymbalType { ride, crash, hiHats };
+struct CymbalTypeInfo
+{
+    const char* name;   // the line under the dropdown: "RIDE  ·  KIT CYMBAL 1"
+    const char* plural; // the dropdown's header
+};
+constexpr std::array<CymbalTypeInfo, 3> kCymbalTypes { {
+    { "RIDE", "RIDES" },
+    { "CRASH", "CRASHES" },
+    { "HI HATS", "HI HATS" },
+} };
+struct PresetTypeLine
+{
+    const char* preset; // a cymbalis::kPresets id
+    CymbalType type;
+};
+constexpr std::array<PresetTypeLine, cymbalis::kNumPresets> kPresetTypes { {
+    { "nova_ride", CymbalType::ride },          // 20" MEDIUM NOVA RIDE
+    { "stine_flat_ride", CymbalType::ride },    // 20" THIN FLAT RIDE
+    { "hammered_thin_ride", CymbalType::ride }, // 20" PAPER-THIN RIDE
+    { "swish", CymbalType::ride },              // 22" SWISH (a ride for now)
+    { "raven", CymbalType::ride },              // 22" RAVEN MEDIUM-THIN RIDE
+    { "paperthin", CymbalType::ride },          // 24" EXTRA PAPER-THIN RIDE
+    { "azcrash", CymbalType::crash },           // 16" THIN CRASH
+    { "crash18", CymbalType::crash },           // 18" MEDIUM-THIN CRASH
+    { "hihat", CymbalType::hiHats },            // 14" HI HATS
+} };
+
+// A preset's type (kPresetTypes; a preset with no line there is a ride).
+inline CymbalType cymbalType(int preset)
+{
+    if (preset < 0 || preset >= cymbalis::kNumPresets) return CymbalType::ride;
+    for (const auto& line : kPresetTypes)
+        if (std::string_view(line.preset) == cymbalis::kPresets[(size_t) preset].id) return line.type;
+    return CymbalType::ride;
+}
+
 } // namespace tympanis

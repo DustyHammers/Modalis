@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "ui/CymbalTab.h"
 
 #include <cmath>
 #include <iterator>
@@ -37,6 +38,11 @@ constexpr float kLeftColumnMidX = 36.0f + 277.0f * 0.5f;       // the box's midd
 // the tuning view's left column as the DRUM page's (Kris, 2026-12-06: the DRUM label and box were 17
 // higher there and the spec line at 512, before TUNING  > and VELOCITY MAP  > came under it)
 const juce::Rectangle<int> kChannelBox (1404, 30, 110, 36);
+// The CYMBAL tab (Kris, 2026-12-09, mockups Modalis_CYMBAL_nova, _nova_dropdown, _hihat): Cymbalis's
+// cymbal page's groups at Cymbalis's places, the hi-hat's pedal 8 units lower than Cymbalis's (48,594),
+// clear of VELOCITY MAP  >; the line under the CYMBAL box in the mockup's 14 / 3.0
+const juce::Rectangle<int> kCymbalPedalArea (48, 602, 228, 146);
+constexpr float kCymbalLineSize = 14.0f, kCymbalLineSpacing = 3.0f;
 constexpr float kChannelLabelRight = 1384.0f;
 constexpr float kTabTop = 208.0f,   // 258 until 2026-11-27 (Kris: the header higher, a little tighter)
                 kTabLeft = 36.0f, kTabGap = 30.0f, kTabSpacing = 3.3f;
@@ -828,6 +834,86 @@ private:
     }
     const Assets& assets;
     std::vector<Item> items;
+    int hovered = -1;
+};
+
+// =====================================================================================
+// The CYMBAL box's list (mockup Modalis_CYMBAL_nova_dropdown): the presets of the kit cymbal's type
+// under the type's header (RIDES, CRASHES, HI HATS), 40 units a line, a divider under each but the
+// last, a tick at the current one. Wider than the box (the longest names), clear of the cymbal area.
+class CymbalList final : public juce::Component
+{
+public:
+    static constexpr int kLineH = 40, kWidth = 338;
+    CymbalList (const Assets& a, juce::String header, std::vector<int> presetIds, int current)
+        : assets (a), heading (std::move (header)), presets (std::move (presetIds)), chosen (current)
+    {
+        setSize (kWidth, (1 + (int) presets.size()) * kLineH + 9);
+        setMouseCursor (juce::MouseCursor::PointingHandCursor);
+    }
+    std::function<void (int)> onChoose; // the preset (kPresets index)
+
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (palette::popup);
+        drawBoxOutline (g, getLocalBounds(), palette::boxOutline, 1);
+        // (page units, the list's top at 406: the header's ink from 428, the lines' from 466 + 40 i,
+        // the dividers at 450 + 40 i from x 46 to 363, the tick's corner at 348, 475 + 40 i)
+        drawAt (g, assets.font (13.0f, 3.0f), heading, 16.0f, 22.0f, palette::secondary);
+        g.setColour (palette::divider);
+        g.fillRect (10, 44, getWidth() - 20, 1);
+        for (size_t i = 0; i < presets.size(); ++i)
+        {
+            const int y = 44 + (int) i * kLineH; // the divider above it
+            if ((int) i == hovered)
+            {
+                g.setColour (palette::bronze.withAlpha (0.25f));
+                g.fillRect (4, y + 1, getWidth() - 8, kLineH - 1);
+            }
+            drawAt (g, assets.font (15.0f, 2.0f), cymbalis::kPresets[(size_t) presets[i]].name, 16.0f, (float) y + 16.0f, palette::label);
+            if (presets[i] == chosen)
+            {
+                juce::Path tick;
+                tick.startNewSubPath (307.0f, (float) y + 20.0f);
+                tick.lineTo (312.0f, (float) y + 25.0f);
+                tick.lineTo (321.0f, (float) y + 12.0f);
+                g.setColour (palette::label);
+                g.strokePath (tick, juce::PathStrokeType (2.0f));
+            }
+            if (i + 1 < presets.size())
+            {
+                g.setColour (palette::divider);
+                g.fillRect (10, y + kLineH, getWidth() - 20, 1);
+            }
+        }
+    }
+    void mouseMove (const juce::MouseEvent& e) override { setHover (lineAt (e.y)); }
+    void mouseExit (const juce::MouseEvent&) override { setHover (-1); }
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        const int i = lineAt (e.y);
+        if (i >= 0 && onChoose)
+            onChoose (presets[(size_t) i]);
+    }
+
+private:
+    int lineAt (int y) const
+    {
+        const int i = (y - 44) / kLineH;
+        return y >= 44 && i < (int) presets.size() ? i : -1;
+    }
+    void setHover (int h)
+    {
+        if (h != hovered)
+        {
+            hovered = h;
+            repaint();
+        }
+    }
+    const Assets& assets;
+    juce::String heading;
+    std::vector<int> presets;
+    int chosen;
     int hovered = -1;
 };
 
@@ -1846,6 +1932,37 @@ Content::Content (TympanisProcessor& p)
     channelBox->onClick = [this] { openChannelMenu(); };
     addAndMakeVisible (*channelBox);
 
+    // CYMBAL: Cymbalis's cymbal page for the selected kit cymbal, its groups at their places (the
+    // cymbal area, the knob row and the rows column at Cymbalis's, the pedal 8 lower); the page
+    // shows and hides them (showPage). Its popups open in this page's popup layer.
+    cymbalTab = std::make_unique<CymbalTab> (
+        processor, assets, *this,
+        [this] (std::unique_ptr<juce::Component> panel, juce::Rectangle<int> b, std::function<void()> onClose) {
+            showPopup (std::move (panel), b, std::move (onClose));
+        },
+        [this] { closePopup(); });
+    {
+        using namespace cymbalis::ui;
+        auto& cp = cymbalTab->page();
+        cp.cymbal().setBounds ({ CymbalView::frameOrigin().x, CymbalView::frameOrigin().y, CymbalView::designWidth, CymbalView::designHeight });
+        addChildComponent (cp.cymbal());
+        cp.knobs().setBounds ({ KnobRow::frameOrigin().x, KnobRow::frameOrigin().y, KnobRow::designWidth, KnobRow::designHeight });
+        addChildComponent (cp.knobs());
+        cp.rows().setBounds ({ RowsColumn::frameOrigin().x, RowsColumn::frameOrigin().y, RowsColumn::designWidth, RowsColumn::designHeight });
+        addChildComponent (cp.rows());
+        cp.pedal().setBounds (kCymbalPedalArea);
+        addChildComponent (cp.pedal());
+    }
+    // the CYMBAL box in the DRUM box's place, VELOCITY MAP  > in TUNING  >'s (a placeholder until
+    // the cymbals' velocity map: it does nothing)
+    cymbalBox = std::make_unique<DropdownBox> (assets, juce::Point<float> { 245.0f, 27.0f }, DropdownBox::Align::centre);
+    cymbalBox->setBounds (kDrumBox);
+    cymbalBox->onClick = [this] { openCymbalMenu(); };
+    addChildComponent (*cymbalBox);
+    cymbalVelMapButton = std::make_unique<FooterButton> (assets, "VELOCITY MAP  >");
+    cymbalVelMapButton->setBounds (kTuneButton);
+    addChildComponent (*cymbalVelMapButton);
+
     buildTitle();
     if (assets.logoTypeface != nullptr)
     {
@@ -1972,9 +2089,15 @@ void Content::showPage (int pg)
     const bool setP = page == settingsPage;
     settingsPane->setVisible (setP);
     layoutSettings();
-    // the MIDI CHANNEL box: the drum's own on the DRUM page, every drum's on SETTINGS; none elsewhere
-    channelBox->setVisible (drumP || setP);
+    // the MIDI CHANNEL box: the drum's own on the DRUM page, every drum's on SETTINGS, the kit cymbal's
+    // on CYMBAL; none elsewhere
+    const bool cymP = page == cymbalPage;
+    channelBox->setVisible (drumP || setP || cymP);
     shownChannel = -1;
+    cymbalTab->setShown (cymP); // shown again: the cymbal at rest, the pedal at its opening now
+    cymbalBox->setVisible (cymP);
+    cymbalVelMapButton->setVisible (cymP);
+    shownCymbalPreset = -2;
     drumBox->setVisible (drumP || tuneP);
     drumBox->setBounds (kDrumBox);
     for (size_t i = 0; i < knobs.size(); ++i)
@@ -2033,6 +2156,17 @@ void Content::setFinish (int f)
         v->setFinish (wf);
     for (size_t i = 0; i < finishButtons.size(); ++i)
         finishButtons[i]->setChosen ((int) i == f);
+}
+
+void Content::selectKitCymbal (int k)
+{
+    processor.setSelectedKitCymbal (k); // kept only if it has a preset
+    if (processor.selectedKitCymbal() != cymbalTab->kitCymbal())
+    {
+        cymbalTab->setKitCymbal (processor.selectedKitCymbal());
+        shownCymbalPreset = -2;
+        shownChannel = -1;
+    }
 }
 
 void Content::selectDrum (int d, bool fromPlay)
@@ -2270,6 +2404,34 @@ void Content::refresh()
     if (kitHitDrum >= 0 && popup == nullptr)
         selectDrum (kitHitDrum, true);
 
+    // The kit cymbals' hits: the selected one's to its page; on the KIT page a kit cymbal played
+    // becomes the selected kit cymbal (the last one this tick), not while a menu is open. A
+    // cymbal hit never changes the selected drum.
+    {
+        TympanisProcessor::CymbalHitEvent ce;
+        kitHitCymbal = -1;
+        while (processor.popCymbalHit (ce))
+        {
+            if (ce.kitCymbal == cymbalTab->kitCymbal())
+                cymbalTab->addHit (ce.hit);
+            if (page == kitPage && processor.getKitCymbalPreset (ce.kitCymbal) >= 0)
+                kitHitCymbal = ce.kitCymbal;
+        }
+        if (kitHitCymbal >= 0 && popup == nullptr)
+            selectKitCymbal (kitHitCymbal);
+        // the selection moved by the processor (a session, its preset taken away)
+        if (processor.selectedKitCymbal() != cymbalTab->kitCymbal())
+            selectKitCymbal (processor.selectedKitCymbal());
+        cymbalTab->refresh();
+        const int k = cymbalTab->kitCymbal(), pr = processor.getKitCymbalPreset (k);
+        if (const int key = k * 64 + pr + 1; key != shownCymbalPreset)
+        {
+            shownCymbalPreset = key;
+            cymbalBox->setText (pr >= 0 ? juce::String (cymbalis::kPresets[(size_t) pr].name) : juce::String ("NO CYMBAL"));
+            repaint (juce::Rectangle<int> (0, (int) kSpecLineY - 10, 400, 40)); // the line under it
+        }
+    }
+
     // Size (the shell's depth) on Toms 1-4 and the floor toms: the drawings follow it
     std::array<double, kDrums.size()> depthOff {};
     for (size_t d = 0; d < kDrums.size(); ++d)
@@ -2385,8 +2547,9 @@ void Content::refresh()
     }
     // the MIDI CHANNEL box: the selected drum's own channel on the DRUM page (bronze when it
     // differs from the channel set for all), the channel set for all on SETTINGS
+    // (the CYMBAL page: the kit cymbal's own channel, never bronze: each kit cymbal has its own)
     const int all = processor.getMidiChannel();
-    const int ch = page == drumPage ? processor.getDrumChannel (drum) : all;
+    const int ch = page == drumPage ? processor.getDrumChannel (drum) : (page == cymbalPage ? processor.getKitCymbalChannel (cymbalTab->kitCymbal()) : all);
     const int shownKey = ch * 2 + (page == drumPage && ch != all ? 1 : 0);
     if (shownKey != shownChannel)
     {
@@ -2439,6 +2602,8 @@ void Content::refresh()
 void Content::mouseDown (const juce::MouseEvent& e)
 {
     scrollGrab = -1;
+    if (page == cymbalPage && popup == nullptr)
+        cymbalTab->page().clicked (e.eventComponent); // a click anywhere ends the kit cymbal's MIDI learn
     if (page == settingsPage && e.eventComponent == this && popup == nullptr && e.position.x >= kScrollBarX - 10.0f
         && e.position.x <= kScrollBarX + 14.0f && e.position.y >= kScrollBarTop && e.position.y <= kScrollBarBottom)
     {
@@ -2543,13 +2708,17 @@ void Content::openChannelMenu()
     juce::StringArray items;
     for (int c = 1; c <= 16; ++c)
         items.add (juce::String (c));
-    // the DRUM page: this drum's channel; SETTINGS: every drum's (it overrides their own)
-    const bool one = page == drumPage;
-    auto panel = std::make_unique<PopupPanel> (assets, items, (one ? processor.getDrumChannel (drum) : processor.getMidiChannel()) - 1, 4,
-                                               juce::Point<int> { 61, 40 });
-    panel->onChoose = [this, one] (int i) {
+    // the DRUM page: this drum's channel; SETTINGS: every drum's (it overrides their own); CYMBAL: the
+    // kit cymbal's
+    const bool one = page == drumPage, cym = page == cymbalPage;
+    const int k = cymbalTab->kitCymbal();
+    const int current = one ? processor.getDrumChannel (drum) : (cym ? processor.getKitCymbalChannel (k) : processor.getMidiChannel());
+    auto panel = std::make_unique<PopupPanel> (assets, items, current - 1, 4, juce::Point<int> { 61, 40 });
+    panel->onChoose = [this, one, cym, k] (int i) {
         if (one)
             processor.setDrumChannel (drum, i + 1);
+        else if (cym)
+            processor.setKitCymbalChannel (k, i + 1);
         else
             processor.setMidiChannel (i + 1);
         closePopup();
@@ -2558,6 +2727,29 @@ void Content::openChannelMenu()
     const int w = panel->getWidth(), h = panel->getHeight();
     channelBox->setOpen (true);
     showPopup (std::move (panel), { kChannelBox.getRight() - w, kChannelBox.getBottom() + 3, w, h }, [this] { channelBox->setOpen (false); });
+}
+
+// The presets of the kit cymbal's type, below the CYMBAL box; choosing one sets the kit cymbal's
+// preset (its notes, sticks and values are kept per preset, KitCymbals.h).
+void Content::openCymbalMenu()
+{
+    const int k = cymbalTab->kitCymbal(), current = processor.getKitCymbalPreset (k);
+    if (current < 0)
+        return;
+    const auto type = cymbalType (current);
+    std::vector<int> presets;
+    for (int pr = 0; pr < cymbalis::kNumPresets; ++pr)
+        if (cymbalType (pr) == type)
+            presets.push_back (pr);
+    auto list = std::make_unique<CymbalList> (assets, kCymbalTypes[(size_t) type].plural, presets, current);
+    list->onChoose = [this, k] (int pr) {
+        closePopup();
+        processor.setKitCymbalPreset (k, pr);
+        refresh();
+    };
+    const int h = list->getHeight();
+    cymbalBox->setOpen (true);
+    showPopup (std::move (list), { kDrumBox.getX(), kDrumBox.getBottom() + 2, CymbalList::kWidth, h }, [this] { cymbalBox->setOpen (false); });
 }
 
 void Content::openNoteMenu (int b)
@@ -2684,7 +2876,26 @@ void Content::paint (juce::Graphics& g)
         paintSettingsPage (g);
     else if (page == tuningPage)
         paintTuningPage (g);
-    // cymbalPage: nothing yet, a placeholder (Kris, 2026-12-08)
+    else if (page == cymbalPage)
+        paintCymbalPage (g);
+}
+
+// The CYMBAL tab's own drawing (its groups draw themselves): the dividers as Cymbalis's page has them
+// (the DRUM page's), the CYMBAL label and the line under the box, where the DRUM page has its own.
+void Content::paintCymbalPage (juce::Graphics& g)
+{
+    g.setColour (palette::divider);
+    g.fillRect (39, 757, 1161 - 39, 1);
+    g.fillRect (1188, 110, 1, 850 - 110);
+    drawAt (g, assets.font (kHeaderSize, 3.45f), "CYMBAL", kLeftColumnMidX, kDrumLabelY, palette::label, Anchor::centre);
+    drawAt (g, assets.font (kCymbalLineSize, kCymbalLineSpacing), cymbalLine(), kLeftColumnMidX, kSpecLineY, palette::secondary, Anchor::centre);
+}
+
+juce::String Content::cymbalLine() const
+{
+    const int k = cymbalTab->kitCymbal(), pr = processor.getKitCymbalPreset (k);
+    const juce::String kit = "KIT CYMBAL " + juce::String (k + 1);
+    return pr < 0 ? kit : juce::String (kCymbalTypes[(size_t) cymbalType (pr)].name) + "  " + kDot + "  " + kit;
 }
 
 // The SETTINGS page (mockups approved 2026-11-26; 2026-11-28, mockup 72 A: three finishes): DRUM
@@ -2949,7 +3160,7 @@ void Content::paintCommon (juce::Graphics& g)
 {
     const auto header = assets.font (kHeaderSize, 3.11f);
     const auto ink = inkBounds (header, "MIDI CHANNEL");
-    if (page == drumPage || page == settingsPage) // the MIDI CHANNEL box shows on these two only
+    if (page == drumPage || page == settingsPage || page == cymbalPage) // the MIDI CHANNEL box shows on these only
         drawInkText (g, header, "MIDI CHANNEL", { kChannelLabelRight - ink.getWidth(), kChannelBox.toFloat().getCentreY() - ink.getHeight() * 0.5f },
                      palette::label);
     if (page == drumPage || page == tuningPage)

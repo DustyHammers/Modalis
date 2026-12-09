@@ -27,6 +27,7 @@
 #include "dsp/Shell.h"
 #include "PluginEditor.h"
 #include "ui/EditorSize.h"
+#include "ui/CymbalTab.h"
 #include "dsp/Json.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -66,6 +67,8 @@ struct Host
         p->prepareToPlay(sr, block);
     }
     std::vector<float> lastRight;
+    // the kit cymbals' hit events taken from the processor (cymbalHits), not yet asked for
+    std::array<std::vector<cymbalis::HitEvent>, kNumKitCymbals> cymbalHitsPending;
     void set(const char* id, float v)
     {
         auto* prm = p->params.getParameter(id);
@@ -184,17 +187,19 @@ constexpr int kBell = 0, kBow = 1, kEdge = 2;
 juce::MidiMessage noteOn(int ch, int note, int vel) { return juce::MidiMessage::noteOn(ch, note, (juce::uint8) vel); }
 juce::MidiMessage controller(int ch, int cc, int value) { return juce::MidiMessage::controllerEvent(ch, cc, value); }
 
-// Every hit event a kit cymbal's instrument pushed since the last call (the processor never reads them).
+// Every hit event a kit cymbal pushed since the last call: the processor's cymbal hits for the
+// editor (it takes each instrument's own every block), kept per kit cymbal until asked for.
 std::vector<cymbalis::HitEvent> cymbalHits(Host& h, int k)
 {
-    std::vector<cymbalis::HitEvent> out;
-    cymbalis::HitEvent e {};
-    while (h.p->kitCymbalInstrumentForTesting(k).popHit(e)) out.push_back(e);
-    return out;
+    TympanisProcessor::CymbalHitEvent e {};
+    while (h.p->popCymbalHit(e)) h.cymbalHitsPending[(size_t) e.kitCymbal].push_back(e.hit);
+    return std::exchange(h.cymbalHitsPending[(size_t) k], {});
 }
 void clearCymbalHits(Host& h)
 {
-    for (int k = 0; k < kNumKitCymbals; ++k) h.p->kitCymbalInstrumentForTesting(k).clearHits();
+    TympanisProcessor::CymbalHitEvent e {};
+    while (h.p->popCymbalHit(e)) {}
+    for (auto& v : h.cymbalHitsPending) v.clear();
 }
 bool allZero(const std::vector<float>& x, size_t a = 0, size_t b = SIZE_MAX)
 {
@@ -1020,6 +1025,257 @@ void cymbalMapChecks()
               "state: a session from before the kit cymbals were in the maps opens with the same name and \" *\" (its kit cymbals as saved)");
     }
     dir.deleteRecursively();
+}
+
+// ---- The kit cymbals' hits for the editor (docs/PLUGIN.md, "The cymbal hit events")
+void cymbalHitChecks()
+{
+    std::cout << "Kit cymbals' hit events\n";
+    const int blk = 256;
+    Host h(44100, blk);
+    h.p->clearHits();
+    // the first row the crash plays
+    int crashRow = 0;
+    while (crashRow < kCymbalRows && ! cymbalis::rowPlays(h.p->getKitCymbalPreset(kAzCrash), crashRow)) ++crashRow;
+    const int bowNote = h.p->getKitCymbalNote(kNova, kBow), crashNote = h.p->getKitCymbalNote(kAzCrash, crashRow);
+    h.playMidi({ { 10, noteOn(kNova + 1, bowNote, 100) }, { 300, noteOn(kAzCrash + 1, crashNote, 64) } }, 2048, blk);
+    std::vector<TympanisProcessor::CymbalHitEvent> got;
+    TympanisProcessor::CymbalHitEvent e {};
+    while (h.p->popCymbalHit(e)) got.push_back(e);
+    TympanisProcessor::HitEvent he {};
+    int drumHits = 0;
+    while (h.p->popHit(he)) ++drumHits;
+    const bool one = got.size() == 2 && got[0].kitCymbal == kNova && got[0].hit.slot == kBow && got[1].kitCymbal == kAzCrash
+                     && got[1].hit.slot == crashRow && got[0].hit.velocity > got[1].hit.velocity && got[1].hit.velocity > 0.0f;
+    check(one && drumHits == 0, "cymbal hits for the editor: one event per strike, with its kit cymbal and row (kit cymbal 1's BOW, kit cymbal 7's row "
+                                    + juce::String(crashRow + 1) + "; " + juce::String((int) got.size()) + " events, " + juce::String(drumHits)
+                                    + " drum events)");
+    // a full FIFO drops events, never blocks: 100 strikes in one block, 64 kept; read, it takes new ones
+    std::vector<std::pair<int64_t, juce::MidiMessage>> many;
+    for (int i = 0; i < 100; ++i) many.push_back({ i, noteOn(kNova + 1, bowNote, 100) });
+    const auto t0 = juce::Time::getMillisecondCounterHiRes();
+    h.playMidi(many, blk, blk);
+    const auto ms = juce::Time::getMillisecondCounterHiRes() - t0;
+    int n = 0;
+    while (h.p->popCymbalHit(e)) ++n;
+    h.playMidi({ { 10, noteOn(kNova + 1, bowNote, 100) } }, blk, blk);
+    const bool again = h.p->popCymbalHit(e) && e.kitCymbal == kNova && ! h.p->popCymbalHit(e);
+    check(n == TympanisProcessor::cymbalHitFifoSize && again,
+          "cymbal hits: a full FIFO keeps " + juce::String(TympanisProcessor::cymbalHitFifoSize) + " and drops the rest (" + juce::String(n)
+              + "), then takes new ones; the block took " + juce::String(ms, 1) + " ms");
+    // clearHits() drops them (the editor opening)
+    h.playMidi({ { 10, noteOn(kNova + 1, bowNote, 100) } }, blk, blk);
+    h.p->clearHits();
+    check(! h.p->popCymbalHit(e), "cymbal hits: clearHits() drops the waiting ones");
+}
+
+// A click at a point of the editor's page (design units): mouse down and up on the component there.
+bool clickAt(juce::Component& page, juce::Point<int> at)
+{
+    auto* b = page.getComponentAt(at);
+    if (b == nullptr || b == &page) return false;
+    const auto pos = b->getLocalPoint(&page, at).toFloat();
+    const auto now = juce::Time::getCurrentTime();
+    const juce::MouseEvent ev(juce::Desktop::getInstance().getMainMouseSource(), pos, juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier), 0.0f,
+                              0.0f, 0.0f, 0.0f, 0.0f, b, b, now, pos, now, 1, false);
+    b->mouseDown(ev);
+    b->mouseUp(ev);
+    return true;
+}
+
+// Every kit cymbal's whole setting but kit cymbal k's.
+juce::String otherKitCymbalsText(TympanisProcessor& p, int k)
+{
+    juce::String t;
+    for (int j = 0; j < kNumKitCymbals; ++j)
+        if (j != k) t << kitCymbalText(p, j) << "\n";
+    return t;
+}
+
+// ---- The CYMBAL tab (docs/UI.md, "CYMBAL"): the selected kit cymbal, its list, its controls, its hits
+void cymbalTabChecks()
+{
+    std::cout << "The CYMBAL tab\n";
+    using Content = tympanis::ui::Content;
+    using KnobId = cymbalis::ui::CymbalPageModel::KnobId;
+    cymbalis::ui::CymbalView::setOpenGLAllowed(false); // drawn without a context (no window here)
+    {
+        // the selected kit cymbal: 1 at first, never an empty one, kept with the session
+        Host h(44100, 256);
+        bool ok = h.p->selectedKitCymbal() == kNova;
+        h.p->setSelectedKitCymbal(kEmptyKit);
+        ok = ok && h.p->selectedKitCymbal() == kNova;
+        h.p->setSelectedKitCymbal(-1);
+        h.p->setSelectedKitCymbal(kNumKitCymbals);
+        check(ok && h.p->selectedKitCymbal() == kNova, "the selected kit cymbal: kit cymbal 1 at first; an empty one or none is never selected");
+        h.p->setSelectedKitCymbal(kHatKit);
+        juce::MemoryBlock mb;
+        h.p->getStateInformation(mb);
+        Host b(44100, 256);
+        b.p->setStateInformation(mb.getData(), (int) mb.getSize());
+        check(b.p->selectedKitCymbal() == kHatKit, "the selected kit cymbal is saved and restored with the session (kit cymbal 9)");
+        // a session from before it (no "cymbal" in Editor) opens on kit cymbal 1
+        auto xml = juce::AudioProcessor::getXmlFromBinary(mb.getData(), (int) mb.getSize());
+        auto root = juce::ValueTree::fromXml(*xml);
+        auto ui = root.getChildWithName("Editor");
+        const auto load = [&] {
+            juce::MemoryBlock m;
+            juce::AudioProcessor::copyXmlToBinary(*root.createXml(), m);
+            b.p->setSelectedKitCymbal(kStine);
+            b.p->setStateInformation(m.getData(), (int) m.getSize());
+            return b.p->selectedKitCymbal();
+        };
+        ui.removeProperty("cymbal", nullptr);
+        const bool before = ui.isValid() && load() == kNova;
+        // one naming an empty kit cymbal, or none Modalis has: the first with a preset
+        ui.setProperty("cymbal", kKitCymbals[(size_t) kEmptyKit].key, nullptr);
+        const bool noEmpty = load() == kNova;
+        ui.setProperty("cymbal", "cymbal99", nullptr);
+        check(before && noEmpty && load() == kNova, "a session from before the CYMBAL tab opens on kit cymbal 1; one naming an empty or unknown kit cymbal too");
+        // its preset taken away: the first kit cymbal with one
+        h.p->setKitCymbalPreset(kHatKit, -1);
+        const bool moved = h.p->selectedKitCymbal() == kNova;
+        for (int k = 0; k < kNumKitCymbals; ++k) h.p->setKitCymbalPreset(k, -1);
+        h.p->setKitCymbalPreset(kSwish, kSwish);
+        check(moved && h.p->selectedKitCymbal() == kSwish, "its preset taken away, the first kit cymbal with a preset is selected");
+    }
+    Host h(44100, 256);
+    h.p->setEditorPage(Content::cymbalPage);
+    std::unique_ptr<TympanisEditor> ed(dynamic_cast<TympanisEditor*>(h.p->createEditor()));
+    auto& c = ed->content();
+    c.refresh();
+    auto& tab = c.cymbalTabForTest();
+    auto& page = tab.page();
+    auto& m = tab.model();
+    {
+        const bool places = page.cymbal().getBounds() == juce::Rectangle<int>(400, 40, 780, 710)
+                            && page.knobs().getBounds() == juce::Rectangle<int>(344, 760, 840, 224)
+                            && page.rows().getBounds() == juce::Rectangle<int>(1192, 88, 344, 896)
+                            && page.pedal().getBounds() == juce::Rectangle<int>(48, 602, 228, 146);
+        check(places, "the cymbal page's groups at Cymbalis's places (the cymbal at 400,40, the knob row 344,760, the rows 1192,88), the pedal at 48,602");
+        check(tab.kitCymbal() == kNova && page.isShown() && page.cymbal().isVisible() && page.rows().isVisible() && page.knobs().isVisible()
+                  && ! page.pedal().isVisible() && m.presetIndex() == kNova,
+              "the CYMBAL tab shows kit cymbal 1's page (the ride: no pedal)");
+        c.selectKitCymbal(kHatKit);
+        c.refresh();
+        check(tab.kitCymbal() == kHatKit && h.p->selectedKitCymbal() == kHatKit && page.pedal().isVisible() && m.presetIndex() == kHatKit,
+              "a kit cymbal selected: its page (the hi-hat's, with its pedal)");
+        c.selectKitCymbal(kEmptyKit);
+        check(tab.kitCymbal() == kHatKit, "an empty kit cymbal is never selected from the editor");
+        c.showPage(Content::kitPage);
+        check(! page.isShown() && ! page.cymbal().isVisible() && ! page.rows().isVisible() && ! page.knobs().isVisible() && ! page.pedal().isVisible(),
+              "on another page the cymbal page's groups are hidden");
+        c.showPage(Content::cymbalPage);
+    }
+    {
+        // the CYMBAL box's list: the presets of the kit cymbal's type, each line choosing its own
+        struct Case { int k; std::vector<int> presets; juce::String type; };
+        std::vector<Case> cases;
+        for (int k : { kNova, kAzCrash, kHatKit })
+        {
+            const auto t = cymbalType(h.p->getKitCymbalPreset(k));
+            Case cs { k, {}, kCymbalTypes[(size_t) t].plural };
+            for (int q = 0; q < cymbalis::kNumPresets; ++q)
+                if (cymbalType(q) == t) cs.presets.push_back(q);
+            cases.push_back(cs);
+        }
+        check(cases[0].presets.size() == 6 && cases[1].presets.size() == 2 && cases[2].presets.size() == 1 && cymbalType(kSwish) == CymbalType::ride,
+              "the types: six rides (the SWISH a ride), two crashes, one hi-hat");
+        bool lists = true, chooses = true;
+        juce::String bad;
+        for (const auto& cs : cases)
+        {
+            c.selectKitCymbal(cs.k);
+            c.refresh();
+            const int was = h.p->getKitCymbalPreset(cs.k);
+            for (size_t i = 0; i < cs.presets.size(); ++i)
+            {
+                const auto others = otherKitCymbalsText(*h.p, cs.k);
+                clickAt(c, { 174, 373 }); // the CYMBAL box
+                auto* list = c.popupForTest();
+                const bool shape = list != nullptr && list->getBounds() == juce::Rectangle<int>(36, 406, 338, (1 + (int) cs.presets.size()) * 40 + 9);
+                if (! shape) bad << " " << cs.type << (list != nullptr ? " at " + list->getBounds().toString() : juce::String(" not open"));
+                lists = lists && shape;
+                if (list == nullptr) break;
+                clickAt(c, { 156, 406 + 44 + 40 * (int) i + 20 });
+                c.refresh();
+                const bool ok = h.p->getKitCymbalPreset(cs.k) == cs.presets[i] && c.popupForTest() == nullptr && m.presetIndex() == cs.presets[i]
+                                && others == otherKitCymbalsText(*h.p, cs.k);
+                if (! ok) bad << " " << cs.type << " line " << (int) i + 1;
+                chooses = chooses && ok;
+            }
+            h.p->setKitCymbalPreset(cs.k, was);
+        }
+        check(lists, "the CYMBAL box opens the presets of its type below it (36,406, 338 wide, 40 a line under the header)" + bad);
+        check(chooses, "each line sets the kit cymbal's preset, and only that kit cymbal's; the list closes" + bad);
+    }
+    {
+        // every control edits the selected kit cymbal only
+        const int k = kSwish;
+        c.selectKitCymbal(k);
+        c.refresh();
+        bool only = true;
+        juce::String which;
+        const auto step = [&](const char* what, const std::function<void()>& act) {
+            const auto others = otherKitCymbalsText(*h.p, k), mine = kitCymbalText(*h.p, k);
+            act();
+            c.refresh();
+            const bool good = others == otherKitCymbalsText(*h.p, k) && mine != kitCymbalText(*h.p, k);
+            if (! good) which << " " << what;
+            only = only && good;
+        };
+        const int sr = stickChoiceRow(h.p->getKitCymbalPreset(k));
+        step("note", [&] { m.setSlotNote(kBow, 99); });
+        step("learn", [&] {
+            m.startMidiLearn(kBell);
+            h.playMidi({ { 10, noteOn(h.p->getKitCymbalChannel(k), 98, 100) } }, 256, 256); // on its own channel
+        });
+        step("stick", [&] { m.setSlotStick(sr, m.slotStick(sr) == cymbalis::Stick::tip ? cymbalis::Stick::shoulder : cymbalis::Stick::tip); });
+        step("pedal CC", [&] { m.setPedalCc(7); });
+        for (auto knob : { KnobId::velocitySensitivity, KnobId::volume, KnobId::pan, KnobId::blendPosition1, KnobId::blendPosition2 })
+            step("knob", [&] {
+                auto& prm = m.knobParameter(knob);
+                prm.setValueNotifyingHost(prm.getValue() > 0.5f ? 0.2f : 0.8f);
+            });
+        step("MIDI CHANNEL", [&] {
+            clickAt(c, { 1440, 48 });
+            if (auto* menu = c.popupForTest()) clickAt(c, menu->getBounds().getTopLeft() + juce::Point<int>(8 + 61 * 2 + 30, 8 + 40 * 2 + 20)); // 11
+        });
+        check(only && h.p->getKitCymbalChannel(k) == 11 && h.p->getKitCymbalNote(k, kBow) == 99 && h.p->getKitCymbalNote(k, kBell) == 98
+                  && h.p->getKitCymbalPedalCc(k) == 7,
+              "the tab's controls (a note, MIDI learn, a stick, the pedal CC, the five knobs, MIDI CHANNEL) edit the selected kit cymbal only" + which);
+        // the knobs show the selected kit cymbal's values, and follow a new selection
+        const float volK = h.p->getKitCymbalValue(k, CymbalValue::volumeDb);
+        auto& vol = m.knobParameter(KnobId::volume);
+        c.selectKitCymbal(kNova);
+        c.refresh();
+        const bool shows1 = std::abs(vol.convertFrom0to1(vol.getValue()) - h.p->getKitCymbalValue(kNova, CymbalValue::volumeDb)) < 1e-3f;
+        c.selectKitCymbal(k);
+        c.refresh();
+        check(shows1 && std::abs(vol.convertFrom0to1(vol.getValue()) - volK) < 1e-3f && std::abs(volK) > 0.1f,
+              "the knobs show the selected kit cymbal's values, and follow a new selection");
+        check(h.p->getParameters().size() == 173, "the CYMBAL tab adds no host parameters (173)");
+    }
+    {
+        // hits: the selected kit cymbal's to its page; on the KIT page a kit cymbal played is selected, never a drum
+        c.selectKitCymbal(kNova);
+        c.refresh();
+        const int taken = tab.hitsTaken();
+        h.playMidi({ { 10, noteOn(kNova + 1, h.p->getKitCymbalNote(kNova, kBow), 100) },
+                     { 20, noteOn(kStine + 1, h.p->getKitCymbalNote(kStine, kBow), 100) },
+                     { 30, noteOn(kNova + 1, h.p->getKitCymbalNote(kNova, kBell), 90) } },
+                   512, 256);
+        c.refresh();
+        check(tab.hitsTaken() - taken == 2 && tab.kitCymbal() == kNova, "on the CYMBAL tab the selected kit cymbal's hits go to its page (2 of 3), another's don't");
+        c.showPage(Content::kitPage);
+        const int drum = h.p->selectedDrum();
+        int crashRow = 0;
+        while (crashRow < kCymbalRows && ! cymbalis::rowPlays(h.p->getKitCymbalPreset(kAzCrash), crashRow)) ++crashRow;
+        h.playMidi({ { 10, noteOn(kAzCrash + 1, h.p->getKitCymbalNote(kAzCrash, crashRow), 100) } }, 512, 256);
+        c.refresh();
+        check(h.p->selectedKitCymbal() == kAzCrash && tab.kitCymbal() == kAzCrash && h.p->selectedDrum() == drum,
+              "on the KIT page a kit cymbal played becomes the selected kit cymbal; the selected drum stays");
+    }
 }
 
 int runChecks()
@@ -2633,7 +2889,9 @@ int runChecks()
         }
     }
     cymbalChecks();
+    cymbalHitChecks();
     cymbalMapChecks();
+    cymbalTabChecks();
     std::cout << (failures ? "FAILED: " + std::to_string(failures) : std::string("all passed")) << "\n";
     return failures ? 1 : 0;
 }
@@ -3017,6 +3275,7 @@ int main(int argc, char** argv)
     if (mode == "checks" && argc > 2 && std::string(argv[2]) == "--cymbals")
     {
         cymbalChecks();
+        cymbalHitChecks();
         cymbalMapChecks();
         std::cout << (failures ? "FAILED: " + std::to_string(failures) : std::string("all passed")) << "\n";
         return failures ? 1 : 0;

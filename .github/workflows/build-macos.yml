@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       full_tests:
-        description: "Full tests: pool self-test, paced bench at 1-3 threads, same bits at 1-3 threads, ThreadSanitizer, editor drawing times"
+        description: "Full tests: pool self-test, paced bench at 1-3 threads, same bits at 1-3 threads, ThreadSanitizer, editor drawing times, Cymbalis's UI checks at the pin"
         type: boolean
         default: false
 
@@ -339,3 +339,92 @@ jobs:
       # what the whole-render checks average away (the burst envelope bug, 2026-11-24).
       - name: Burst check against prototype/engine.py
         run: python3 tools/ref_check.py --render build/tools/modalis_render/modalis_render --burst
+
+  # Cymbalis's own checks of the cymbal page the CYMBAL tab hosts (third_party/cymbalis/shared/cymbal_ui;
+  # its docs/CYMBAL_PAGE.md, section 8, "Checks"), at the pin: built from the submodule's own tree as
+  # Cymbalis's CI builds them, with nothing of Modalis's compiled in, arm64 only. Its CymbalPageTest
+  # (the groups with a fake owner), its mouse test through Cymbalis's VST3 and AU (tools/cymbalis_uitest,
+  # with the step list the pinned Cymbalis's workflow gives it, read from there, never copied), and its
+  # hit display timing. Nothing is uploaded. A job of its own, beside the build. On request only (full tests).
+  cymbalis-ui:
+    if: github.event_name == 'workflow_dispatch' && inputs.full_tests
+    runs-on: macos-15
+    timeout-minutes: 75
+    env:
+      XCODE_VERSION: '16.4'
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
+      CYM: third_party/cymbalis
+      CYM_AU_SUBTYPE: Cymb
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Select Xcode ${{ env.XCODE_VERSION }}
+        run: |
+          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
+          xcodebuild -version
+
+      - name: Install Ninja
+        run: brew list ninja >/dev/null 2>&1 || brew install ninja
+
+      - name: Cache JUCE source (Cymbalis's build)
+        uses: actions/cache@v4
+        with:
+          path: .deps-cymbalis
+          key: deps-cymbalis-${{ runner.os }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('third_party/cymbalis/CMakeLists.txt') }}
+
+      - name: Compiler cache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ${{ runner.os }}-cymbalis-ui
+
+      - name: Build Cymbalis's plugin and UI tests at the pin
+        run: |
+          set -o pipefail
+          cmake -S "$CYM" -B build-cymui -G Ninja -DCMAKE_BUILD_TYPE=${BUILD_TYPE} -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DFETCHCONTENT_BASE_DIR="${GITHUB_WORKSPACE}/.deps-cymbalis" \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build build-cymui --target Cymbalis_VST3 Cymbalis_AU CymbalisUiTest CymbalPageTest --parallel
+          echo "UITEST=$GITHUB_WORKSPACE/build-cymui/CymbalisUiTest_artefacts/${BUILD_TYPE}/CymbalisUiTest.app/Contents/MacOS/CymbalisUiTest" >> "$GITHUB_ENV"
+          echo "CYM_VST3=$GITHUB_WORKSPACE/build-cymui/Cymbalis_artefacts/${BUILD_TYPE}/VST3/Cymbalis.vst3" >> "$GITHUB_ENV"
+          echo "CYM_AU=$GITHUB_WORKSPACE/build-cymui/Cymbalis_artefacts/${BUILD_TYPE}/AU/Cymbalis.component" >> "$GITHUB_ENV"
+
+      - name: Cymbal page with a fake owner (CymbalPageTest)
+        timeout-minutes: 2
+        working-directory: third_party/cymbalis
+        run: |
+          set -o pipefail
+          "$GITHUB_WORKSPACE/build-cymui/CymbalPageTest_artefacts/${BUILD_TYPE}/CymbalPageTest" resources/ui/Carlito-Regular.ttf | tee cymbalpage.txt
+          { echo "### Cymbalis's cymbal page with a fake owner (at the pin)"; echo; cat cymbalpage.txt; } >> "$GITHUB_STEP_SUMMARY"
+          rm cymbalpage.txt
+
+      - name: Sign and install Cymbalis's AU
+        run: |
+          for B in "$CYM_VST3" "$CYM_AU"; do codesign --force --deep --sign - "$B"; done
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R "$CYM_AU" ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 2
+          auval -v $AU_TYPE $CYM_AU_SUBTYPE $AU_MANUFACTURER > auval.txt || { tail -20 auval.txt; exit 1; }
+          tail -3 auval.txt
+
+      - name: Cymbalis's mouse test (VST3 and AU)
+        timeout-minutes: 30
+        run: |
+          STEPS=$(sed -n 's/^ *STEPS="\(.*\)"$/\1/p' "$CYM/.github/workflows/build-macos.yml" | head -1)
+          [ -n "$STEPS" ] || { echo "::error::no step list in the pinned Cymbalis's workflow"; exit 1; }
+          echo "$(echo $STEPS | wc -w) steps"
+          echo "--- VST3 ---"
+          "$UITEST" "$CYM_VST3" $STEPS
+          echo "--- AU ---"
+          "$UITEST" AU $STEPS
+
+      - name: Cymbalis's hit display timing
+        timeout-minutes: 20
+        run: |
+          set -o pipefail
+          "$UITEST" hits | tee hits.txt
+          { echo "### Cymbalis's hit display timing (at the pin)"; echo '```'; cat hits.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
