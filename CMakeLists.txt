@@ -47,6 +47,12 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(JUCE)
 
+# The cymbal page as shared components, from the same submodule (shared/cymbal_ui:
+# cymbalis_cymbal_ui; Cymbalis's docs/CYMBAL_PAGE.md): after shared/cymbal, whose instrument layer
+# it needs, and after JUCE. An INTERFACE library: its sources compile inside the target that links
+# it (the plugin, below), with that target's JUCE modules and flags, as in Cymbalis's own build.
+add_subdirectory(third_party/cymbalis/shared/cymbal_ui)
+
 if(APPLE)
     set(MODALIS_FORMATS VST3 AU)
 else()
@@ -181,6 +187,7 @@ target_link_libraries(Modalis
     PRIVATE
         ModalisBinaryData
         modalis_engine
+        cymbalis_cymbal_ui # the cymbal page's sources (shared/cymbal_ui), before the instrument layer it needs
         cymbalis_instrument # the cymbals (it links cymbalis_fast, Cymbalis's engine)
         juce::juce_audio_utils
     PUBLIC
