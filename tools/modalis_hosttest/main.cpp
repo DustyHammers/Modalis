@@ -360,9 +360,26 @@ void cymbalChecks()
             }
             in.endBlock();
         }
-        check(y == dL && yR == dR && peak(y) > 0.01,
-              "20\" MEDIUM NOVA RIDE (kit cymbal 1, channel 1) through processBlock at 0 dB, centre, Main Volume 0 dB: bit for bit the "
-              "instrument's own output (peak " + juce::String(peak(y), 3) + ")");
+        // Main Volume's default as the host reads it (0 dB, through the parameter's normalised range,
+        // which on some platforms lands a hair off 0 dB): the cymbal goes out x its gain, as the drums do
+        const float mainDb = h.p->params.getRawParameterValue("main_volume")->load();
+        const float mainGain = (float) std::pow(10.0, mainDb / 20.0);
+        bool same = peak(y) > 0.01;
+        size_t first = SIZE_MAX;
+        double worst = 0;
+        for (size_t i = 0; i < (size_t) n; ++i)
+        {
+            const float l = dL[i] * mainGain, r = dR[i] * mainGain;
+            if (y[i] != l || yR[i] != r)
+            {
+                same = false;
+                if (first == SIZE_MAX) first = i;
+                worst = std::max(worst, (double) std::max(std::fabs(y[i] - l), std::fabs(yR[i] - r)));
+            }
+        }
+        check(same, "20\" MEDIUM NOVA RIDE (kit cymbal 1, channel 1) through processBlock at 0 dB, centre: bit for bit the instrument's own "
+                    "output x Main Volume (" + juce::String(mainDb, 9) + " dB, gain " + juce::String(mainGain, 9) + "; peak " + juce::String(peak(y), 3)
+                    + (same ? juce::String(")") : "; first difference at sample " + juce::String((juce::int64) first) + ", largest " + juce::String(worst, 12) + ")"));
 
         Host g(sr, blk);
         g.p->setKitCymbalValue(kNova, CymbalValue::volumeDb, -6.0f);
