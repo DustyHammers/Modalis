@@ -76,10 +76,6 @@ const void* findCymbalPack(const std::string& packName, std::size_t& size)
     return nullptr;
 }
 
-bool presetHasPedal(int preset)
-{
-    return preset >= 0 && preset < cymbalis::kNumPresets && cymbalis::kPresets[(size_t) preset].pedal;
-}
 } // namespace
 
 // Builds the kit cymbals' next cymbals and frees retired ones (each instrument's loaderTick), off
@@ -359,7 +355,11 @@ TympanisProcessor::TympanisProcessor()
     // the ten instruments share (one copy of each bake). A preset that fails to load plays nothing
     // and keeps its error (getKitCymbalPresetError).
     cymbalLibrary = cymbalis::PresetLibrary::load(findCymbalPack);
-    for (auto& c : cymbals) c.instrument = std::make_unique<cymbalis::CymbalInstrument>(cymbalLibrary);
+    for (auto& c : cymbals)
+    {
+        c.instrument = std::make_unique<cymbalis::CymbalInstrument>(cymbalLibrary);
+        c.noteMap = std::make_unique<cymbalis::NoteMap>(*c.instrument);
+    }
     resetKitCymbals();
     for (auto& c : cymbals)
         if (const int k = c.preset.load(); k >= 0) c.instrument->setPreset(k); // built at prepareToPlay
@@ -563,30 +563,15 @@ void TympanisProcessor::applyParameters()
     if (! juce::exactlyEqual(b, lastBuzz)) { kit.setSnareBuzz(kBuzzScale * b); lastBuzz = b; }
 }
 
-// The note rule's rows: the drums' (kRows, 0 .. 24), then each kit cymbal's (25 + 6 k + row).
-std::atomic<int>& TympanisProcessor::anyRowNote(int row)
-{
-    if (row < kCymbalRowBase) return rowNotes[(size_t) row];
-    const int c = row - kCymbalRowBase;
-    return cymbals[(size_t) (c / kCymbalRows)].notes[(size_t) (c % kCymbalRows)];
-}
-
-int TympanisProcessor::anyRowChannel(int row) const
-{
-    if (row < kCymbalRowBase) return drumChannels[(size_t) kRows[(size_t) row].drum].load();
-    return cymbals[(size_t) ((row - kCymbalRowBase) / kCymbalRows)].channel.load();
-}
-
-// A note on a channel belongs to at most one row, the drums' and the kit cymbals' together (Kris,
-// 2026-12-08); a kit cymbal switched off keeps its notes, and they count.
+// A note on a channel belongs to at most one drum row (the kit cymbals' notes are Cymbalis's, apart).
 void TympanisProcessor::clearClashes(int keepRow)
 {
-    const int note = anyRowNote(keepRow).load();
+    const int note = rowNotes[(size_t) keepRow].load();
     if (note < 0) return;
-    const int ch = anyRowChannel(keepRow);
-    for (int r = 0; r < kAllRows; ++r)
-        if (r != keepRow && anyRowNote(r).load() == note && anyRowChannel(r) == ch)
-            anyRowNote(r).store(kNoteNone);
+    const int ch = drumChannels[(size_t) kRows[(size_t) keepRow].drum].load();
+    for (size_t r = 0; r < kRows.size(); ++r)
+        if ((int) r != keepRow && rowNotes[r].load() == note && drumChannels[(size_t) kRows[r].drum].load() == ch)
+            rowNotes[r].store(kNoteNone);
 }
 
 void TympanisProcessor::setRowNote(int row, int note)
@@ -600,9 +585,8 @@ void TympanisProcessor::setMidiChannel(int ch)
 {
     ch = juce::jlimit(1, 16, ch);
     midiChannel.store(ch);
-    for (auto& c : drumChannels) c.store(ch);
-    for (auto& c : cymbals) c.channel.store(ch);                     // the kit cymbals too (Kris, 2026-12-08)
-    for (int r = 0; r < kAllRows; ++r) clearClashes(r);              // in row order: the first keeps a note
+    for (auto& c : drumChannels) c.store(ch);                        // the drums only: each kit cymbal has its own (Kris, 2026-12-08)
+    for (size_t r = 0; r < kRows.size(); ++r) clearClashes((int) r); // in row order: the first keeps a note
 }
 
 void TympanisProcessor::setDrumChannel(int drum, int ch)
@@ -612,15 +596,11 @@ void TympanisProcessor::setDrumChannel(int drum, int ch)
         if (kRows[r].drum == drum) clearClashes((int) r);              // the drum moved keeps its notes
 }
 
-// A preset chosen starts at its own default sticks (the rows are its rows); the chain switch, the
-// notes and the five values stay the kit cymbal's.
+// A preset chosen keeps the kit cymbal's note map (its notes, its sticks per preset), its chain
+// switches per preset and its five values, as a preset chosen in Cymbalis does.
 void TympanisProcessor::setKitCymbalPreset(int k, int preset)
 {
-    auto& c = cymbals[(size_t) k];
-    preset = preset < 0 ? -1 : juce::jlimit(0, cymbalis::kNumPresets - 1, preset);
-    if (c.preset.exchange(preset) == preset) return;
-    for (size_t r = 0; r < (size_t) kCymbalRows; ++r)
-        c.sticks[r].store((int) cymbalis::kPresets[(size_t) std::max(0, preset)].slots[r].defaultStick);
+    cymbals[(size_t) k].preset.store(preset < 0 ? -1 : juce::jlimit(0, cymbalis::kNumPresets - 1, preset));
 }
 
 juce::String TympanisProcessor::getKitCymbalPresetError(int k) const
@@ -629,36 +609,39 @@ juce::String TympanisProcessor::getKitCymbalPresetError(int k) const
     return preset < 0 ? juce::String() : juce::String(cymbals[(size_t) k].instrument->presetError(preset));
 }
 
-void TympanisProcessor::setKitCymbalChannel(int k, int ch)
+int TympanisProcessor::getKitCymbalNote(int k, int row) const
 {
-    cymbals[(size_t) k].channel.store(juce::jlimit(1, 16, ch));
-    for (int r = 0; r < kCymbalRows; ++r) clearClashes(kCymbalRowBase + k * kCymbalRows + r); // it keeps its notes
+    return cymbals[(size_t) k].noteMap->slotNote(notePreset(k), row);
 }
 
 void TympanisProcessor::setKitCymbalNote(int k, int row, int note)
 {
-    auto& n = cymbals[(size_t) k].notes[(size_t) row];
-    if (note < 0) { n.store(kNoteNone); return; }
-    n.store(juce::jlimit(0, 127, note));
-    clearClashes(kCymbalRowBase + k * kCymbalRows + row);
+    cymbals[(size_t) k].noteMap->setSlotNote(notePreset(k), row, note < 0 ? -1 : note);
 }
 
-// As Cymbalis's note map: TIP or SHOULDER, on a row its preset (or, with none, the first preset)
-// offers the choice on; anything else changes nothing.
+cymbalis::Stick TympanisProcessor::getKitCymbalStick(int k, int row) const
+{
+    return cymbals[(size_t) k].noteMap->slotStick(notePreset(k), row);
+}
+
+// As Cymbalis's note map: TIP or SHOULDER, on a row its preset offers the choice on, kept for that preset.
 void TympanisProcessor::setKitCymbalStick(int k, int row, cymbalis::Stick stick)
 {
-    const int preset = std::max(0, cymbals[(size_t) k].preset.load());
-    if (stick != cymbalis::Stick::none && cymbalis::hasStickChoice(preset, row))
-        cymbals[(size_t) k].sticks[(size_t) row].store((int) stick);
+    cymbals[(size_t) k].noteMap->setSlotStick(notePreset(k), row, stick);
 }
 
-// A kit cymbal plays one preset at a time, and its chain switch is the switch of whichever preset
-// its instrument plays (the instrument keeps one per preset): set on all of them.
+bool TympanisProcessor::getKitCymbalChain(int k) const
+{
+    const auto& in = *cymbals[(size_t) k].instrument;
+    const int preset = cymbals[(size_t) k].preset.load();
+    return preset >= 0 && in.presetHasChain(preset) && in.chainOn(preset);
+}
+
+// As in Cymbalis, each preset keeps its own switch (the instrument holds one per preset).
 void TympanisProcessor::setKitCymbalChain(int k, bool on)
 {
-    auto& c = cymbals[(size_t) k];
-    c.chain.store(on);
-    for (int p = 0; p < cymbalis::kNumPresets; ++p) c.instrument->setChainOn(p, on);
+    const int preset = cymbals[(size_t) k].preset.load();
+    if (preset >= 0) cymbals[(size_t) k].instrument->setChainOn(preset, on);
 }
 
 void TympanisProcessor::setKitCymbalValue(int k, CymbalValue v, float x)
@@ -667,26 +650,30 @@ void TympanisProcessor::setKitCymbalValue(int k, CymbalValue v, float x)
     cymbals[(size_t) k].values[(size_t) v].store(juce::jlimit(info.min, info.max, std::isfinite(x) ? x : info.def));
 }
 
+// The default kit cymbals: each with Cymbalis's defaults (a new note map's notes, sticks and pedal
+// CC, every chain off) on its own channel (KitCymbals.h), its five values at their defaults.
 void TympanisProcessor::resetKitCymbals()
 {
     for (size_t k = 0; k < cymbals.size(); ++k)
     {
         const auto& info = kKitCymbals[k];
         auto& c = cymbals[k];
+        auto& nm = *c.noteMap;
         c.on.store(info.on);
         c.preset.store(cymbalPresetIndex(info.preset));
-        c.channel.store(kDefaultMidiChannel);
-        const int stickPreset = std::max(0, c.preset.load());
-        for (size_t r = 0; r < (size_t) kCymbalRows; ++r)
-        {
-            c.notes[r].store(info.notes[r]);
-            c.sticks[r].store((int) cymbalis::kPresets[(size_t) stickPreset].slots[r].defaultStick);
-        }
-        setKitCymbalChain((int) k, false);
+        nm.cancelMidiLearn();
+        nm.setMidiChannel(info.channel);
+        nm.setPedalCc(kDefaultPedalCc);
+        for (int p = 0; p < cymbalis::kNumPresets; ++p)
+            for (int r = 0; r < kCymbalRows; ++r)
+            {
+                nm.setSlotNote(p, r, cymbalis::defaultNote(p, r));
+                if (cymbalis::hasStickChoice(p, r)) nm.setSlotStick(p, r, cymbalis::kPresets[(size_t) p].slots[(size_t) r].defaultStick);
+            }
+        for (int p = 0; p < cymbalis::kNumPresets; ++p)
+            if (c.instrument->presetHasChain(p)) c.instrument->setChainOn(p, false);
         for (size_t v = 0; v < kCymbalValues.size(); ++v) c.values[v].store(kCymbalValues[v].def);
     }
-    pedalCc.store(kDefaultPedalCc);
-    for (int r = 0; r < kAllRows; ++r) clearClashes(r);
 }
 
 juce::String TympanisProcessor::mapToJson() const
@@ -946,33 +933,25 @@ void TympanisProcessor::renderKitCymbal(KitCymbal& c, const juce::MidiBuffer& mi
     const int chosen = c.preset.load();
     if (c.waitPreset && in.playingPreset() == chosen) c.waitPreset = false;
     const bool strikes = playing && ! c.waitPreset;
-    // the pedal goes to a kit cymbal playing a preset with a pedal (the hi-hat), as it is chosen or plays
-    const bool pedal = playing && (presetHasPedal(in.presetIndex()) || presetHasPedal(in.playingPreset()));
-    const int channel = c.channel.load(), cc = pedalCc.load();
+    // Its MIDI exactly as Cymbalis's (its own note map): the note-ons on its channel strike every row
+    // of its preset on that note (MIDI learn first), the pedal CC on any channel moves the pedal. While
+    // it fades out after being switched off nothing reaches it; while it waits for its preset to be
+    // built the pedal does (the new cymbal takes the pedal where it is) and the notes don't.
+    auto& nm = *c.noteMap;
+    nm.beginBlock();
     for (const auto meta : midi)
     {
         // raw bytes, as Cymbalis's shell reads them (a long sysex event never allocates): note-ons with
         // a velocity above 0 and control changes count, note-offs and the rest do nothing to cymbals.
         // An event at or past the block's end lands at its end, as the drums' do.
-        if (meta.numBytes < 3) continue;
+        if (meta.numBytes < 3 || ! playing) continue;
         const int at = juce::jlimit(0, total, meta.samplePosition) - from;
         if (at < 0 || at > len || (at == len && from + len < total)) continue;
         const juce::uint8* d = meta.data;
         if ((d[0] & 0xf0) == 0xb0)
-        {
-            // the hi-hat pedal's CC, on every channel (exactly as Cymbalis)
-            if (pedal && (d[1] & 0x7f) == cc) in.setPedal(d[2] & 0x7f, at);
-        }
-        else if ((d[0] & 0xf0) == 0x90 && d[2] != 0 && strikes && (d[0] & 0x0f) + 1 == channel)
-        {
-            const int note = d[1] & 0x7f;
-            for (size_t r = 0; r < (size_t) kCymbalRows; ++r)
-                if (c.notes[r].load() == note)
-                {
-                    in.strikeRow((int) r, (cymbalis::Stick) c.sticks[r].load(), (d[2] & 0x7f) / 127.0, at);
-                    break;                                                   // a note on a channel has at most one row
-                }
-        }
+            nm.controlChange(d[1] & 0x7f, d[2] & 0x7f, at);
+        else if ((d[0] & 0xf0) == 0x90 && (d[2] & 0x7f) != 0 && strikes)
+            nm.noteOn((d[0] & 0x0f) + 1, d[1] & 0x7f, d[2] & 0x7f, at);
     }
     // no cymbal playing: silence, cleared through the buffer, as Cymbalis's shell does
     if (! in.isPlaying()) block.clear(0, len);
@@ -1138,7 +1117,7 @@ void TympanisProcessor::setStateInformation(const void* data, int sizeInBytes)
     // the kit cymbals (a session from before them: the default kit cymbals), then the note rule over
     // every row, the drums' first, so a drum keeps a note a cymbal row shares with it
     readKitCymbals(root);
-    for (int r = 0; r < kAllRows; ++r) clearClashes(r);
+    for (size_t r = 0; r < kRows.size(); ++r) clearClashes((int) r);
     const auto ui = root.getChildWithName("Editor");
     if (ui.isValid())
     {
@@ -1155,94 +1134,71 @@ void TympanisProcessor::setStateInformation(const void* data, int sizeInBytes)
     }
 }
 
-// The kit cymbals in the session: a KitCymbals element beside the drums' MidiMap, with the pedal CC
-// and a Cymbal element per kit cymbal: on, its preset's id (empty: none), its channel, its rows'
-// notes (note_BELL ... note_RIM, -1 none), its sticks (stick_BELL ..., TIP or SHOULDER, the rows
-// with a choice), its chain switch and its five values under Cymbalis's parameter IDs.
+// The kit cymbals in the session: a KitCymbals element beside the drums' MidiMap, with a Cymbal
+// element per kit cymbal: its key, on, then its settings exactly as Cymbalis saves its own on its
+// session's Session element (cymbalis::session::toAttributes: preset, midiChannel, pedalCc, note_...,
+// stick_..., chain_<id> when on; the tuning aside: each preset plays its bake's), the preset left out
+// when the kit cymbal has none, then its five values under Cymbalis's parameter IDs.
 void TympanisProcessor::writeKitCymbals(juce::ValueTree& root) const
 {
     juce::ValueTree all("KitCymbals");
-    all.setProperty("pedal_cc", pedalCc.load(), nullptr);
     for (size_t k = 0; k < cymbals.size(); ++k)
     {
         const auto& c = cymbals[k];
         juce::ValueTree t("Cymbal");
         t.setProperty("key", kKitCymbals[k].key, nullptr);
         t.setProperty("on", c.on.load() ? 1 : 0, nullptr);
+        auto state = cymbalis::session::capture(*c.instrument, *c.noteMap);
         const int preset = c.preset.load();
-        t.setProperty("preset", preset >= 0 ? cymbalis::kPresets[(size_t) preset].id : "", nullptr);
-        t.setProperty("channel", c.channel.load(), nullptr);
-        for (size_t r = 0; r < (size_t) kCymbalRows; ++r)
-            t.setProperty(juce::String("note_") + cymbalis::kSlots[r].label, c.notes[r].load(), nullptr);
-        for (size_t r = 0; r < (size_t) kCymbalRows; ++r)
-            if (const auto st = (cymbalis::Stick) c.sticks[r].load(); st != cymbalis::Stick::none)
-                t.setProperty(juce::String("stick_") + cymbalis::kSlots[r].label, cymbalis::stickName(st), nullptr);
-        t.setProperty("chain", c.chain.load() ? 1 : 0, nullptr);
+        state.preset = std::max(0, preset);          // the kit cymbal's chosen preset, not the one its instrument parks on
+        for (const auto& a : cymbalis::session::toAttributes(state))
+            if (a.name != "preset" || preset >= 0)
+                t.setProperty(juce::Identifier(a.name), juce::String(a.value), nullptr);
         for (size_t v = 0; v < kCymbalValues.size(); ++v) t.setProperty(kCymbalValues[v].key, c.values[v].load(), nullptr);
         all.appendChild(t, nullptr);
     }
     root.appendChild(all, nullptr);
 }
 
-// Back from the session, each value through its setter (kept in range). A session from before the
-// kit cymbals, or a kit cymbal it lacks, takes the defaults. A preset id is read with Cymbalis's
-// fall-backs, by its own function (cymbalis::session::fromAttributes, given the values as Cymbalis
-// would have saved them for that preset): a former preset id (kFormerPresets) opens the preset in
-// its place with the kit cymbal's sticks; an id the plugin does not know opens the first preset,
-// its sticks and chain switch passed over. The kit cymbal's notes are kept either way.
+// Back from the session. A session from before the kit cymbals, or a kit cymbal it lacks, takes the
+// defaults. The settings are read by Cymbalis's own function (cymbalis::session::fromAttributes),
+// with its fall-backs: a missing value takes its default; a former preset id (kFormerPresets) opens
+// the preset in its place with the old id's notes and sticks; an unknown id opens the first preset,
+// its sticks and chain switch passed over. They are set as cymbalis::session::apply sets them, the
+// preset aside (the kit cymbal's own, which the audio thread hands to its instrument).
 void TympanisProcessor::readKitCymbals(const juce::ValueTree& root)
 {
     resetKitCymbals();
     const auto all = root.getChildWithName("KitCymbals");
     if (! all.isValid()) return;
-    setPedalCc((int) all.getProperty("pedal_cc", kDefaultPedalCc));
     for (size_t k = 0; k < cymbals.size(); ++k)
     {
         const auto t = all.getChildWithProperty("key", kKitCymbals[k].key);
         if (! t.isValid() || ! t.hasType("Cymbal")) continue;
         auto& c = cymbals[k];
-        const int ki = (int) k;
-        const juce::String id = t.getProperty("preset", "").toString();
-        int preset = -1;
-        std::array<cymbalis::Stick, kCymbalRows> sticks {};
-        bool chain = (int) t.getProperty("chain", 0) != 0;
-        const auto stickText = [&t](size_t r) { return t.getProperty(juce::String("stick_") + cymbalis::kSlots[r].label, "").toString(); };
-        if (id.isNotEmpty())
+        auto& nm = *c.noteMap;
+        cymbalis::SessionAttributes a;
+        for (int i = 0; i < t.getNumProperties(); ++i)
         {
-            cymbalis::SessionAttributes a;
-            a.push_back({ "preset", id.toStdString() });
-            for (size_t r = 0; r < (size_t) kCymbalRows; ++r)
-                if (const auto st = stickText(r); st.isNotEmpty())
-                    // Cymbalis's key for this row's stick in that preset (cymbalis::session::stickKey):
-                    // the first preset's without its id
-                    a.push_back({ std::string("stick_") + (id == cymbalis::kPresets[0].id ? std::string() : id.toStdString() + "_")
-                                      + cymbalis::kSlots[r].label,
-                                  st.toStdString() });
-            if (chain) a.push_back({ "chain_" + id.toStdString(), "1" });
-            const auto read = cymbalis::session::fromAttributes(a);
-            preset = read.preset;
-            for (size_t r = 0; r < (size_t) kCymbalRows; ++r) sticks[r] = read.sticks[(size_t) preset][r];
-            chain = read.chainOn[(size_t) preset];
+            const auto name = t.getPropertyName(i);
+            a.push_back({ name.toString().toStdString(), t.getProperty(name).toString().toStdString() });
         }
-        else
-            // no preset: the sticks as saved (else the first preset's defaults) and the chain switch as saved
-            for (size_t r = 0; r < (size_t) kCymbalRows; ++r)
-            {
-                const auto st = stickText(r);
-                sticks[r] = st == "TIP" ? cymbalis::Stick::tip : st == "SHOULDER" ? cymbalis::Stick::shoulder
-                                                                                : cymbalis::kPresets[0].slots[r].defaultStick;
-            }
-        setKitCymbalPreset(ki, preset);
-        c.channel.store(juce::jlimit(1, 16, (int) t.getProperty("channel", kDefaultMidiChannel)));
-        for (size_t r = 0; r < (size_t) kCymbalRows; ++r)
-        {
-            const int note = (int) t.getProperty(juce::String("note_") + cymbalis::kSlots[r].label, kKitCymbals[k].notes[r]);
-            c.notes[r].store(note < 0 ? kNoteNone : juce::jlimit(0, 127, note));   // the note rule after every row is read
-            c.sticks[r].store((int) sticks[r]);
-        }
-        setKitCymbalChain(ki, chain);
+        const auto s = cymbalis::session::fromAttributes(a);
+        nm.setMidiChannel(s.midiChannel);
+        nm.setPedalCc(s.pedalCc);
+        for (int r = 0; r < kCymbalRows; ++r) nm.setSlotNote(0, r, s.notes[(size_t) cymbalis::noteSet(0)][(size_t) r]);
+        for (int p = 0; p < cymbalis::kNumPresets; ++p)
+            if (cymbalis::kPresets[(size_t) p].ownNotes)
+                for (int r = 0; r < kCymbalRows; ++r) nm.setSlotNote(p, r, s.notes[(size_t) cymbalis::noteSet(p)][(size_t) r]);
+        for (int p = 0; p < cymbalis::kNumPresets; ++p)
+            for (int r = 0; r < kCymbalRows; ++r)
+                if (cymbalis::hasStickChoice(p, r))
+                    nm.setSlotStick(p, r, s.sticks[(size_t) p][(size_t) r] == cymbalis::Stick::tip ? cymbalis::Stick::tip : cymbalis::Stick::shoulder);
+        for (int p = 0; p < cymbalis::kNumPresets; ++p)
+            if (c.instrument->presetHasChain(p)) c.instrument->setChainOn(p, s.chainOn[(size_t) p]);
+        setKitCymbalPreset((int) k, t.hasProperty("preset") ? s.preset : -1);
         for (size_t v = 0; v < kCymbalValues.size(); ++v)
-            setKitCymbalValue(ki, (CymbalValue) v, (float) t.getProperty(kCymbalValues[v].key, kCymbalValues[v].def));
+            setKitCymbalValue((int) k, (CymbalValue) v, (float) t.getProperty(kCymbalValues[v].key, kCymbalValues[v].def));
         c.on.store((int) t.getProperty("on", kKitCymbals[k].on ? 1 : 0) != 0);
     }
 }

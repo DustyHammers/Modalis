@@ -1,12 +1,14 @@
 // KitCymbals.h — the kit cymbals: Cymbalis's cymbals playing in Modalis's kit (plan step 3; Kris,
 // 2026-12-08). Each kit cymbal is one cymbalis::CymbalInstrument, all of them sharing one preset
-// library (third_party/cymbalis, docs/INSTRUMENT.md there). A kit cymbal is on or off, and an on
-// kit cymbal plays one of Cymbalis's presets; both are session state, as are its channel, the note
-// of each of its rows, its sticks, its sizzle-chain switch and its five values (docs/PLUGIN.md,
-// "The kit cymbals").
+// library (third_party/cymbalis, docs/INSTRUMENT.md there), and its MIDI works exactly as in
+// Cymbalis: each has its own cymbalis::NoteMap (Cymbalis's default notes, a note per row of each
+// note set, MIDI learn, the hi-hat pedal's CC read on every channel, the sticks per preset) on its
+// own MIDI channel. A kit cymbal is on or off, and an on kit cymbal plays one of Cymbalis's presets;
+// these, its note map's settings, its sizzle-chain switches and its five values are session state
+// (docs/PLUGIN.md, "The kit cymbals").
 //
 // Names: in Cymbalis a "slot" is a row (BELL, BOW, EDGE, BELL2, BOW2, RIM: cymbalis::kSlots); in
-// Modalis the kit's cymbal positions (hi-hat, crash 1, ...) are kit cymbals.
+// Modalis the kit's cymbal positions are kit cymbals.
 #pragma once
 
 #include "KitMap.h"
@@ -23,32 +25,33 @@ constexpr int kCymbalRows = cymbalis::kNumSlots; // BELL, BOW, EDGE, BELL2, BOW2
 
 struct KitCymbalInfo
 {
-    const char* key;      // saved-state key
-    const char* name;     // display name
-    const char* preset;   // its default preset (a cymbalis::kPresets id), nullptr: none
-    bool on;              // on by default
-    std::array<int, kCymbalRows> notes; // default note of each row (kNoteNone: none), on the kit channel
+    const char* key;    // saved-state key
+    const char* preset; // its default preset (a cymbalis::kPresets id), nullptr: none
+    bool on;            // on by default
+    int channel;        // its default MIDI channel
 };
 
-// The default kit, on General MIDI's cymbal notes, every kit cymbal on the kit channel (10) (Kris,
-// 2026-12-08). A row the table doesn't list has no note. GM 44 (pedal hi-hat) and 55 (splash) stay
-// free. 20" PAPER-THIN RIDE, 22" RAVEN MEDIUM-THIN RIDE and 24" EXTRA PAPER-THIN RIDE can be
-// chosen for any kit cymbal. Rows: BELL, BOW (the hi-hat shows it as TIP), EDGE, BELL2, BOW2, RIM.
+// The default kit (Kris, 2026-12-08): all nine presets, one per kit cymbal in Cymbalis's preset
+// order, on channels 1-9 in kit order; kit cymbal 10 empty (no preset, off) on Cymbalis's default
+// channel (16). The drums stay on channel 10. Every kit cymbal starts with Cymbalis's default
+// notes (BELL 60, BOW 62, EDGE 64, BELL2 61, BOW2 63, RIM 65; the hi-hat its own), so each needs a
+// channel of its own.
+static_assert(cymbalis::kNumPresets == 9, "the default kit has one kit cymbal per preset");
 constexpr std::array<KitCymbalInfo, kNumKitCymbals> kKitCymbals { {
-    { "hihat",    "Hi-hat",    "hihat",           true,  { kNoteNone, 42, 46, kNoteNone, kNoteNone, kNoteNone } },
-    { "crash1",   "Crash 1",   "azcrash",         true,  { kNoteNone, kNoteNone, 49, kNoteNone, kNoteNone, kNoteNone } },
-    { "crash2",   "Crash 2",   "crash18",         true,  { kNoteNone, kNoteNone, 57, kNoteNone, kNoteNone, kNoteNone } },
-    { "ride",     "Ride",      "nova_ride",       true,  { 53, 51, 59, kNoteNone, kNoteNone, kNoteNone } },
-    { "china",    "China",     "swish",           true,  { kNoteNone, kNoteNone, 52, kNoteNone, kNoteNone, kNoteNone } },
-    { "ride2",    "Ride 2",    "stine_flat_ride", false, { kNoteNone, kNoteNone, kNoteNone, kNoteNone, kNoteNone, kNoteNone } },
-    { "cymbal7",  "Cymbal 7",  nullptr,           false, { kNoteNone, kNoteNone, kNoteNone, kNoteNone, kNoteNone, kNoteNone } },
-    { "cymbal8",  "Cymbal 8",  nullptr,           false, { kNoteNone, kNoteNone, kNoteNone, kNoteNone, kNoteNone, kNoteNone } },
-    { "cymbal9",  "Cymbal 9",  nullptr,           false, { kNoteNone, kNoteNone, kNoteNone, kNoteNone, kNoteNone, kNoteNone } },
-    { "cymbal10", "Cymbal 10", nullptr,           false, { kNoteNone, kNoteNone, kNoteNone, kNoteNone, kNoteNone, kNoteNone } },
+    { "cymbal1", "nova_ride", true, 1 },
+    { "cymbal2", "stine_flat_ride", true, 2 },
+    { "cymbal3", "hammered_thin_ride", true, 3 },
+    { "cymbal4", "swish", true, 4 },
+    { "cymbal5", "raven", true, 5 },
+    { "cymbal6", "paperthin", true, 6 },
+    { "cymbal7", "azcrash", true, 7 },
+    { "cymbal8", "crash18", true, 8 },
+    { "cymbal9", "hihat", true, 9 },
+    { "cymbal10", nullptr, false, cymbalis::kDefaultMidiChannel },
 } };
 
 // The hi-hat pedal's CC (exactly as Cymbalis: the mod wheel by default, any CC can be chosen,
-// read on every channel); session state.
+// read on every channel), one per kit cymbal (its note map's); session state.
 constexpr int kDefaultPedalCc = cymbalis::kDefaultPedalCc;
 
 // A preset's index in cymbalis::kPresets by its id, or -1 (nullptr or not a preset).
