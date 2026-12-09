@@ -1,6 +1,6 @@
 # Modalis — rules for Claude Code
 
-Modalis (named Tympanis until 2026-12-08; the repo was renamed with it) is a physically modelled drum instrument (macOS VST3 + AU, JUCE 7.0.12): the TAMA Starclassic Maple Simon Phillips kit as modal resonator models derived from the Clavia ddrum4 SP sounds. It is built like Cymbalis (github.com/DustyHammers/Cymbalis), whose cymbals it plays (Kris, 2026-12-07; the kit cymbals, `docs/PLUGIN.md`): the drum engine and drum UI are changed here only; cymbal changes are made in Cymbalis, never here. **No samples: no recorded audio anywhere in the engine or the models.** Kris judges the sound by ear.
+Modalis (named Tympanis until 2026-12-08; the repo was renamed with it) is a physically modelled drum instrument (macOS VST3 + AU, JUCE 7.0.12): the TAMA Maple Simon Phillips kit as modal resonator models derived from the Clavia ddrum4 SP sounds. It is built like Cymbalis (github.com/DustyHammers/Cymbalis), whose cymbals it plays (Kris, 2026-12-07; the kit cymbals, `docs/PLUGIN.md`): the drum engine and drum UI are changed here only; cymbal changes are made in Cymbalis, never here. **No samples: no recorded audio anywhere in the engine or the models.** Kris judges the sound by ear.
 
 ## Standing rules
 
