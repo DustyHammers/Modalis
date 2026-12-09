@@ -34,6 +34,44 @@ juce::String percentText(float v, int) { return juce::String(juce::roundToInt(v 
 
 juce::String pid(size_t d, const char* what) { return juce::String(kDrums[d].key) + "_" + what; }
 
+// A MIDI map's format tag and version (docs/PLUGIN.md, "MIDI maps"): 2 since the kit cymbals are in it.
+constexpr const char* kMapFormat = "Modalis MIDI map";
+constexpr int kMapVersion = 2;
+
+// The notes a map keeps for a kit cymbal, under Cymbalis's session keys and as Cymbalis saves them
+// (cymbalis::session::toAttributes): every row of the cymbals' shared note set (note_BELL ..
+// note_RIM, preset 0's), then each preset with notes of its own (the hi-hat: note_hihat_BELL ..
+// note_hihat_BOW2), the rows it has. f(preset, row, key).
+template <typename F>
+void forEachMapNote(F&& f)
+{
+    for (int r = 0; r < kCymbalRows; ++r) f(0, r, juce::String(cymbalis::session::noteKey(0, r)));
+    for (int p = 0; p < cymbalis::kNumPresets; ++p)
+        if (cymbalis::kPresets[(size_t) p].ownNotes)
+            for (int r = 0; r < kCymbalRows; ++r)
+                if (cymbalis::rowPlays(p, r)) f(p, r, juce::String(cymbalis::session::noteKey(p, r)));
+}
+
+juce::var noteVar(int note) { return note < 0 ? juce::var() : juce::var(note); }
+
+// The map's "cymbals" part: per kit cymbal (by its key) its channel, pedal CC and notes.
+template <typename Channel, typename PedalCc, typename Note>
+juce::var cymbalsMapVar(Channel&& channel, PedalCc&& pedalCc, Note&& note)
+{
+    auto* all = new juce::DynamicObject();
+    for (int k = 0; k < kNumKitCymbals; ++k)
+    {
+        auto* c = new juce::DynamicObject();
+        c->setProperty("channel", channel(k));
+        c->setProperty("pedal_cc", pedalCc(k));
+        auto* notes = new juce::DynamicObject();
+        forEachMapNote([&](int p, int r, const juce::String& key) { notes->setProperty(key, noteVar(note(k, p, r))); });
+        c->setProperty("notes", juce::var(notes));
+        all->setProperty(kKitCymbals[(size_t) k].key, juce::var(c));
+    }
+    return juce::var(all);
+}
+
 juce::String dbText(float v, int)
 {
     return v <= TympanisProcessor::kLevelMinDb + 1e-3f ? juce::String("-inf") : juce::String(v, 1);
@@ -619,6 +657,16 @@ void TympanisProcessor::setKitCymbalNote(int k, int row, int note)
     cymbals[(size_t) k].noteMap->setSlotNote(notePreset(k), row, note < 0 ? -1 : note);
 }
 
+int TympanisProcessor::getKitCymbalPresetNote(int k, int preset, int row) const
+{
+    return cymbals[(size_t) k].noteMap->slotNote(juce::jlimit(0, cymbalis::kNumPresets - 1, preset), row);
+}
+
+void TympanisProcessor::setKitCymbalPresetNote(int k, int preset, int row, int note)
+{
+    cymbals[(size_t) k].noteMap->setSlotNote(preset, row, note < 0 ? -1 : note);
+}
+
 cymbalis::Stick TympanisProcessor::getKitCymbalStick(int k, int row) const
 {
     return cymbals[(size_t) k].noteMap->slotStick(notePreset(k), row);
@@ -662,25 +710,77 @@ void TympanisProcessor::resetKitCymbals()
         c.on.store(info.on);
         c.preset.store(cymbalPresetIndex(info.preset));
         nm.cancelMidiLearn();
-        nm.setMidiChannel(info.channel);
-        nm.setPedalCc(kDefaultPedalCc);
+        resetKitCymbalMidi((int) k);
         for (int p = 0; p < cymbalis::kNumPresets; ++p)
             for (int r = 0; r < kCymbalRows; ++r)
-            {
-                nm.setSlotNote(p, r, cymbalis::defaultNote(p, r));
                 if (cymbalis::hasStickChoice(p, r)) nm.setSlotStick(p, r, cymbalis::kPresets[(size_t) p].slots[(size_t) r].defaultStick);
-            }
         for (int p = 0; p < cymbalis::kNumPresets; ++p)
             if (c.instrument->presetHasChain(p)) c.instrument->setChainOn(p, false);
         for (size_t v = 0; v < kCymbalValues.size(); ++v) c.values[v].store(kCymbalValues[v].def);
     }
 }
 
+// A kit cymbal's default MIDI (a new note map's, as in Cymbalis): its channel (KitCymbals.h), the
+// pedal on CC 1, Cymbalis's default notes in both note sets.
+void TympanisProcessor::resetKitCymbalMidi(int k)
+{
+    auto& nm = *cymbals[(size_t) k].noteMap;
+    nm.setMidiChannel(kKitCymbals[(size_t) k].channel);
+    nm.setPedalCc(kDefaultPedalCc);
+    for (int p = 0; p < cymbalis::kNumPresets; ++p)
+        for (int r = 0; r < kCymbalRows; ++r)
+            nm.setSlotNote(p, r, cymbalis::defaultNote(p, r));
+}
+
+juce::var TympanisProcessor::kitCymbalsMap() const
+{
+    return cymbalsMapVar([this](int k) { return getKitCymbalChannel(k); },
+                         [this](int k) { return getKitCymbalPedalCc(k); },
+                         [this](int k, int p, int r) { return getKitCymbalPresetNote(k, p, r); });
+}
+
+// A map's "cymbals" part, through the kit cymbals' setters (Cymbalis's ranges: channel 1 .. 16,
+// CC 1 .. 127, notes 0 .. 127). A null note is none. What the part lacks takes its default (a kit
+// cymbal, a value; a version 1 map has no part: every kit cymbal's default MIDI). Each value is set
+// once, so the audio thread never plays a default between the old value and the new.
+void TympanisProcessor::applyKitCymbalsMap(const juce::var& part)
+{
+    for (int k = 0; k < kNumKitCymbals; ++k)
+    {
+        const auto c = part.getProperty(kKitCymbals[(size_t) k].key, juce::var());
+        const auto notes = c.getProperty("notes", juce::var());
+        setKitCymbalChannel(k, (int) c.getProperty("channel", kKitCymbals[(size_t) k].channel));
+        setKitCymbalPedalCc(k, (int) c.getProperty("pedal_cc", kDefaultPedalCc));
+        // every row of each note set: its note in the map where the map has one, else its default
+        for (int p = 0; p < cymbalis::kNumPresets; ++p)
+            if (p == 0 || cymbalis::kPresets[(size_t) p].ownNotes)
+                for (int r = 0; r < kCymbalRows; ++r)
+                {
+                    const auto key = juce::String(cymbalis::session::noteKey(p, r));
+                    const auto n = notes.getProperty(key, noteVar(cymbalis::defaultNote(p, r)));
+                    setKitCymbalPresetNote(k, p, r, n.isVoid() ? -1 : (int) n);
+                }
+    }
+}
+
+// The map as loaded or saved, from a session saved before the kit cymbals were in the maps (a
+// version 1 text): its drums, with the kit cymbals' MIDI as the session opened them, so the PRESET
+// box's " *" shows as it did then.
+juce::String TympanisProcessor::upgradedMapBase(const juce::String& base) const
+{
+    auto v = juce::JSON::parse(base);
+    auto* o = v.getDynamicObject();
+    if (o == nullptr || o->hasProperty("cymbals")) return base;
+    o->setProperty("version", kMapVersion);
+    o->setProperty("cymbals", kitCymbalsMap());
+    return juce::JSON::toString(v);
+}
+
 juce::String TympanisProcessor::mapToJson() const
 {
     auto* root = new juce::DynamicObject();
-    root->setProperty("format", "Modalis MIDI map");
-    root->setProperty("version", 1);
+    root->setProperty("format", kMapFormat);
+    root->setProperty("version", kMapVersion);
     root->setProperty("channel", midiChannel.load());
     auto* chans = new juce::DynamicObject();
     for (size_t d = 0; d < kDrums.size(); ++d) chans->setProperty(kDrums[d].key, drumChannels[d].load());
@@ -692,14 +792,16 @@ juce::String TympanisProcessor::mapToJson() const
         notes->setProperty(kRows[r].id, n < 0 ? juce::var() : juce::var(n));
     }
     root->setProperty("notes", juce::var(notes));
+    root->setProperty("cymbals", kitCymbalsMap());
     return juce::JSON::toString(juce::var(root));
 }
 
+// GENERAL MIDI: the drums' General MIDI notes on channel 10, and every kit cymbal's default MIDI.
 juce::String TympanisProcessor::generalMidiJson()
 {
     auto* root = new juce::DynamicObject();
-    root->setProperty("format", "Modalis MIDI map");
-    root->setProperty("version", 1);
+    root->setProperty("format", kMapFormat);
+    root->setProperty("version", kMapVersion);
     root->setProperty("channel", kDefaultMidiChannel);
     auto* chans = new juce::DynamicObject();
     for (const auto& d : kDrums) chans->setProperty(d.key, kDefaultMidiChannel);
@@ -707,13 +809,16 @@ juce::String TympanisProcessor::generalMidiJson()
     auto* notes = new juce::DynamicObject();
     for (const auto& r : kRows) notes->setProperty(r.id, r.defaultNote < 0 ? juce::var() : juce::var(r.defaultNote));
     root->setProperty("notes", juce::var(notes));
+    root->setProperty("cymbals", cymbalsMapVar([](int k) { return kKitCymbals[(size_t) k].channel; },
+                                               [](int) { return kDefaultPedalCc; },
+                                               [](int, int p, int r) { return cymbalis::defaultNote(p, r); }));
     return juce::JSON::toString(juce::var(root));
 }
 
 bool TympanisProcessor::applyMapJson(const juce::String& json)
 {
     const auto v = juce::JSON::parse(json);
-    if (v.getProperty("format", "").toString() != "Modalis MIDI map") return false;
+    if (v.getProperty("format", "").toString() != kMapFormat) return false;
     const auto notes = v.getProperty("notes", juce::var()), chans = v.getProperty("drum_channels", juce::var());
     if (! notes.isObject()) return false;
     const int all = juce::jlimit(1, 16, (int) v.getProperty("channel", kDefaultMidiChannel));
@@ -725,7 +830,8 @@ bool TympanisProcessor::applyMapJson(const juce::String& json)
         const auto n = notes.getProperty(kRows[r].id, juce::var());
         rowNotes[r].store(n.isVoid() || (int) n < 0 ? kNoteNone : juce::jlimit(0, 127, (int) n));
     }
-    for (size_t r = 0; r < kRows.size(); ++r) clearClashes((int) r);
+    for (size_t r = 0; r < kRows.size(); ++r) clearClashes((int) r);   // the drum rows only: cymbal notes are never cleared
+    applyKitCymbalsMap(v.getProperty("cymbals", juce::var()));
     return true;
 }
 
@@ -1115,9 +1221,12 @@ void TympanisProcessor::setStateInformation(const void* data, int sizeInBytes)
         mapBase = map.hasProperty("base") ? map.getProperty("base").toString() : generalMidiJson();
     }
     // the kit cymbals (a session from before them: the default kit cymbals), then the note rule over
-    // every row, the drums' first, so a drum keeps a note a cymbal row shares with it
+    // the drum rows
     readKitCymbals(root);
     for (size_t r = 0; r < kRows.size(); ++r) clearClashes((int) r);
+    // a session from before the kit cymbals were in the maps: the map as loaded or saved gets the
+    // kit cymbals' MIDI as they open
+    mapBase = upgradedMapBase(mapBase);
     const auto ui = root.getChildWithName("Editor");
     if (ui.isValid())
     {
