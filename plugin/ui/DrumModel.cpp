@@ -1411,7 +1411,7 @@ struct DrumBuilder
         }
     }
 
-    // The snares' throw-off (Kris's photo of his Starclassic snare, mockup approved 2026-11-26) in
+    // The snares' throw-off (Kris's photo of his snare, mockup approved 2026-11-26) in
     // the lug gap facing the camera, the butt end opposite: the lever up with the snares on, down
     // with them off (the SNARES switch). Inches: x around the shell (+ to tg), H down from the
     // batter edge, o out from the shell.

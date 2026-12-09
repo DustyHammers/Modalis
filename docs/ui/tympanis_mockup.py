@@ -201,7 +201,7 @@ class Drum:
         def vis(P, n): return float((cam.p - P) @ n) > 0
         bright = 1.0 + 0.35 * sel
         # --- shell: a mesh like the cymbal's, on the side facing the camera: lines along the
-        # axis every 5 deg and rings around it every inch, in the Starclassic amber fade (dark at
+        # axis every 5 deg and rings around it every inch, in the shell's amber fade (dark at
         # both edges, amber in the middle), lit from above and in front
         NS = 72 if self.kind != 'octo' else 36
         tt = np.linspace(0, 2 * np.pi, NS + 1)
@@ -266,7 +266,7 @@ class Drum:
             return CHROME * (0.75 + 0.35 * max(0.0, float(n @ light)))
 
         def bullet_lug(t, off, sgn, y0, Lg, w=0.36, D=1.05):
-            """a Starclassic lug, as in Kris's photos (IMG_6478 close-ups, 2026-11-24): its flat end
+            """a lug of the kit's, as in Kris's photos (IMG_6478 close-ups, 2026-11-24): its flat end
             faces the hoop and takes the rod (the swivel nut shows in it); its other end, away from
             the hoop, is round, a U seen face-on; from the side it stands out most at the flat end
             and curves back down onto the shell at the round end, like a quarter round. It sits on a
@@ -458,7 +458,7 @@ class Drum:
         for j in range(0, NT, 2):
             for i in range(len(rings) - 1):
                 L(lay, sp[i, j], sp[i + 1, j], col(i, j, i + 1, j), 1)
-        # the dot (Starclassic heads: a small centre dot ring)
+        # the dot (the kit's heads: a small centre dot ring)
         if hit is not None:
             age, vel, rpos, ang = hit
             T_ = 0.25 + 0.25 * vel
