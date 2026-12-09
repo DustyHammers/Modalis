@@ -2,9 +2,13 @@
 
 // The KIT page's cymbals (docs/UI.md, "The KIT page's cymbals"; the approved layout of 2026-12-09).
 // Cymbalis's wireframe cymbal (its JUCE-free model, shared/cymbal_ui: CymbalModel, CymbalHardware,
-// used as it is, never copied) placed in the kit's world in inches and seen by the kit's camera,
-// as lines for the drums' rasteriser (WireRaster); the hi-hat's pedal in the bass drum pedal's
-// style; and the clearance check. Plain C++, no JUCE: WireView draws what this makes.
+// used as it is) placed in the kit's world in inches and seen by the kit's camera, as lines for the
+// drums' rasteriser (WireRaster); the hi-hat's pedal in the bass drum pedal's style; and the
+// clearance check. Plain C++, no JUCE: WireView draws what this makes.
+// Cymbalis's model places a cymbal only through its own Camera, so a few of its lines are written
+// out here for the kit's camera: the pose (spin, tilt, lift), the round flash's size and
+// brightness, the hit's angle, the hats' share of the wobble and the pedal's toe angle. They go
+// once Cymbalis gives them without a camera (a finding for Cymbalis, 2026-12-09).
 
 #include "DrumModel.h"
 
