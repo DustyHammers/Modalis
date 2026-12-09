@@ -51,6 +51,10 @@ public:
     void selectDrum (int drum, bool fromPlay = false);
     // The CYMBAL tab's kit cymbal (one with a preset; the processor keeps it with the session)
     void selectKitCymbal (int kitCymbal);
+    // The KIT page: a kit cymbal played (clicked: true) there; what SELECTED shows (-1: the drum)
+    void showKitCymbal (int kitCymbal, bool clicked);
+    int kitShownCymbalForTest() const noexcept { return kitShownCymbal; }
+    WireView& kitViewForTest() const { return *kitView; }
     CymbalTab& cymbalTabForTest() const { return *cymbalTab; }
     void openCymbalMenuForTest() { openCymbalMenu(); }
     juce::Component* popupForTest() const { return popup.get(); }
@@ -73,6 +77,7 @@ public:
     WireView* wireView (int page) const;
 
     void paint (juce::Graphics& g) override;
+    void paintOverChildren (juce::Graphics& g) override;
     void mouseDown (const juce::MouseEvent& e) override;
     void mouseDrag (const juce::MouseEvent& e) override;
     void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override;
@@ -200,6 +205,10 @@ private:
     std::unique_ptr<FooterButton> cymbalVelMapButton;
     int shownCymbalPreset = -2;
     int kitHitCymbal = -1; // the KIT page: the kit cymbal last played since the last refresh()
+    // The KIT page's SELECTED: the kit cymbal last played or clicked there (-1: the drum), and the
+    // kit cymbal and preset it was painted with
+    int kitShownCymbal = -1, kitShownKey = -1;
+    void setKitShown (int kitCymbal);
 
     // TUNING page
     std::vector<std::unique_ptr<TuneRow>> drumTuneRows;

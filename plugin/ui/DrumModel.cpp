@@ -2280,7 +2280,9 @@ const std::vector<KitItem>& kitLayout()
         it.push_back ({ 0, { Kind::kick, { -13.8, 7, 11.5 }, { std::sin (vk), -std::cos (vk), 0 }, 11, 18, 10 }, 0 });
         it.push_back ({ 1, { Kind::kick, { 13.8, 7, 11.5 }, { -std::sin (vk), -std::cos (vk), 0 }, 11, 18, 10 }, 0 });
         it.push_back ({ 2, { Kind::snare, { 0, -14, 25 }, lean (0.1, 0), 7, 6.5, 8 }, 0 });           // the Snare (8 lugs)
-        it.push_back ({ 3, { Kind::snare, { -27, -12, 25 }, lean (0.12, 0.08), 5, 5.0, 8 }, 0 });     // the Popcorn Snare, 10"
+        // the Popcorn Snare, 10": under the octobans, toward the camera, clear of Octoban 3 and the hats
+        // (Kris, 2026-12-09, the KIT page's cymbals; at -27, -12, 25 and lean (0.12, 0.08) before)
+        it.push_back ({ 3, { Kind::snare, { -27, -26, 23 }, lean (0.12, 0.18), 5, 5.0, 8 }, 0 });
         it.push_back ({ 4, { Kind::tom, { -24.5, 14.5, 33.5 }, lean (0.45, 0.16), 5, 10, 6 }, -25 }); // head level with the others
         it.push_back ({ 5, { Kind::tom, { -9.5, 16, 34.5 }, lean (0.45, 0.05), 6, 9, 6 }, -25 });
         it.push_back ({ 6, { Kind::tom, { 6.5, 16, 35.5 }, lean (0.45, -0.05), 6.5, 10, 6 }, -25 });

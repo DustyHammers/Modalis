@@ -65,7 +65,9 @@ juce::Rectangle<int> WireView::area (Mode m)
         case Mode::small: return { 14, 637, 320, 250 }; // the tuning view's left column, under its buttons, centred on the drum box (Kris, 2026-12-06)
         case Mode::kit: break;
     }
-    return { 80, 300, 1440, 630 };  // the kit (x 231 to 1434, y 397 to 920), above the logo (ink from y 935)
+    // the kit and its cymbals (2026-12-09: up to just below the tabs, which stay over it and take their
+    // clicks; 80, 300, 1440, 630 before the cymbals), above the logo (ink from y 935)
+    return { 80, 160, 1440, 770 };
 }
 
 void WireView::setFinish (wire::Finish f)
@@ -212,6 +214,322 @@ void WireView::strike (int d, float velocity, double rpos, double ageSeconds, bo
         repaint();
 }
 
+// ---------------------------------------------------------------------------------------------
+// kit: the cymbals
+
+void WireView::setKitCymbals (const std::vector<int>& presets)
+{
+    if (presets == kitCymbalPresets)
+        return;
+    kitCymbalPresets = presets;
+    const auto& positions = wire::cymbalPositions();
+    cymbalSlots.resize (positions.size());
+    bool changed = false;
+    for (size_t p = 0; p < positions.size(); ++p)
+    {
+        const int k = positions[p].kitCymbal;
+        int preset = k >= 0 && (size_t) k < presets.size() ? presets[(size_t) k] : -1;
+        if (preset >= cymbalis::kNumPresets || (preset >= 0 && cymbalis::kPresets[(size_t) preset].shape == nullptr))
+            preset = -1;
+        auto& slot = cymbalSlots[p];
+        if (preset == slot.preset)
+            continue;
+        slot.preset = preset;
+        slot.wire.reset();
+        slot.numHits = 0;
+        changed = true;
+    }
+    if (changed && mode == Mode::kit)
+    {
+        needsBuild = true;
+        repaint();
+    }
+}
+
+void WireView::makeCymbalWires()
+{
+    const auto& positions = wire::cymbalPositions();
+    cymbalSlots.resize (positions.size());
+    for (size_t p = 0; p < positions.size(); ++p)
+        if (cymbalSlots[p].preset >= 0 && cymbalSlots[p].wire == nullptr)
+            cymbalSlots[p].wire = std::make_unique<wire::KitCymbalWire> (positions[p], cymbalSlots[p].preset, wire::kitCamera());
+}
+
+void WireView::setCymbalOpening (int kitCymbal, float opening)
+{
+    const int p = wire::positionOfKitCymbal (kitCymbal);
+    if (p < 0 || (size_t) p >= cymbalSlots.size())
+        return;
+    cymbalSlots[(size_t) p].opening = juce::jlimit (0.0, 1.0, (double) opening);
+    if (mode == Mode::kit && ! needsBuild && frame.isValid() && cymbalsAnimating() && ! isTimerRunning())
+        startTimerHz (30);
+}
+
+void WireView::strikeCymbal (int kitCymbal, float position, float velocity, bool shoulder, bool rim, double ageSeconds, double random01)
+{
+    if (mode != Mode::kit)
+        return;
+    const int p = wire::positionOfKitCymbal (kitCymbal);
+    makeCymbalWires();
+    if (p < 0 || (size_t) p >= cymbalSlots.size() || cymbalSlots[(size_t) p].wire == nullptr)
+        return;
+    auto& slot = cymbalSlots[(size_t) p];
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    if (slot.numHits == (int) slot.hits.size()) // the oldest goes (as Cymbalis's page)
+    {
+        std::move (slot.hits.begin() + 1, slot.hits.end(), slot.hits.begin());
+        --slot.numHits;
+    }
+    slot.hits[(size_t) slot.numHits++] = slot.wire->makeHit (position, velocity, shoulder, rim, now - ageSeconds * 1000.0,
+                                                                random01 >= 0.0 ? random01 : random.nextDouble());
+    if (! needsBuild && frame.isValid())
+    {
+        drawFrame (now);
+        if (! isTimerRunning())
+            startTimerHz (30);
+    }
+    else
+        repaint();
+}
+
+void WireView::setCymbal (int kitCymbal, bool hl)
+{
+    if (kitCymbal == shownCymbal && hl == cymbalHighlight)
+        return;
+    shownCymbal = kitCymbal;
+    cymbalHighlight = hl;
+    if (mode == Mode::kit && ! needsBuild && frame.isValid())
+        drawFrame (juce::Time::getMillisecondCounterHiRes()); // the layers whose highlight changed
+}
+
+int WireView::itemOfKitCymbal (int kitCymbal) const
+{
+    const int p = wire::positionOfKitCymbal (kitCymbal);
+    for (size_t i = 0; i < items.size(); ++i)
+        if (p >= 0 && items[i].kind == ItemKind::cymbal && items[i].position == p)
+            return (int) i;
+    return -1;
+}
+
+int WireView::hatPedalItem() const
+{
+    for (size_t i = 0; i < items.size(); ++i)
+        if (items[i].kind == ItemKind::hatPedal)
+            return (int) i;
+    return -1;
+}
+
+int WireView::cymbalPresetDrawn (int kitCymbal) const
+{
+    const int i = itemOfKitCymbal (kitCymbal);
+    return i >= 0 ? cymbalSlots[(size_t) items[(size_t) i].position].preset : -1;
+}
+
+juce::Point<float> WireView::cymbalPoint (int kitCymbal) const
+{
+    // the middle of its outline's leftmost and rightmost points: on the cymbal, clear of its hardware
+    const int i = itemOfKitCymbal (kitCymbal);
+    if (i < 0 || items[(size_t) i].cymbal.silhouette.empty())
+        return {};
+    const auto& sil = items[(size_t) i].cymbal.silhouette;
+    float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
+    for (const auto& q : sil)
+    {
+        x0 = std::min (x0, q.x);
+        x1 = std::max (x1, q.x);
+        y0 = std::min (y0, q.y);
+        y1 = std::max (y1, q.y);
+    }
+    return { x0 + 0.25f * (x1 - x0), 0.5f * (y0 + y1) };
+}
+
+float WireView::cymbalOpeningDrawn (int kitCymbal) const
+{
+    const int i = itemOfKitCymbal (kitCymbal);
+    return i >= 0 ? (float) items[(size_t) i].drawnOpening : -1.0f;
+}
+
+float WireView::hiHatPedalOpeningDrawn() const
+{
+    const int i = hatPedalItem();
+    return i >= 0 ? (float) items[(size_t) i].drawnOpening : -1.0f;
+}
+
+bool WireView::cymbalHighlighted (int kitCymbal) const
+{
+    const int i = itemOfKitCymbal (kitCymbal);
+    return i >= 0 && items[(size_t) i].layerSel;
+}
+
+int WireView::movingCymbals() const
+{
+    int n = 0;
+    for (const auto& s : cymbalSlots)
+        n += s.numHits > 0 ? 1 : 0;
+    return n;
+}
+
+bool WireView::layerSelected (const Item& it) const
+{
+    return cymbalHighlight && shownCymbal >= 0 && wire::positionOfKitCymbal (shownCymbal) == it.position;
+}
+
+// A cymbal's or the hi-hat pedal's layer: its lines at nowMs in its box, bloomed, with its flashes,
+// times what the drums and cymbals in front leave of it.
+void WireView::drawLayer (size_t i, double nowMs)
+{
+    Item& it = items[i];
+    const auto b = it.box;
+    auto& slot = cymbalSlots[(size_t) it.position];
+    const bool sel = layerSelected (it);
+    it.layerSel = sel;
+    it.drawnOpening = slot.opening;
+    it.wasMoving = false;
+    if (b.isEmpty() || slot.wire == nullptr)
+    {
+        it.layer.clear();
+        return;
+    }
+    if (! it.keepReady)
+    {
+        it.keep = keepFor (i, b);
+        it.keepReady = true;
+    }
+    boxCanvas (b);
+    if (it.kind == ItemKind::cymbal)
+    {
+        it.wasMoving = slot.wire->draw (slot.hits.data(), slot.numHits, nowMs, slot.opening, sel ? 1.0 : 0.0, layerDrawing);
+        if (! it.under.empty())
+        {
+            // what the top cymbal and its hardware leave of the kit behind, where they are now
+            it.topKeep.assign ((size_t) b.getWidth() * (size_t) b.getHeight(), 1.0f);
+            canvas.occlude (layerDrawing.clears, 0.92f, it.topKeep);
+        }
+        canvas.draw (layerDrawing.segments, false);
+        canvas.darken (layerDrawing.clears, 0.92f);
+        canvas.draw (layerDrawing.segments2, false);
+        canvas.bloom();
+        for (const auto& f : layerDrawing.flashes)
+            canvas.addFlash (f.centre, f.radius, f.strength);
+    }
+    else
+    {
+        float x0, y0, x1, y1;
+        wire::drawHiHatPedal (wire::kHiHatPedal, wire::kitCamera(), slot.opening, sel ? 1.0 : 0.0, segs, x0, y0, x1, y1);
+        canvas.draw (segs, false);
+        canvas.bloom();
+    }
+    const size_t n = (size_t) b.getWidth() * (size_t) b.getHeight();
+    it.layer.resize (3 * n);
+    for (int y = 0; y < b.getHeight(); ++y)
+    {
+        const float* c = canvas.pixel (0, y);
+        const float* k = it.keep.data() + (size_t) y * (size_t) b.getWidth();
+        std::uint8_t* d = it.layer.data() + 3 * (size_t) y * (size_t) b.getWidth();
+        for (int x = 0; x < b.getWidth(); ++x, c += 3, d += 3)
+        {
+            d[0] = clip8 (c[0] * k[x]);
+            d[1] = clip8 (c[1] * k[x]);
+            d[2] = clip8 (c[2] * k[x]);
+        }
+    }
+}
+
+// The still drawing over a box: the base (the kit without the cymbals' lines), the brighter of it and
+// the cymbals' and pedal's layers and the selected drum's.
+void WireView::compose (juce::Rectangle<int> b)
+{
+    b = b.getIntersection ({ 0, 0, pw, ph });
+    if (b.isEmpty())
+        return;
+    for (int y = b.getY(); y < b.getBottom(); ++y)
+    {
+        const size_t o = 3 * ((size_t) y * (size_t) pw + (size_t) b.getX());
+        std::copy (base.begin() + (std::ptrdiff_t) o, base.begin() + (std::ptrdiff_t) (o + 3 * (size_t) b.getWidth()), still.begin() + (std::ptrdiff_t) o);
+    }
+    const auto over = [&] (const std::vector<std::uint8_t>& layer, juce::Rectangle<int> lb) {
+        const auto r = lb.getIntersection (b);
+        if (layer.empty() || r.isEmpty())
+            return;
+        for (int y = r.getY(); y < r.getBottom(); ++y)
+        {
+            const std::uint8_t* l = layer.data() + 3 * ((size_t) (y - lb.getY()) * (size_t) lb.getWidth() + (size_t) (r.getX() - lb.getX()));
+            std::uint8_t* s = still.data() + 3 * ((size_t) y * (size_t) pw + (size_t) r.getX());
+            for (int x = 0; x < r.getWidth() * 3; ++x)
+                s[x] = std::max (s[x], l[x]);
+        }
+    };
+    // the hats' box: the kit behind them as their top cymbal leaves it now
+    for (const auto& it : items)
+    {
+        const auto r = it.box.getIntersection (b);
+        if (it.under.empty() || it.topKeep.empty() || r.isEmpty())
+            continue;
+        for (int y = r.getY(); y < r.getBottom(); ++y)
+        {
+            const size_t o = (size_t) (y - it.box.getY()) * (size_t) it.box.getWidth() + (size_t) (r.getX() - it.box.getX());
+            const std::uint8_t* u = it.under.data() + 3 * o;
+            const std::uint8_t* g = it.bgUnder.data() + 3 * o;
+            const float* k = it.topKeep.data() + o;
+            std::uint8_t* s = still.data() + 3 * ((size_t) y * (size_t) pw + (size_t) r.getX());
+            for (int x = 0; x < r.getWidth(); ++x, u += 3, g += 3, s += 3)
+                for (int c = 0; c < 3; ++c)
+                    s[c] = std::max (g[c], clip8 ((float) u[c] * k[x]));
+        }
+    }
+    for (const auto& it : items)
+        if (it.kind != ItemKind::drum)
+            over (it.layer, it.box);
+    over (selLayer, selBox);
+}
+
+// The cymbals and pedal that move (or moved in the last frame, or whose opening or highlight changed)
+// drawn again, the still drawing composed again over their boxes; their boxes.
+std::vector<juce::Rectangle<int>> WireView::updateCymbals (double nowMs)
+{
+    std::vector<juce::Rectangle<int>> boxes;
+    if (mode != Mode::kit)
+        return boxes;
+    for (auto& s : cymbalSlots)
+    {
+        int n = 0;
+        for (int h = 0; h < s.numHits; ++h)
+            if (nowMs - s.hits[(size_t) h].startMs < cymbalis::ui::wire::kHitLifeMs)
+                s.hits[(size_t) n++] = s.hits[(size_t) h];
+        s.numHits = n;
+    }
+    for (size_t i = 0; i < items.size(); ++i)
+    {
+        const auto& it = items[i];
+        if (it.kind == ItemKind::drum)
+            continue;
+        const auto& slot = cymbalSlots[(size_t) it.position];
+        const bool redraw = (it.kind == ItemKind::cymbal && (slot.numHits > 0 || it.wasMoving))
+                            || std::abs (slot.opening - it.drawnOpening) > 1.0e-3 || layerSelected (it) != it.layerSel;
+        if (! redraw)
+            continue;
+        drawLayer (i, nowMs);
+        boxes.push_back (it.box);
+    }
+    for (const auto& b : boxes)
+        compose (b);
+    return boxes;
+}
+
+bool WireView::cymbalsAnimating() const
+{
+    if (mode != Mode::kit)
+        return false;
+    for (const auto& s : cymbalSlots)
+        if (s.numHits > 0)
+            return true;
+    for (const auto& it : items)
+        if (it.kind != ItemKind::drum
+            && (it.wasMoving || std::abs (cymbalSlots[(size_t) it.position].opening - it.drawnOpening) > 1.0e-3 || layerSelected (it) != it.layerSel))
+            return true;
+    return false;
+}
+
 void WireView::renderNow (float scale)
 {
     if (needsBuild || std::abs (scale - builtScale) > 1.0e-3f)
@@ -226,7 +544,7 @@ void WireView::paint (juce::Graphics& g)
     {
         build (scale);
         drawFrame (juce::Time::getMillisecondCounterHiRes());
-        if (numHits > 0 && ! isTimerRunning())
+        if ((numHits > 0 || cymbalsAnimating()) && ! isTimerRunning())
             startTimerHz (30);
     }
     g.setImageResamplingQuality (juce::Graphics::lowResamplingQuality);
@@ -236,7 +554,7 @@ void WireView::paint (juce::Graphics& g)
 void WireView::timerCallback()
 {
     drawFrame (juce::Time::getMillisecondCounterHiRes());
-    if (numHits == 0)
+    if (numHits == 0 && ! cymbalsAnimating())
         stopTimer();
 }
 
@@ -255,14 +573,22 @@ void WireView::boxCanvas (juce::Rectangle<int> b)
                   (float) designArea.getY() + (float) b.getY() / builtScale, builtScale);
 }
 
-// What the kit drums in front of an item leave of it over a box: the product of (1 - 0.93
-// coverage), as the still drawing darkens it.
+// What the kit drums and cymbals in front of an item leave of it over a box: the product of (1 - 0.93
+// coverage) of what they hide (and 1 - 0.92 of a cymbal's hardware, the hats' top cymbal), as the
+// still drawing darkens it.
 std::vector<float> WireView::keepFor (size_t i, juce::Rectangle<int> b)
 {
     boxCanvas (b);
     std::vector<float> keep ((size_t) b.getWidth() * (size_t) b.getHeight(), 1.0f);
     for (size_t j = i + 1; j < items.size(); ++j)
+    {
         canvas.occlude (items[j].drawing.hides, 0.93f, keep);
+        if (items[j].kind == ItemKind::cymbal)
+        {
+            canvas.occlude (items[j].cymbal.hides, 0.93f, keep);
+            canvas.occlude (items[j].cymbal.clears, 0.92f, keep);
+        }
+    }
     return keep;
 }
 
@@ -321,9 +647,36 @@ void WireView::build (float scale)
                 it.pedalCam = cam;
             }
             it.drawing.depth += layout[k].depthBias;
+            it.depth = it.drawing.depth;
             items.push_back (std::move (it));
         }
-        std::stable_sort (items.begin(), items.end(), [] (const Item& a, const Item& b) { return a.drawing.depth > b.drawing.depth; });
+        // the cymbals at their positions (the kit cymbals with a preset, on), at rest or as the hats
+        // stand open; the hi-hat's pedal with a position that plays a hi-hat
+        makeCymbalWires();
+        const auto& positions = wire::cymbalPositions();
+        for (size_t p = 0; p < cymbalSlots.size(); ++p)
+        {
+            auto& slot = cymbalSlots[p];
+            if (slot.wire == nullptr)
+                continue;
+            Item it;
+            it.kind = ItemKind::cymbal;
+            it.position = (int) p;
+            it.depth = slot.wire->depth();
+            slot.wire->draw (nullptr, 0, 0.0, slot.opening, 0.0, it.cymbal);
+            it.drawnOpening = -1.0; // drawn into its layer below
+            items.push_back (std::move (it));
+            if (positions[p].pedal && slot.wire->hiHat())
+            {
+                Item ped;
+                ped.kind = ItemKind::hatPedal;
+                ped.position = (int) p;
+                ped.depth = wire::hiHatPedalDepth (wire::kHiHatPedal, cam);
+                ped.drawnOpening = -1.0;
+                items.push_back (std::move (ped));
+            }
+        }
+        std::stable_sort (items.begin(), items.end(), [] (const Item& a, const Item& b) { return a.depth > b.depth; });
     }
     else
     {
@@ -374,9 +727,47 @@ void WireView::build (float scale)
     }
 
     // far first: each kit drum hides what is behind it, then its lines (the DRUM page's head is
-    // drawn with the moving frames)
+    // drawn with the moving frames); a cymbal only hides here (with its rim, its hardware, the hats'
+    // top cymbal), its lines are its layer's, as the hi-hat pedal's
     for (auto& it : items)
     {
+        if (it.kind != ItemKind::drum)
+        {
+            it.keepReady = false;
+            it.layer.clear();
+            it.layerSel = false;
+            it.wasMoving = false;
+            it.under.clear();
+            it.bgUnder.clear();
+            it.topKeep.clear();
+            if (it.kind == ItemKind::cymbal)
+            {
+                const auto& wr = *cymbalSlots[(size_t) it.position].wire;
+                canvas.darken (it.cymbal.hides, 0.93f);
+                if (! wr.hiHat()) // the hats' top cymbal hides with its layer (it rises)
+                    canvas.darken (it.cymbal.clears, 0.92f);
+                float x0, y0, x1, y1;
+                wr.reach (x0, y0, x1, y1);
+                it.box = pixelBox (x0, y0, x1, y1, 0.0f);
+            }
+            else
+            {
+                // the box its parts reach, closed and open
+                std::vector<wire::Segment> parts;
+                float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+                for (double o : { 0.0, 1.0 })
+                {
+                    float a0, b0, a1, b1;
+                    wire::drawHiHatPedal (wire::kHiHatPedal, wire::kitCamera(), o, 0.0, parts, a0, b0, a1, b1);
+                    x0 = std::min (x0, a0);
+                    y0 = std::min (y0, b0);
+                    x1 = std::max (x1, a1);
+                    y1 = std::max (y1, b1);
+                }
+                it.box = pixelBox (x0, y0, x1, y1, 12.0f);
+            }
+            continue;
+        }
         if (mode == Mode::kit)
             canvas.darken (it.drawing.hides, 0.93f);
         drawDrumLines (it.drawing, mode != Mode::drum);
@@ -411,6 +802,28 @@ void WireView::build (float scale)
     base.assign ((size_t) pw * (size_t) ph * 3, 0);
     {
         const juce::Image::BitmapData src (bg, juce::Image::BitmapData::readOnly);
+        // the hats: the kit's lines and the background over their box, apart
+        for (auto& it : items)
+        {
+            if (it.kind != ItemKind::cymbal || ! cymbalSlots[(size_t) it.position].wire->hiHat() || it.box.isEmpty())
+                continue;
+            const auto b = it.box;
+            it.under.resize ((size_t) b.getWidth() * (size_t) b.getHeight() * 3);
+            it.bgUnder.resize (it.under.size());
+            for (int y = 0; y < b.getHeight(); ++y)
+                for (int x = 0; x < b.getWidth(); ++x)
+                {
+                    const auto* bp = reinterpret_cast<const juce::PixelARGB*> (src.getPixelPointer (x + b.getX(), y + b.getY()));
+                    const float* c = canvas.pixel (x + b.getX(), y + b.getY());
+                    const size_t o = 3 * ((size_t) y * (size_t) b.getWidth() + (size_t) x);
+                    it.under[o] = clip8 (c[0]);
+                    it.under[o + 1] = clip8 (c[1]);
+                    it.under[o + 2] = clip8 (c[2]);
+                    it.bgUnder[o] = bp->getRed();
+                    it.bgUnder[o + 1] = bp->getGreen();
+                    it.bgUnder[o + 2] = bp->getBlue();
+                }
+        }
         for (int y = 0; y < ph; ++y)
             for (int x = 0; x < pw; ++x)
             {
@@ -427,6 +840,16 @@ void WireView::build (float scale)
     drawnBoxes.clear();
     selItem = -1;
     selBox = {};
+    selLayer.clear();
+    if (mode == Mode::kit)
+    {
+        // the cymbals' and pedal's layers over the still drawing without them
+        const double now = juce::Time::getMillisecondCounterHiRes();
+        for (size_t i = 0; i < items.size(); ++i)
+            if (items[i].kind != ItemKind::drum)
+                drawLayer (i, now);
+        compose ({ 0, 0, pw, ph });
+    }
     restore ({ 0, 0, pw, ph });
     if (mode == Mode::kit)
     {
@@ -458,15 +881,9 @@ void WireView::applySelection()
 {
     const double t0 = juce::Time::getMillisecondCounterHiRes();
     juce::Rectangle<int> dirty = selBox;
-    if (! selBox.isEmpty())
-        for (int y = selBox.getY(); y < selBox.getBottom(); ++y)
-        {
-            const size_t o = 3 * ((size_t) y * (size_t) pw + (size_t) selBox.getX());
-            std::copy (base.begin() + (std::ptrdiff_t) o, base.begin() + (std::ptrdiff_t) (o + 3 * (size_t) selBox.getWidth()),
-                       still.begin() + (std::ptrdiff_t) o);
-        }
     selItem = -1;
     selBox = {};
+    selLayer.clear();
     const int k = highlight ? wire::kitItemForDrum (shownDrum) : -1;
     for (size_t i = 0; i < items.size(); ++i)
         if (k >= 0 && items[i].kitIndex == k)
@@ -492,19 +909,21 @@ void WireView::applySelection()
             boxCanvas (selBox);
             drawDrumLines (selDrawing, true);
             canvas.bloom();
+            selLayer.resize ((size_t) selBox.getWidth() * (size_t) selBox.getHeight() * 3);
             for (int y = 0; y < selBox.getHeight(); ++y)
                 for (int x = 0; x < selBox.getWidth(); ++x)
                 {
                     const float* c = canvas.pixel (x, y);
-                    const float kk = keep[(size_t) y * (size_t) selBox.getWidth() + (size_t) x];
-                    std::uint8_t* s = still.data() + 3 * ((size_t) (y + selBox.getY()) * (size_t) pw + (size_t) (x + selBox.getX()));
-                    s[0] = std::max (s[0], clip8 (c[0] * kk));
-                    s[1] = std::max (s[1], clip8 (c[1] * kk));
-                    s[2] = std::max (s[2], clip8 (c[2] * kk));
+                    const size_t o = (size_t) y * (size_t) selBox.getWidth() + (size_t) x;
+                    const float kk = keep[o];
+                    selLayer[3 * o] = clip8 (c[0] * kk);
+                    selLayer[3 * o + 1] = clip8 (c[1] * kk);
+                    selLayer[3 * o + 2] = clip8 (c[2] * kk);
                 }
         }
     }
     dirty = dirty.getUnion (selBox);
+    compose (dirty);
     restore (dirty);
     for (const auto& b : drawnBoxes) // the moving heads there are drawn again with the next frame
         restore (b);
@@ -514,7 +933,7 @@ void WireView::applySelection()
         drawPedals (restored, juce::Time::getMillisecondCounterHiRes());
     }
     drawnBoxes.clear();
-    if (numHits > 0)
+    if (numHits > 0 || cymbalsAnimating())
         drawFrame (juce::Time::getMillisecondCounterHiRes());
     repaint ((dirty.toFloat() / builtScale).getSmallestIntegerContainer().expanded (1));
     stillMs = juce::Time::getMillisecondCounterHiRes() - t0;
@@ -646,9 +1065,12 @@ void WireView::drawFrame (double nowMs)
         frameMs = juce::Time::getMillisecondCounterHiRes() - t0;
         return;
     }
-    // the pedals: a swinging one's box (or one that swung last frame) back to the still drawing,
-    // then every pedal over what was restored, then the heads
+    // the cymbals and the hi-hat pedal that move: their layers again, the still drawing composed
+    // again over their boxes; then the kick pedals: a swinging one's box (or one that swung last
+    // frame) back to the still drawing, then every pedal over what was restored, then the heads
     std::vector<juce::Rectangle<int>> restored (drawnBoxes);
+    for (const auto& b : updateCymbals (nowMs))
+        restored.push_back (b);
     for (size_t i = 0; i < items.size(); ++i)
         if (items[i].pedal && (pedalSwingOf (i, nowMs) > 0.0 || items[i].pedalDrawn > 0.0))
             restored.push_back (items[i].pedalBox);
@@ -745,9 +1167,14 @@ void WireView::drawPedals (const std::vector<juce::Rectangle<int>>& restored, do
 // ---------------------------------------------------------------------------------------------
 int WireView::itemAt (juce::Point<float> p) const
 {
-    for (size_t i = items.size(); i-- > 0;) // near first
-        if (insideConvex (items[i].drawing.silhouette, p))
+    for (size_t i = items.size(); i-- > 0;) // near first; a cymbal by its outline (the hats: both)
+    {
+        const auto& it = items[i];
+        if (it.kind == ItemKind::hatPedal)
+            continue;
+        if (insideConvex (it.kind == ItemKind::cymbal ? it.cymbal.silhouette : it.drawing.silhouette, p))
             return (int) i;
+    }
     return -1;
 }
 
@@ -764,9 +1191,17 @@ void WireView::mouseUp (const juce::MouseEvent& e)
     if (mode != Mode::kit || ! e.mouseWasClicked())
         return;
     const int i = itemAt (e.position + designArea.getPosition().toFloat());
-    if (i < 0 || ! onDrumClicked)
+    if (i < 0)
         return;
-    onDrumClicked (items[(size_t) i].drum);
+    const auto& it = items[(size_t) i];
+    if (it.kind == ItemKind::cymbal)
+    {
+        if (onCymbalClicked)
+            onCymbalClicked (wire::cymbalPositions()[(size_t) it.position].kitCymbal);
+        return;
+    }
+    if (onDrumClicked)
+        onDrumClicked (it.drum);
 }
 
 } // namespace tympanis::ui

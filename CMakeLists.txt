@@ -164,6 +164,7 @@ target_sources(Modalis PRIVATE
     plugin/PluginEditor.cpp
     plugin/ui/UiAssets.cpp
     plugin/ui/CymbalTab.cpp
+    plugin/ui/CymbalWire.cpp
     plugin/ui/DrumModel.cpp
     plugin/ui/WireRaster.cpp
     plugin/ui/WireView.cpp

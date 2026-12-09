@@ -1,0 +1,630 @@
+#include "CymbalWire.h"
+
+#include "CymbalHardware.h" // Cymbalis's (shared/cymbal_ui)
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace tympanis::ui::wire
+{
+
+namespace cw = cymbalis::ui::wire;
+
+namespace
+{
+constexpr double kPi = 3.14159265358979323846;
+constexpr double kDeg = kPi / 180.0;
+
+V3 level (V3 v) { return { v.x, v.y, 0.0 }; }
+
+// The horizontal direction from a point toward the camera.
+V3 towardCamera (const Camera& cam, V3 c) { return normalised (level (cam.pos - c)); }
+
+// The convex hull of points, in order around (Andrew's monotone chain).
+std::vector<Pt> hull (std::vector<Pt> poly)
+{
+    std::sort (poly.begin(), poly.end(), [] (Pt a, Pt b) { return a.x < b.x || (a.x == b.x && a.y < b.y); });
+    const auto cross2 = [] (Pt o, Pt a, Pt b) { return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x); };
+    std::vector<Pt> h (2 * poly.size() + 2);
+    size_t m = 0;
+    for (size_t i = 0; i < poly.size(); ++i)
+    {
+        while (m >= 2 && cross2 (h[m - 2], h[m - 1], poly[i]) <= 0)
+            --m;
+        h[m++] = poly[i];
+    }
+    for (size_t i = poly.size() - 1, lo = m + 1; i-- > 0;)
+    {
+        while (m >= lo && cross2 (h[m - 2], h[m - 1], poly[i]) <= 0)
+            --m;
+        h[m++] = poly[i];
+    }
+    h.resize (m > 0 ? m - 1 : 0);
+    return h;
+}
+
+Rgb rgb255 (cw::Rgb c) { return { c.r * 255.0f, c.g * 255.0f, c.b * 255.0f }; }
+
+void grow (float& x0, float& y0, float& x1, float& y1, Pt p)
+{
+    x0 = std::min (x0, p.x);
+    y0 = std::min (y0, p.y);
+    x1 = std::max (x1, p.x);
+    y1 = std::max (y1, p.y);
+}
+} // namespace
+
+// ---------------------------------------------------------------------------------------------
+// The positions: the approved layout (Kris, 2026-12-09; the layout notes' table). The 20" THIN FLAT
+// RIDE's place over Tom 4 is kit cymbal 2's (in place of the RAVEN, kit cymbal 5, which has none
+// for now).
+const std::vector<CymbalPosition>& cymbalPositions()
+{
+    static const std::vector<CymbalPosition> table {
+        { "hi-hat", 8, { -18.1, -14.0, 28.5 }, 6.0, 5.0, 0.0, true, 0.0, true },          // in front of Tom 1 and the left kick
+        { "ride, left", 0, { -31.0, -4.0, 44.2 }, 36.75, 0.0, 0.0, false, -40.0, false },   // over Tom 1, drawn in front of it
+        { "crash, 16\"", 6, { -11.8, -6.0, 47.8 }, 26.5, 0.0, 0.0, false, -40.0, false },
+        { "crash, 18\"", 7, { 9.0, -6.0, 47.4 }, 23.25, 0.0, 0.0, false, -40.0, false },   // behind the THIN FLAT RIDE
+        { "ride, over Tom 4", 1, { 27.5, -16.0, 53.1 }, 47.5, 0.0, -8.0, false, -45.0, false }, // turned 8 degrees toward the Snare
+        { "ride, right", 5, { 42.3, -6.0, 35.4 }, 26.75, -12.0, 0.0, false, 10.0, false },  // behind the gong drum
+    };
+    return table;
+}
+
+int positionOfKitCymbal (int kitCymbal)
+{
+    const auto& t = cymbalPositions();
+    for (size_t i = 0; i < t.size(); ++i)
+        if (t[i].kitCymbal == kitCymbal)
+            return (int) i;
+    return -1;
+}
+
+V3 positionAxis (const CymbalPosition& p)
+{
+    V3 base { 0, 0, 1 };
+    if (p.fromSnare)
+        for (const auto& k : kitLayout())
+            if (k.drum == 2) // the Snare
+                base = k.spec.axis;
+    V3 tw = towardCamera (kitCamera(), p.centre);
+    const double yw = p.yawDeg * kDeg;
+    tw = { tw.x * std::cos (yw) - tw.y * std::sin (yw), tw.x * std::sin (yw) + tw.y * std::cos (yw), 0.0 };
+    const V3 right = cross ({ 0, 0, 1 }, tw);
+    return normalised (normalised (base) + std::tan (p.towardDeg * kDeg) * tw + std::tan (p.sideDeg * kDeg) * right);
+}
+
+// ---------------------------------------------------------------------------------------------
+std::shared_ptr<const cw::Geometry> cymbalGeometry (const cymbalis::ui::CymbalShape& shape)
+{
+    static std::vector<std::shared_ptr<const cw::Geometry>> built;
+    for (const auto& g : built)
+        if (&g->shape == &shape)
+            return g;
+    built.push_back (std::make_shared<const cw::Geometry> (shape));
+    return built.back();
+}
+
+// The mesh lines kept: all, or thinned (every other ring row and spoke column of the 1-unit lines, by
+// their order; the 2-unit lines, the rim and the bell ring, all kept).
+KitCymbalWire::Mesh KitCymbalWire::meshFor (const cw::Geometry& g, bool thin)
+{
+    Mesh m;
+    const int ns = (int) g.lineIndices.size() / 2, nv = g.numVertices();
+    const bool dented = ! g.vertexRadial.empty();
+    const auto row = [&] (std::uint32_t v) { return dented ? (int) g.vertexRadial[v] : (int) v / cw::kSamples; };
+    const auto col = [&] (std::uint32_t v) { return dented ? (int) g.vertexAngle[v] : (int) v % cw::kSamples; };
+    std::vector<int> rows, cols;
+    if (thin)
+        for (int k = 0; 2 * k < g.numThinIndices; ++k)
+        {
+            const auto a = g.lineIndices[(size_t) (2 * k)], b = g.lineIndices[(size_t) (2 * k + 1)];
+            if (row (a) == row (b))
+                rows.push_back (row (a));
+            else if (col (a) == col (b))
+                cols.push_back (col (a));
+        }
+    for (auto* v : { &rows, &cols })
+    {
+        std::sort (v->begin(), v->end());
+        v->erase (std::unique (v->begin(), v->end()), v->end());
+    }
+    const auto rank = [] (const std::vector<int>& v, int x) { return (int) (std::lower_bound (v.begin(), v.end(), x) - v.begin()); };
+    std::vector<bool> used ((size_t) nv, ! thin);
+    for (int k = 0; k < ns; ++k)
+    {
+        const auto a = g.lineIndices[(size_t) (2 * k)], b = g.lineIndices[(size_t) (2 * k + 1)];
+        bool keep = true;
+        if (thin && 2 * k < g.numThinIndices)
+        {
+            if (row (a) == row (b))
+                keep = rank (rows, row (a)) % 2 == 0;
+            else if (col (a) == col (b))
+                keep = rank (cols, col (a)) % 2 == 0;
+        }
+        if (! keep)
+            continue;
+        m.segments.push_back (k);
+        used[a] = used[b] = true;
+    }
+    for (int v = 0; v < nv; ++v)
+        if (used[(size_t) v])
+            m.vertices.push_back ((std::uint32_t) v);
+    return m;
+}
+
+KitCymbalWire::KitCymbalWire (const CymbalPosition& position, int preset, const Camera& camIn, bool thin) : presetIndex (preset), cam (camIn)
+{
+    const auto& shape = *cymbalis::kPresets[(size_t) preset].shape;
+    top = cymbalGeometry (shape);
+    topMesh = meshFor (*top, thin);
+    if (shape.lower != nullptr)
+    {
+        lower = cymbalGeometry (*shape.lower);
+        lowerMesh = meshFor (*lower, thin);
+    }
+
+    // its frame: the axis given, X across the view (as near the screen's right as it can be), Y
+    // toward the viewer
+    const V3 n = positionAxis (position);
+    const V3 right = cross ({ 0, 0, 1 }, towardCamera (cam, position.centre));
+    place.C = position.centre;
+    place.R = shape.R;
+    place.ez = n;
+    place.ex = normalised (right - dot (right, n) * n);
+    place.ey = cross (place.ex, place.ez);
+    depthInOrder = cam.depth (position.centre) + position.depthBias;
+    pxPerR = std::abs (cam.project (place.world (1, 0, 0)).x - cam.project (place.world (-1, 0, 0)).x) * 0.5;
+
+    frame.resize (*top);
+    disp.assign ((size_t) top->numVertices(), 0.0f);
+    if (lower != nullptr)
+    {
+        lowerFrame.resize (*lower);
+        lowerDisp.assign ((size_t) lower->numVertices(), 0.0f);
+        cw::evaluate (*lower, nullptr, 0, 0.0, lowerFrame, lowerDisp); // the bottom cymbal never moves
+        addLines (*lower, lowerMesh, lowerFrame, lowerLines);
+    }
+
+    // the box it can reach: at rest and fully open, the wobble (a rim tilted by up to 0.15 R), the
+    // largest flash (full velocity, a shoulder: 3 radii of its blur) and the bloom
+    CymbalDrawing d;
+    rx0 = ry0 = 1.0e9f;
+    rx1 = ry1 = -1.0e9f;
+    for (double o : { 0.0, 1.0 })
+    {
+        draw (nullptr, 0, 0.0, o, 0.0, d);
+        rx0 = std::min (rx0, d.x0);
+        ry0 = std::min (ry0, d.y0);
+        rx1 = std::max (rx1, d.x1);
+        ry1 = std::max (ry1, d.y1);
+        if (lower == nullptr)
+            break;
+    }
+    const auto flashReach = (float) (3.0 * 32.0 * 1.3 * pxPerR / top->camera.scale);
+    const auto margin = (float) (0.15 * pxPerR) + flashReach + 12.0f;
+    rx0 -= margin;
+    ry0 -= margin;
+    rx1 += margin;
+    ry1 += margin;
+}
+
+void KitCymbalWire::reach (float& x0, float& y0, float& x1, float& y1) const noexcept
+{
+    x0 = rx0;
+    y0 = ry0;
+    x1 = rx1;
+    y1 = ry1;
+}
+
+cw::Hit KitCymbalWire::makeHit (double position, double velocity, bool shoulder, bool rim, double startMs, double random01) const
+{
+    const double angle = (45.0 + 24.0 * (random01 - 0.5)) * kDeg;
+    return cw::makeHit (*top, startMs, position, std::clamp (velocity, 0.0, 1.0), shoulder, angle, rim);
+}
+
+// A geometry's mesh and surface lines with its frame (tilt, spin, lift), in the kit's world.
+void KitCymbalWire::addLines (const cw::Geometry& g, const Mesh& mesh, const cw::Frame& f, std::vector<Segment>& out)
+{
+    const int nv = g.numVertices();
+    at.resize ((size_t) nv);
+    shade.resize ((size_t) nv);
+    const double phiSpin = f.spinDeg * kDeg;
+    double yTop = 1e9, yBot = -1e9;
+    for (const auto xv : mesh.vertices)
+    {
+        const int x = (int) xv;
+        const double r = g.vertexR[(size_t) x];
+        const double phi = g.vertexTheta[(size_t) x] + phiSpin;
+        const double X = r * std::cos (phi), Y = r * std::sin (phi);
+        const double Z = f.height[(size_t) x] + f.lift - 2.2 * (X * f.tiltX + Y * f.tiltY);
+        at[(size_t) x] = cam.project (place.world (X, Y, Z));
+        shade[(size_t) x] = cw::shadeAt (g, f, x);
+        yTop = std::min (yTop, (double) at[(size_t) x].y);
+        yBot = std::max (yBot, (double) at[(size_t) x].y);
+    }
+    const auto ytl = [&] (double y) { return 1.0 - (y - yTop) / std::max (yBot - yTop, 1.0); };
+    // Cymbalis's 1 and 2 unit lines are 1 and 1.5 here, at the kit's size
+    out.reserve (out.size() + mesh.segments.size() + g.surface.size() / 2);
+    for (const int k : mesh.segments)
+    {
+        const auto a = g.lineIndices[(size_t) (2 * k)], b = g.lineIndices[(size_t) (2 * k + 1)];
+        const auto c = cw::segmentColour (g, f, k, shade[a], ytl (at[a].y), shade[b], ytl (at[b].y));
+        out.push_back ({ at[a], at[b], rgb255 (c), 2 * k < g.numThinIndices ? 1.0f : 1.5f, false });
+    }
+    for (size_t k = 0; k + 1 < g.surface.size(); k += 2)
+    {
+        Pt p[2];
+        cw::Rgb c[2];
+        for (size_t e = 0; e < 2; ++e)
+        {
+            const auto& v = g.surface[k + e];
+            const double phi = v.theta + phiSpin;
+            const double X = v.r * std::cos (phi), Y = v.r * std::sin (phi);
+            const double Z = v.z + f.lift - 2.2 * (X * f.tiltX + Y * f.tiltY);
+            p[e] = cam.project (place.world (X, Y, Z));
+            c[e] = cw::surfaceColour (v, ytl (p[e].y), g.shape.roseK);
+        }
+        const double dent = 0.5 * (g.surface[k].dent + g.surface[k + 1].dent);
+        const auto cc = cw::lineDent ({ 0.5f * (c[0].r + c[1].r), 0.5f * (c[0].g + c[1].g), 0.5f * (c[0].b + c[1].b) }, dent);
+        out.push_back ({ p[0], p[1], rgb255 (cc), g.surface[k].width > 1.5f ? 1.5f : 1.0f, false });
+    }
+}
+
+// The rim's outline on screen (convex: the rim is nearly an ellipse).
+std::vector<Pt> KitCymbalWire::rimOutline (const cw::Geometry& g, const cw::Frame& f) const
+{
+    std::vector<Pt> poly;
+    poly.reserve (g.rimVertices.size());
+    const double phiSpin = f.spinDeg * kDeg;
+    for (auto vi : g.rimVertices)
+    {
+        const double r = g.vertexR[vi];
+        const double phi = g.vertexTheta[vi] + phiSpin;
+        const double X = r * std::cos (phi), Y = r * std::sin (phi);
+        const double Z = f.height[vi] + f.lift - 2.2 * (X * f.tiltX + Y * f.tiltY);
+        poly.push_back (cam.project (place.world (X, Y, Z)));
+    }
+    return hull (std::move (poly));
+}
+
+bool KitCymbalWire::draw (const cw::Hit* hits, int numHits, double nowMs, double opening, double sel, CymbalDrawing& out)
+{
+    out.hides.clear();
+    out.segments.clear();
+    out.clears.clear();
+    out.segments2.clear();
+    out.flashes.clear();
+    const auto& g = *top;
+    const bool hat = lower != nullptr;
+    opening = std::clamp (opening, 0.0, 1.0);
+    frame.lift = hat ? opening * cw::kHiHatMaxGap : 0.0;
+    frame.wobble = hat ? 0.15 + 0.85 * opening : 1.0;
+    cw::evaluate (g, hits, numHits, nowMs, frame, disp);
+
+    // the hardware's points: with the top cymbal's spin and tilt, standing on its lift
+    const double a = frame.spinDeg * kDeg, ca = std::cos (a), sa = std::sin (a);
+    const auto P = [&] (double x, double y, double z, double zb) {
+        const double X = x * ca - y * sa, Y = x * sa + y * ca;
+        return cam.project (place.world (X, Y, zb + z - 2.2 * (X * frame.tiltX + Y * frame.tiltY)));
+    };
+    if (hat)
+    {
+        // the bottom cymbal hides what is behind it; the top one hides the bottom one where it is in
+        // front of it (Cymbalis: opacity 1); the clutch and rod over both
+        out.hides.push_back (rimOutline (*lower, lowerFrame));
+        out.segments = lowerLines;
+        out.silhouette = rimOutline (g, frame);
+        out.clears.push_back (out.silhouette);
+        addLines (g, topMesh, frame, out.segments2);
+        const double zb = g.restHeight (0.0) + frame.lift;
+        for (const auto& s : cw::hiHatHardware().solids)
+        {
+            std::vector<Pt> pts;
+            for (int k = 0; k < 24; ++k)
+            {
+                const double t = 2 * kPi * k / 24;
+                pts.push_back (P (s.r * std::cos (t), s.r * std::sin (t), s.z0, zb));
+                pts.push_back (P (s.r * std::cos (t), s.r * std::sin (t), s.z1, zb));
+            }
+            out.clears.push_back (hull (std::move (pts)));
+        }
+        for (const auto& l : cw::hiHatHardware().lines)
+            out.segments2.push_back ({ P (l.x0, l.y0, l.z0, zb), P (l.x1, l.y1, l.z1, zb), rgb255 (l.colour), std::min (l.width, 1.5f), false });
+        // the outline for clicks: both cymbals
+        auto both = out.silhouette;
+        both.insert (both.end(), out.hides[0].begin(), out.hides[0].end());
+        out.silhouette = hull (std::move (both));
+    }
+    else
+    {
+        out.silhouette = rimOutline (g, frame);
+        out.hides.push_back (out.silhouette);
+        addLines (g, topMesh, frame, out.segments);
+        const auto hw = cw::hardwareFor (g.shape, g.restHeight (0.0));
+        for (const auto& s : hw.solids)
+        {
+            std::vector<Pt> pts;
+            for (const auto& p : s)
+                pts.push_back (P (p[0], p[1], p[2], frame.lift));
+            out.clears.push_back (hull (std::move (pts)));
+        }
+        for (const auto& l : hw.lines)
+            out.segments2.push_back ({ P (l.x0, l.y0, l.z0, frame.lift), P (l.x1, l.y1, l.z1, frame.lift), rgb255 (l.colour), std::min (l.width, 1.5f), false });
+    }
+
+    // the flashes where it struck, at its rest position (a rim strike: none here; Cymbalis draws its
+    // arc on the rim with OpenGL)
+    for (int h = 0; h < numHits; ++h)
+    {
+        const auto& hit = hits[h];
+        const double age = (nowMs - hit.startMs) * 0.001, v = hit.velocity;
+        const double T = cw::flashSeconds (v);
+        if (age < 0.0 || age >= T || hit.zone == cw::Zone::rim)
+            continue;
+        const Pt c = cam.project (place.world (hit.radius * std::cos (hit.angle), hit.radius * std::sin (hit.angle), g.restHeight (hit.radius) + frame.lift));
+        const double k = (1.0 - age / T) * (1.0 - age / T);
+        const double rad = (10.0 + 22.0 * v) * (1.0 - 0.3 * age / T) * (hit.shoulder ? 1.3 : 1.0) * pxPerR / g.camera.scale;
+        out.flashes.push_back ({ c, (float) rad, (float) ((0.4 + 0.6 * v) * k) });
+    }
+
+    if (sel > 0.0)
+        for (auto* v : { &out.segments, &out.segments2 })
+            for (auto& s : *v)
+                s.c = s.c * (1.0 + 0.35 * sel);
+    out.x0 = out.y0 = 1.0e9f;
+    out.x1 = out.y1 = -1.0e9f;
+    for (const auto* v : { &out.segments, &out.segments2 })
+        for (const auto& s : *v)
+        {
+            grow (out.x0, out.y0, out.x1, out.y1, s.a);
+            grow (out.x0, out.y0, out.x1, out.y1, s.b);
+        }
+    return frame.moving;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The hi-hat's pedal (the mockup session's makeHiHatPedal): addKickPedal's base plate, posts, axle
+// housing, sprocket, chain and footboard, symmetric, with two posts; no stand.
+double hiHatPedalDepth (const HiHatPedalPlace& hp, const Camera& cam)
+{
+    const double hd = hp.headingDeg * kDeg;
+    const V3 F { -std::sin (hd), std::cos (hd), 0 };
+    return cam.depth (V3 { hp.x, hp.y, 0 } + (-6.0) * F + V3 { 0, 0, 2 });
+}
+
+void drawHiHatPedal (const HiHatPedalPlace& hp, const Camera& cam, double opening, double sel, std::vector<Segment>& out,
+                     float& x0, float& y0, float& x1, float& y1)
+{
+    out.clear();
+    opening = std::clamp (opening, 0.0, 1.0);
+    const double bright = 1.0 + 0.35 * sel;
+    const Rgb kChrome { 220, 216, 214 }, kChromeD { 156, 152, 150 };
+    const Rgb alu = kChrome * bright, dim = kChromeD * (0.8 * bright), dark = kChromeD * (0.45 * bright);
+    const double hd = hp.headingDeg * kDeg;
+    const V3 F { -std::sin (hd), std::cos (hd), 0 }; // away from the drummer (as the kick pedal's F)
+    const V3 Z { 0, 0, 1 };
+    const V3 X = cross (F, Z);
+    const V3 O { hp.x, hp.y, 0 };
+    const auto P = [&] (double x, double f, double z) { return O + x * X + f * F + z * Z; };
+    const auto seg = [&] (V3 p, V3 q, Rgb c, float wd = 1) { out.push_back ({ cam.project (p), cam.project (q), c, wd, false }); };
+    const auto path = [&] (const std::vector<V3>& pts, Rgb c, float wd = 1, bool closed = false) {
+        for (size_t i = 0; i + 1 < pts.size(); ++i)
+            seg (pts[i], pts[i + 1], c, wd);
+        if (closed && pts.size() > 2)
+            seg (pts.back(), pts.front(), c, wd);
+    };
+    const auto arc = [&] (V3 c, V3 e1, V3 e2, double rr, Rgb col, double t0, double t1, int n = 24) {
+        std::vector<V3> pts;
+        for (int i = 0; i <= n; ++i)
+        {
+            const double t = t0 + (t1 - t0) * i / n;
+            pts.push_back (c + rr * std::cos (t) * e1 + rr * std::sin (t) * e2);
+        }
+        path (pts, col);
+    };
+    const auto circle = [&] (V3 c, V3 e1, V3 e2, double rr, Rgb col, int n = 24) { arc (c, e1, e2, rr, col, 0, 2 * kPi, n); };
+    const auto cylinder = [&] (V3 c0, V3 ax, V3 e1, V3 e2, double len, double rr, Rgb col, int n = 20) {
+        circle (c0, e1, e2, rr, col, n);
+        circle (c0 + len * ax, e1, e2, rr, col, n);
+        for (int k = 0; k < 4; ++k)
+        {
+            const double t = 2 * kPi * (k + 0.5) / 4;
+            const V3 e = rr * (std::cos (t) * e1 + std::sin (t) * e2);
+            seg (c0 + e, c0 + len * ax + e, col * 0.8);
+        }
+    };
+    const auto slab = [&] (const std::vector<std::pair<double, double>>& pts, double z, double th, Rgb topc, Rgb side) {
+        std::vector<V3> t, b;
+        for (const auto& [x, f] : pts)
+        {
+            t.push_back (P (x, f, z));
+            b.push_back (P (x, f, z - th));
+        }
+        path (t, topc, 1, true);
+        path (b, side, 1, true);
+        for (size_t i = 0; i < t.size(); ++i)
+            seg (t[i], b[i], side);
+    };
+    const double axleF = -1.9, axleZ = 7.3, camR = 1.25, postX = 1.95;
+    const double heelF = -15.55, toeF = -2.55, heelZ = 0.85, bw = 1.375;
+    const double ang = (4.0 + 16.0 * opening) * kDeg; // its toe up 4 degrees closed, 20 open (Cymbalis's)
+    const double toeZ = heelZ + (toeF - heelF) * std::tan (ang);
+    // the base plate (the kick pedal's outline, symmetric)
+    slab ({ { -2.6, -0.1 }, { 2.6, -0.1 }, { 2.8, -0.4 }, { 2.4, -4.2 }, { 1.75, heelF - 0.6 }, { 1.55, heelF - 0.9 }, { -1.55, heelF - 0.9 },
+            { -1.75, heelF - 0.6 }, { -2.4, -4.2 }, { -2.8, -0.4 } },
+          0.35, 0.35, alu * 0.75, dim * 0.7);
+    // two posts, each as the kick pedal's (a machined column with its slot)
+    const double pf0 = axleF + 0.75, pf1 = axleF - 0.55;
+    for (double side : { -1.0, 1.0 })
+    {
+        const double px0 = side * postX - 0.4, px1 = side * postX + 0.4;
+        for (double x : { px0, px1 })
+        {
+            path ({ P (x, pf0 + 0.3, 0.35), P (x, pf0, 1.0), P (x, pf0, axleZ - 0.5), P (x, pf1, axleZ - 0.9), P (x, pf1, 1.0), P (x, pf1 - 0.5, 0.35) }, alu);
+            path ({ P (x, pf0 - 0.35, 2.2), P (x, pf0 - 0.35, axleZ - 1.6), P (x, pf1 + 0.3, axleZ - 1.7), P (x, pf1 + 0.3, 2.2) }, dim * 0.8, 1, true);
+        }
+        for (double f : { pf0, pf1 })
+            seg (P (px0, f, axleZ - (f == pf0 ? 0.5 : 0.9)), P (px1, f, axleZ - (f == pf0 ? 0.5 : 0.9)), dim);
+    }
+    // the axle's housing across the posts' tops
+    cylinder (P (-postX - 0.55, axleF, axleZ), X, F, Z, 2 * postX + 1.1, 0.55, alu, 24);
+    // the sprocket in the middle, turning with the pedal
+    const double turn = (1.0 - opening) * 0.45;
+    const V3 cc = P (0, axleF, axleZ);
+    for (double o : { -0.18, 0.18 })
+        arc (cc + o * X, F, Z, camR, alu, kPi * 0.55 + turn - kPi, kPi * 1.35 + turn - kPi, 20);
+    // the pull rod's stub: up from the sprocket's far side (the stand is not drawn)
+    const V3 rod0 = cc + camR * 0.7 * F;
+    for (double o : { -0.09, 0.09 })
+        seg (rod0 + o * X, rod0 + o * X + V3 { 0, 0, 3.0 }, alu * 0.9);
+    circle (rod0 + V3 { 0, 0, 3.0 }, X, F, 0.2, dim, 10);
+    // the heel hinge and block
+    seg (P (-bw - 0.2, heelF, heelZ - 0.1), P (bw + 0.2, heelF, heelZ - 0.1), dim);
+    for (double x : { -bw - 0.2, bw + 0.2 })
+        cylinder (P (x < 0 ? x - 0.3 : x, heelF, heelZ - 0.1), X, F, Z, 0.3, 0.28, alu, 12);
+    slab ({ { -bw - 0.15, heelF + 0.4 }, { bw + 0.15, heelF + 0.4 }, { bw + 0.15, heelF - 0.5 }, { -bw - 0.15, heelF - 0.5 } }, 0.7, 0.35, dim, dark);
+    // the footboard: a full-width plate, rounded toe
+    const auto board = [&] (double x, double f) {
+        const double t = (f - heelF) / (toeF - heelF);
+        return P (x, f, heelZ + t * (toeZ - heelZ));
+    };
+    const std::vector<std::pair<double, double>> outline { { -bw, heelF }, { -bw, toeF - 0.5 }, { -bw + 0.5, toeF }, { bw - 0.5, toeF }, { bw, toeF - 0.5 }, { bw, heelF } };
+    std::vector<V3> topv, bot;
+    for (const auto& [x, f] : outline)
+    {
+        topv.push_back (board (x, f));
+        bot.push_back (board (x, f) + V3 { 0, 0, -0.3 });
+    }
+    path (topv, alu, 1, true);
+    path (bot, dim * 0.75, 1, true);
+    for (size_t i = 0; i < topv.size(); ++i)
+        seg (topv[i], bot[i], dim * 0.75);
+    for (double x : { -0.45, 0.45 })
+        circle (board (x, heelF + 0.75), X, normalised (board (0, toeF) - board (0, heelF)), 0.14, dim, 10);
+    seg (board (0.0, heelF + 1.4), board (0.0, toeF - 1.2), dim * 0.45);
+    // the toe link and the chain over the sprocket's drummer side
+    const V3 toe = board (0.0, toeF + 0.15);
+    const V3 link = toe + V3 { 0, 0, 0.9 } + 0.25 * F;
+    for (double o : { -0.22, 0.22 })
+        seg (toe + o * X, link + o * X, alu);
+    circle (link, F, Z, 0.16, dim, 10);
+    const V3 chain0 = cc - camR * F;
+    for (double o : { -0.14, 0.14 })
+        seg (chain0 + o * X, link + o * X, alu);
+    for (int k = 1; k < 16; ++k)
+    {
+        const V3 q = chain0 + (k / 16.0) * (link - chain0);
+        seg (q - 0.14 * X, q + 0.14 * X, dim);
+    }
+    x0 = y0 = 1.0e9f;
+    x1 = y1 = -1.0e9f;
+    for (const auto& s : out)
+    {
+        grow (x0, y0, x1, y1, s.a);
+        grow (x0, y0, x1, y1, s.b);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The clearance check (the mockup session's kitc.py, line for line).
+namespace
+{
+constexpr double kHoop = 1.3;  // hoops, lugs and the head's collar past the shell's radius
+constexpr double kAbove = 0.8; // the batter hoop above the head
+
+V3 rotate (V3 v, V3 axis, double ang)
+{
+    axis = normalised (axis);
+    return v * std::cos (ang) + cross (axis, v) * std::sin (ang) + axis * (dot (axis, v) * (1.0 - std::cos (ang)));
+}
+
+// The disc's rim and bow (radius fractions 0.55, 0.8 and 1), half an inch either side of its plane;
+// at rest, or swung swingDeg about every horizontal direction (12) through its centre.
+std::vector<V3> cymbalPoints (const CymbalPosition& p, double R, double swingDeg)
+{
+    const V3 n = positionAxis (p), C = p.centre;
+    const V3 tw = towardCamera (kitCamera(), C);
+    const V3 right = cross ({ 0, 0, 1 }, tw);
+    const V3 ex = normalised (right - dot (right, n) * n), ey = cross (ex, n);
+    std::vector<V3> pts;
+    const int swings = swingDeg == 0.0 ? 1 : 12;
+    pts.reserve ((size_t) swings * 3 * 48 * 2);
+    for (int s = 0; s < swings; ++s)
+    {
+        const double sw = 2 * kPi * s / 12;
+        const V3 ax { std::cos (sw), std::sin (sw), 0 };
+        const double a = swingDeg * kDeg;
+        const V3 e1 = swingDeg != 0.0 ? rotate (ex, ax, a) : ex, e2 = swingDeg != 0.0 ? rotate (ey, ax, a) : ey,
+                 nn = swingDeg != 0.0 ? rotate (n, ax, a) : n;
+        for (double rr : { 0.55, 0.8, 1.0 })
+            for (int t = 0; t < 48; ++t)
+            {
+                const double th = 2 * kPi * t / 48;
+                const V3 q = C + (R * rr) * (std::cos (th) * e1 + std::sin (th) * e2);
+                pts.push_back (q - 0.5 * nn);
+                pts.push_back (q + 0.5 * nn);
+            }
+    }
+    return pts;
+}
+
+// A point's clearance from a drum: its shell's radius plus the hoops beside it, and its hoop above the
+// head and the shell's end below.
+double clearance (V3 p, const DrumSpec& d)
+{
+    const V3 a = normalised (d.axis);
+    const V3 v = p - d.C;
+    const double t = dot (v, a);
+    const double radial = length (v - t * a);
+    const double dr = radial - (d.r + kHoop);
+    if (t >= -d.d - 0.5 && t <= kAbove)
+        return dr;
+    const double dt = t > kAbove ? t - kAbove : (-d.d - 0.5) - t;
+    return dr > 0 ? std::hypot (dr, dt) : dt;
+}
+
+double presetRadius (int preset) { return cymbalis::kPresets[(size_t) preset].shape->R; }
+} // namespace
+
+ClearanceResult clearanceFromDrums (const CymbalPosition& p, int preset)
+{
+    ClearanceResult out;
+    for (double swing : { 0.0, 10.0 })
+    {
+        const auto pts = cymbalPoints (p, presetRadius (preset), swing);
+        double best = 1e9;
+        int nearest = -1;
+        for (const auto& k : kitLayout())
+        {
+            const auto spec = kitSpec (k, 0.0);
+            double c = 1e9;
+            for (const auto& q : pts)
+                c = std::min (c, clearance (q, spec));
+            if (c < best)
+            {
+                best = c;
+                nearest = k.drum;
+            }
+        }
+        (swing == 0.0 ? out.rest : out.swung) = best;
+        (swing == 0.0 ? out.nearestRest : out.nearestSwung) = nearest;
+    }
+    return out;
+}
+
+double clearanceBetween (const CymbalPosition& a, int presetA, const CymbalPosition& b, int presetB)
+{
+    const auto pa = cymbalPoints (a, presetRadius (presetA), 10.0), pb = cymbalPoints (b, presetRadius (presetB), 10.0);
+    double best = 1e18;
+    for (const auto& p : pa)
+        for (const auto& q : pb)
+        {
+            const V3 d = p - q;
+            best = std::min (best, dot (d, d));
+        }
+    return std::sqrt (best);
+}
+
+} // namespace tympanis::ui::wire

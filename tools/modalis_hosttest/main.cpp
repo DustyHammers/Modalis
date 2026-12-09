@@ -28,6 +28,7 @@
 #include "PluginEditor.h"
 #include "ui/EditorSize.h"
 #include "ui/CymbalTab.h"
+#include "ui/CymbalWire.h"
 #include "dsp/Json.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -1276,6 +1277,168 @@ void cymbalTabChecks()
         check(h.p->selectedKitCymbal() == kAzCrash && tab.kitCymbal() == kAzCrash && h.p->selectedDrum() == drum,
               "on the KIT page a kit cymbal played becomes the selected kit cymbal; the selected drum stays");
     }
+}
+
+// ---- The KIT page's cymbals (docs/UI.md, "The KIT page's cymbals"): the clearance check, what is
+// drawn, selection by playing and clicking, a preset changed, the hats and their pedal
+void kitCymbalChecks()
+{
+    std::cout << "The KIT page's cymbals\n";
+    namespace wire = tympanis::ui::wire;
+    using Content = tympanis::ui::Content;
+    cymbalis::ui::CymbalView::setOpenGLAllowed(false);
+    const auto& positions = wire::cymbalPositions();
+    const auto drumName = [](int d) { return d >= 0 ? juce::String(kDrums[(size_t) d].name) : juce::String("-"); };
+    const auto inches = [](double x) { return juce::String(x, 2) + "\""; };
+    {
+        // every default cymbal at its position clears every drum, at rest and swung 10 degrees any way
+        // (1" for the bell and bend; the drums' radius + 1.3" for hoops and lugs), and each other
+        Host h(44100, 256);
+        std::vector<int> preset;
+        for (const auto& pos : positions) preset.push_back(h.p->getKitCymbalPreset(pos.kitCymbal));
+        bool drums = true, pairs = true;
+        juce::String bad;
+        for (size_t i = 0; i < positions.size(); ++i)
+        {
+            const auto r = wire::clearanceFromDrums(positions[i], preset[i]);
+            std::cout << "        " << positions[i].name << ", " << cymbalis::kPresets[(size_t) preset[i]].name << ": from the drums " << inches(r.rest)
+                      << " at rest (" << drumName(r.nearestRest) << "), " << inches(r.swung) << " swung (" << drumName(r.nearestSwung) << ")\n";
+            if (r.rest <= 0.0 || r.swung <= 0.0) bad << " " << positions[i].name;
+            drums = drums && r.rest > 0.0 && r.swung > 0.0;
+        }
+        for (size_t i = 0; i < positions.size(); ++i)
+            for (size_t j = i + 1; j < positions.size(); ++j)
+            {
+                const double d = wire::clearanceBetween(positions[i], preset[i], positions[j], preset[j]);
+                std::cout << "        " << positions[i].name << " and " << positions[j].name << ": " << inches(d) << "\n";
+                if (d <= 0.0) bad << " " << positions[i].name << "/" << positions[j].name;
+                pairs = pairs && d > 0.0;
+            }
+        check(drums, "clearance: the six default cymbals clear every drum, at rest and swung 10 degrees" + bad);
+        check(pairs, "clearance: the six default cymbals clear each other" + bad);
+        // reported, not checked: every other preset of the same type at each position
+        std::cout << "        every other preset of its type at each position (reported):\n";
+        for (size_t i = 0; i < positions.size(); ++i)
+            for (int q = 0; q < cymbalis::kNumPresets; ++q)
+            {
+                if (q == preset[i] || cymbalType(q) != cymbalType(preset[i])) continue;
+                const auto r = wire::clearanceFromDrums(positions[i], q);
+                double near = 1.0e9;
+                juce::String nearName;
+                for (size_t j = 0; j < positions.size(); ++j)
+                    if (j != i)
+                        if (const double d = wire::clearanceBetween(positions[i], q, positions[j], preset[j]); d < near)
+                            near = d, nearName = positions[j].name;
+                std::cout << "        " << (r.swung > 0.0 && near > 0.0 ? "clear " : "TOUCHES ") << positions[i].name << ", "
+                          << cymbalis::kPresets[(size_t) q].name << ": from the drums " << inches(r.rest) << " at rest (" << drumName(r.nearestRest)
+                          << "), " << inches(r.swung) << " swung (" << drumName(r.nearestSwung) << "); from the cymbals " << inches(near) << " ("
+                          << nearName << ")\n";
+            }
+    }
+    Host h(44100, 256);
+    h.p->setEditorPage(Content::kitPage);
+    std::unique_ptr<TympanisEditor> ed(dynamic_cast<TympanisEditor*>(h.p->createEditor()));
+    auto& c = ed->content();
+    c.refresh();
+    auto& v = c.kitViewForTest();
+    v.renderNow(1.0f);
+    const auto drawnAsSet = [&] {
+        for (int k = 0; k < kNumKitCymbals; ++k)
+        {
+            const int pr = h.p->isKitCymbalOn(k) ? h.p->getKitCymbalPreset(k) : -1;
+            if (v.cymbalPresetDrawn(k) != (wire::positionOfKitCymbal(k) >= 0 ? pr : -1)) return false;
+        }
+        return true;
+    };
+    {
+        bool places = true;
+        for (int k : { 2, 3, 4, 9 }) places = places && wire::positionOfKitCymbal(k) < 0;
+        for (int k : { 8, 0, 6, 7, 1, 5 }) places = places && wire::positionOfKitCymbal(k) >= 0;
+        check(places && positions.size() == 6 && drawnAsSet() && v.cymbalPresetDrawn(kNova) == kNova && v.cymbalPresetDrawn(kHatKit) == kHatKit,
+              "the six positions draw kit cymbals 9, 1, 7, 8, 2 and 6 with their presets; kit cymbals 3, 4, 5 and 10 are not drawn");
+    }
+    {
+        // played on the KIT page: a cymbal becomes the selected kit cymbal and SELECTED shows it, it moves;
+        // a drum played after it: the selected drum, SELECTED shows the drum, the kit cymbal stays selected
+        h.playMidi({ { 10, noteOn(kNova + 1, h.p->getKitCymbalNote(kNova, kBow), 100) } }, 512, 256);
+        c.refresh();
+        check(h.p->selectedKitCymbal() == kNova && c.kitShownCymbalForTest() == kNova && v.movingCymbals() == 1 && ! v.cymbalHighlighted(kNova),
+              "a cymbal played on the KIT page: selected, SELECTED shows it, it moves (not highlighted, as a drum played)");
+        int row = -1;
+        for (size_t r = 0; r < kRows.size() && row < 0; ++r)
+            if (juce::String(kDrums[(size_t) kRows[r].drum].key) == "tom2" && kRows[r].art == Art::Head) row = (int) r;
+        h.play({ { 10, kRows[(size_t) row].defaultNote, 100 } }, 512, 256);
+        c.refresh();
+        check(row >= 0 && h.p->selectedDrum() == kRows[(size_t) row].drum && c.kitShownCymbalForTest() == -1 && h.p->selectedKitCymbal() == kNova,
+              "a drum played after it: the selected drum, SELECTED shows the drum; the selected kit cymbal stays");
+    }
+    {
+        // a click inside a cymbal's outline selects it: the CYMBAL tab's kit cymbal, SELECTED, highlighted
+        bool ok = true;
+        juce::String bad;
+        for (int k : { kHatKit, kStine, 5, kAzCrash, 7, kNova })
+        {
+            const auto at = v.cymbalPoint(k).roundToInt();
+            clickAt(c, at);
+            c.refresh();
+            const bool one = h.p->selectedKitCymbal() == k && c.kitShownCymbalForTest() == k && v.cymbalHighlighted(k);
+            if (! one) bad << " " << k + 1 << " at " << at.toString();
+            ok = ok && one;
+        }
+        c.selectDrum(h.p->selectedDrum());
+        bool none = c.kitShownCymbalForTest() == -1;
+        for (int k = 0; k < kNumKitCymbals; ++k) none = none && ! v.cymbalHighlighted(k);
+        check(ok, "a click on a cymbal (inside its outline) selects it: the CYMBAL tab shows it, SELECTED shows it, highlighted" + bad);
+        check(none, "a drum clicked after it: SELECTED shows the drum, no cymbal highlighted");
+    }
+    {
+        // off, or no preset: not drawn; a preset changed (as the CYMBAL tab does): the new one at its place
+        h.p->setKitCymbalOn(kAzCrash, false);
+        c.refresh();
+        v.renderNow(1.0f);
+        const bool off = v.cymbalPresetDrawn(kAzCrash) == -1 && drawnAsSet();
+        h.p->setKitCymbalOn(kAzCrash, true);
+        h.p->setKitCymbalPreset(7, -1);
+        c.refresh();
+        v.renderNow(1.0f);
+        const bool none = v.cymbalPresetDrawn(7) == -1 && v.cymbalPresetDrawn(kAzCrash) == kAzCrash && drawnAsSet();
+        h.p->setKitCymbalPreset(7, 7);
+        check(off && none, "a kit cymbal off, or with no preset, is not drawn (the 16\" crash off, the 18\" with none)");
+        const auto before = v.cymbalPoint(kStine);
+        h.p->setKitCymbalPreset(kStine, 4); // the 22" RAVEN in the 20" THIN FLAT RIDE's place
+        c.refresh();
+        v.renderNow(1.0f);
+        const bool changed = v.cymbalPresetDrawn(kStine) == 4 && drawnAsSet() && v.cymbalPoint(kStine).getDistanceFrom(before) < 40.0f;
+        h.p->setKitCymbalPreset(kStine, kStine);
+        c.refresh();
+        v.renderNow(1.0f);
+        check(changed && v.cymbalPresetDrawn(kStine) == kStine, "a preset changed on the CYMBAL tab: its position draws the new one, at the same place");
+    }
+    {
+        // the hats: the pedal's CC opens and closes them; the top cymbal and the pedal's toe follow
+        // the smoothed opening; the hats off: neither they nor their pedal drawn
+        const int ch = h.p->getKitCymbalChannel(kHatKit), cc = h.p->getKitCymbalPedalCc(kHatKit);
+        bool follows = true;
+        std::vector<float> seen;
+        for (int value : { 127, 0, 64 })
+        {
+            h.playMidi({ { 0, controller(ch, cc, value) } }, 22050, 256);
+            c.refresh();
+            v.renderNow(1.0f);
+            const float o = h.p->getKitCymbalPedalOpenness(kHatKit);
+            follows = follows && std::abs(v.cymbalOpeningDrawn(kHatKit) - o) < 1.0e-3f && std::abs(v.hiHatPedalOpeningDrawn() - o) < 1.0e-3f;
+            seen.push_back(o);
+        }
+        const auto [lo, hi] = std::minmax_element(seen.begin(), seen.end());
+        check(follows && *hi - *lo > 0.9f, "the hats' top cymbal and their pedal follow the pedal's opening (CC 127, 0, 64: "
+                                               + juce::String(seen[0], 2) + ", " + juce::String(seen[1], 2) + ", " + juce::String(seen[2], 2) + ")");
+        h.p->setKitCymbalOn(kHatKit, false);
+        c.refresh();
+        v.renderNow(1.0f);
+        check(v.hiHatPedalOpeningDrawn() < 0.0f && v.cymbalPresetDrawn(kHatKit) == -1, "the hats off: neither they nor their pedal are drawn");
+        h.p->setKitCymbalOn(kHatKit, true);
+    }
+    check(h.p->getParameters().size() == 173, "the KIT page's cymbals add no host parameters (173)");
 }
 
 int runChecks()
@@ -2892,6 +3055,7 @@ int runChecks()
     cymbalHitChecks();
     cymbalMapChecks();
     cymbalTabChecks();
+    kitCymbalChecks();
     std::cout << (failures ? "FAILED: " + std::to_string(failures) : std::string("all passed")) << "\n";
     return failures ? 1 : 0;
 }
@@ -3280,6 +3444,12 @@ int main(int argc, char** argv)
         std::cout << (failures ? "FAILED: " + std::to_string(failures) : std::string("all passed")) << "\n";
         return failures ? 1 : 0;
     }
+    if (mode == "checks" && argc > 2 && std::string(argv[2]) == "--kit-cymbals")
+    {
+        kitCymbalChecks();
+        std::cout << (failures ? "FAILED: " + std::to_string(failures) : std::string("all passed")) << "\n";
+        return failures ? 1 : 0;
+    }
     if (mode == "checks") return runChecks();
     if (mode == "bench")
     {
@@ -3308,6 +3478,6 @@ int main(int argc, char** argv)
         }
         return runRender(argv[2], argv[3], raw, threads, sessionOut);
     }
-    std::cerr << "usage: modalis_hosttest checks [--cymbals] | bench | render SEQ.json OUT.wav [--raw OUT.f32] [--threads N] [--session-out FILE]\n";
+    std::cerr << "usage: modalis_hosttest checks [--cymbals | --kit-cymbals] | bench | render SEQ.json OUT.wav [--raw OUT.f32] [--threads N] [--session-out FILE]\n";
     return 2;
 }
