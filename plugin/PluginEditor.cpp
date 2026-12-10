@@ -840,46 +840,55 @@ private:
 };
 
 // =====================================================================================
-// The CYMBAL box's list (mockup Modalis_CYMBAL_dropdown_all, Kris 2026-12-09): every preset, under
-// RIDES, CRASHES and HI HATS, a tick at the current one. Only presets of the kit cymbal's own type
-// can be chosen (like replaces like); the other types' headers and presets are greyed and do
-// nothing. In list units from its top (406 on the page): a group's header's ink 17 below its top
-// (the list's top, or the divider above it), its first preset's 28 below that, then 32 a preset;
-// a divider (the box outline's colour, inset 8) 19 below a group's last preset's ink; the list's
-// bottom edge 25 below the last. 348 wide (36 to 383 on the page).
-class CymbalList final : public juce::Component
+// The CYMBAL and DRUM boxes' lists (mockups Modalis_CYMBAL_dropdown_all, Kris 2026-12-09, and
+// Modalis_DRUM_dropdown_groups, Kris 2026-12-10): items under group headers, a tick at the current
+// one. A group can be greyed: its header and items are drawn dimmer and can't be chosen (the CYMBAL
+// list: like replaces like). In list units from its top (406 on the page): a group's header's ink 17
+// below the top (13 below the divider above it), its first item's 28 below that, then 32 an item; a
+// divider (the box outline's colour, inset 8) 19 below a group's last item's ink; the list's bottom
+// edge 25 below the last.
+class GroupedList final : public juce::Component
 {
 public:
-    static constexpr int kWidth = 348, kLineH = 32;
-    static inline const juce::Colour greyed { 0xff4a4744 }; // another type's header and presets
-    CymbalList (const Assets& a, int current, int allowedType)
+    static constexpr int kLineH = 32;
+    static inline const juce::Colour greyed { 0xff4a4744 }; // a greyed group's header and items
+    struct Item
+    {
+        int id;
+        juce::String text;
+    };
+    struct Group
+    {
+        juce::String header;
+        std::vector<Item> items;
+        bool on = true; // choosable
+    };
+    GroupedList (const Assets& a, const std::vector<Group>& groups, int current, int width)
         : assets (a), chosen (current)
     {
         int y = 0;
-        for (int t = 0; t < (int) kCymbalTypes.size(); ++t)
+        for (const auto& g : groups)
         {
-            std::vector<int> presets;
-            for (int pr = 0; pr < cymbalis::kNumPresets; ++pr)
-                if ((int) cymbalType (pr) == t)
-                    presets.push_back (pr);
-            if (presets.empty())
+            if (g.items.empty())
                 continue;
             if (! lines.empty())
             {
                 y += 19;
                 dividers.push_back (y);
             }
-            const bool on = t == allowedType;
-            lines.push_back ({ -1, y + (lines.empty() ? 17 : 13), on, kCymbalTypes[(size_t) t].plural });
+            lines.push_back ({ -1, y + (lines.empty() ? 17 : 13), g.on, g.header });
             y = lines.back().ink + 28;
-            for (size_t i = 0; i < presets.size(); ++i, y += kLineH)
-                lines.push_back ({ presets[i], y, on, cymbalis::kPresets[(size_t) presets[i]].name });
-            y -= kLineH; // the last preset's ink
+            for (const auto& it : g.items)
+            {
+                lines.push_back ({ it.id, y, g.on, it.text });
+                y += kLineH;
+            }
+            y -= kLineH; // the last item's ink
         }
-        setSize (kWidth, y + 26);
+        setSize (width, y + 26);
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
     }
-    std::function<void (int)> onChoose; // the preset (kPresets index), of the allowed type only
+    std::function<void (int)> onChoose; // the item's id, of a choosable group only
 
     void paint (juce::Graphics& g) override
     {
@@ -891,7 +900,7 @@ public:
         for (size_t i = 0; i < lines.size(); ++i)
         {
             const auto& l = lines[i];
-            if (l.preset < 0)
+            if (l.id < 0)
             {
                 drawAt (g, assets.font (13.0f, 3.0f), l.text, 16.0f, (float) l.ink, l.on ? palette::secondary : greyed);
                 continue;
@@ -902,12 +911,14 @@ public:
                 g.fillRect (4, l.ink - 11, getWidth() - 8, kLineH - 1);
             }
             drawAt (g, assets.font (15.0f, 2.0f), l.text, 16.0f, (float) l.ink, l.on ? palette::label : greyed);
-            if (l.preset == chosen)
+            if (l.id == chosen)
             {
+                // the tick's corner 31 from the right edge (318 on the CYMBAL list, 348 wide)
+                const float x = (float) getWidth() - 30.0f;
                 juce::Path tick;
-                tick.startNewSubPath (318.0f, (float) l.ink + 2.0f);
-                tick.lineTo (323.0f, (float) l.ink + 7.0f);
-                tick.lineTo (331.0f, (float) l.ink - 5.0f);
+                tick.startNewSubPath (x, (float) l.ink + 2.0f);
+                tick.lineTo (x + 5.0f, (float) l.ink + 7.0f);
+                tick.lineTo (x + 13.0f, (float) l.ink - 5.0f);
                 g.setColour (l.on ? palette::label : greyed);
                 g.strokePath (tick, juce::PathStrokeType (2.0f));
             }
@@ -924,30 +935,22 @@ public:
     {
         const int i = lineAt (e.y);
         if (i >= 0 && onChoose)
-            onChoose (lines[(size_t) i].preset);
-    }
-    // For the host test: where the line of preset `pr` is (its middle, list units); -1: not listed.
-    int lineMiddleForTest (int pr) const
-    {
-        for (const auto& l : lines)
-            if (l.preset == pr)
-                return l.ink + 5;
-        return -1;
+            onChoose (lines[(size_t) i].id);
     }
 
 private:
     struct Line
     {
-        int preset; // -1: a header
-        int ink;    // its ink's top
-        bool on;    // of the allowed type
+        int id;   // -1: a header
+        int ink;  // its ink's top
+        bool on;  // choosable
         juce::String text;
     };
-    // the choosable preset line under y (a 32-unit band round its ink), or -1
+    // the choosable item under y (a 32-unit band round its ink), or -1
     int lineAt (int y) const
     {
         for (size_t i = 0; i < lines.size(); ++i)
-            if (lines[i].preset >= 0 && lines[i].on && y >= lines[i].ink - 11 && y < lines[i].ink + 21)
+            if (lines[i].id >= 0 && lines[i].on && y >= lines[i].ink - 11 && y < lines[i].ink + 21)
                 return (int) i;
         return -1;
     }
@@ -965,6 +968,44 @@ private:
     int chosen;
     int hovered = -1;
 };
+
+// The CYMBAL list: every preset under its type (RIDES, CRASHES, HI HATS); only the kit cymbal's own
+// type choosable. 348 wide (36 to 383 on the page).
+constexpr int kCymbalListWidth = 348;
+std::vector<GroupedList::Group> cymbalListGroups (int allowedType)
+{
+    std::vector<GroupedList::Group> groups;
+    for (int t = 0; t < (int) kCymbalTypes.size(); ++t)
+    {
+        GroupedList::Group g { kCymbalTypes[(size_t) t].plural, {}, t == allowedType };
+        for (int pr = 0; pr < cymbalis::kNumPresets; ++pr)
+            if ((int) cymbalType (pr) == t)
+                g.items.push_back ({ pr, cymbalis::kPresets[(size_t) pr].name });
+        groups.push_back (std::move (g));
+    }
+    return groups;
+}
+
+// The DRUM list (Kris, 2026-12-10): the drums by kind, every one choosable, in the box's width (277).
+std::vector<GroupedList::Group> drumListGroups()
+{
+    struct G { const char* header; std::vector<const char*> keys; };
+    const G kinds[] { { "SNARE DRUMS", { "snare1", "snare4" } },
+                      { "BASS DRUMS", { "kick1", "kick2" } },
+                      { "TOMS", { "tom1", "tom2", "tom3", "tom4", "tom5", "tom6" } },
+                      { "PERCUSSION", { "octo1", "octo2", "octo3", "octo4", "gong" } } };
+    std::vector<GroupedList::Group> groups;
+    for (const auto& k : kinds)
+    {
+        GroupedList::Group g { k.header, {}, true };
+        for (const char* key : k.keys)
+            for (size_t d = 0; d < kDrums.size(); ++d)
+                if (juce::String (kDrums[d].key) == key)
+                    g.items.push_back ({ (int) d, juce::String (kDrums[d].name).toUpperCase() });
+        groups.push_back (std::move (g));
+    }
+    return groups;
+}
 
 // The recent maps (up to 8, newest first, files that still exist) and the folder last used, in
 // Modalis's settings file (Application Support/DHammers/Modalis on a Mac).
@@ -2796,21 +2837,17 @@ void Content::closePopup()
     popupClosed = nullptr;
 }
 
-// The drums, two columns, below the DRUM box.
+// The drums by kind (SNARE DRUMS, BASS DRUMS, TOMS, PERCUSSION) below the DRUM box, in its width.
 void Content::openDrumMenu()
 {
-    juce::StringArray names;
-    for (const auto& d : kDrums)
-        names.add (juce::String (d.name).toUpperCase());
-    const int itemW = (kDrumBox.getWidth() - 2 * (PopupPanel::border + PopupPanel::padding)) / 2;
-    auto panel = std::make_unique<PopupPanel> (assets, names, drum, 2, juce::Point<int> { itemW, 36 });
-    panel->onChoose = [this] (int i) {
+    auto list = std::make_unique<GroupedList> (assets, drumListGroups(), drum, kDrumBox.getWidth());
+    list->onChoose = [this] (int i) {
         closePopup();
         selectDrum (i);
     };
-    const auto b = drumBox->getBounds().withY (drumBox->getBottom() + 4).withHeight (panel->getHeight());
+    const int h = list->getHeight();
     drumBox->setOpen (true);
-    showPopup (std::move (panel), b, [this] { drumBox->setOpen (false); });
+    showPopup (std::move (list), { kDrumBox.getX(), kDrumBox.getBottom() + 2, kDrumBox.getWidth(), h }, [this] { drumBox->setOpen (false); });
 }
 
 void Content::openChannelMenu()
@@ -2846,7 +2883,7 @@ void Content::openCymbalMenu()
     const int k = cymbalTab->kitCymbal(), current = processor.getKitCymbalPreset (k);
     if (current < 0)
         return;
-    auto list = std::make_unique<CymbalList> (assets, current, (int) cymbalType (current));
+    auto list = std::make_unique<GroupedList> (assets, cymbalListGroups ((int) cymbalType (current)), current, kCymbalListWidth);
     list->onChoose = [this, k] (int pr) {
         closePopup();
         processor.setKitCymbalPreset (k, pr);
@@ -2854,7 +2891,7 @@ void Content::openCymbalMenu()
     };
     const int h = list->getHeight();
     cymbalBox->setOpen (true);
-    showPopup (std::move (list), { kDrumBox.getX(), kDrumBox.getBottom() + 2, CymbalList::kWidth, h }, [this] { cymbalBox->setOpen (false); });
+    showPopup (std::move (list), { kDrumBox.getX(), kDrumBox.getBottom() + 2, kCymbalListWidth, h }, [this] { cymbalBox->setOpen (false); });
 }
 
 void Content::openNoteMenu (int b)

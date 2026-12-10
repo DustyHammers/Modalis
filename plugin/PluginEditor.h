@@ -58,6 +58,7 @@ public:
     WireView& kitViewForTest() const { return *kitView; }
     CymbalTab& cymbalTabForTest() const { return *cymbalTab; }
     void openCymbalMenuForTest() { openCymbalMenu(); }
+    void openDrumMenuForTest() { openDrumMenu(); }
     juce::Component* popupForTest() const { return popup.get(); }
     void setFinish (int finish); // 0 green, 1 natural maple
     // The DRUM page's VELOCITY MAP window (Kris, 2026-12-06): VELOCITY MAP  > opens it in the drum's place

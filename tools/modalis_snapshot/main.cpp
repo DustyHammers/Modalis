@@ -520,6 +520,12 @@ int main (int argc, char** argv)
                         save (*c, dir.getChildFile (juce::String ("cymbal-") + cymbalis::kPresets[(size_t) pr].id + "-list.png"));
                     }
                 }
+            {
+                // the DRUM box's list open (the drums by kind), Tom 3 selected
+                auto dl = open (Content::drumPage, drumOf ("tom3"));
+                dl->content().openDrumMenuForTest();
+                save (*dl, dir.getChildFile ("drum-tom3-list.png"));
+            }
             processor.setSelectedKitCymbal (0);
             auto c = open (Content::cymbalPage, drumOf ("tom3"), 960);
             c->content().refresh();
