@@ -316,6 +316,9 @@ cw::Hit KitCymbalWire::makeHit (double position, double velocity, bool shoulder,
 // A geometry's mesh and surface lines with its frame (tilt, spin, lift), in the kit's world.
 void KitCymbalWire::addLines (const cw::Geometry& g, const Mesh& mesh, const cw::Frame& f, std::vector<Segment>& out)
 {
+    // Cymbalis's widths (1 and 2 units on the mesh, the surface lines' own) at the cymbal's size here:
+    // its radius is camera.scale units there, pxPerR here
+    const float u = (float) (pxPerR / g.camera.scale);
     const int nv = g.numVertices();
     at.resize ((size_t) nv);
     shade.resize ((size_t) nv);
@@ -340,7 +343,7 @@ void KitCymbalWire::addLines (const cw::Geometry& g, const Mesh& mesh, const cw:
     {
         const auto a = g.lineIndices[(size_t) (2 * k)], b = g.lineIndices[(size_t) (2 * k + 1)];
         const auto c = cw::segmentColour (g, f, k, shade[a], ytl (at[a].y), shade[b], ytl (at[b].y));
-        out.push_back ({ at[a], at[b], rgb255 (c), 2 * k < g.numThinIndices ? 1.0f : 1.5f, false });
+        out.push_back ({ at[a], at[b], rgb255 (c), (2 * k < g.numThinIndices ? 1.0f : 2.0f) * u, false });
     }
     for (size_t k = 0; k + 1 < g.surface.size(); k += 2)
     {
@@ -357,7 +360,7 @@ void KitCymbalWire::addLines (const cw::Geometry& g, const Mesh& mesh, const cw:
         }
         const double dent = 0.5 * (g.surface[k].dent + g.surface[k + 1].dent);
         const auto cc = cw::lineDent ({ 0.5f * (c[0].r + c[1].r), 0.5f * (c[0].g + c[1].g), 0.5f * (c[0].b + c[1].b) }, dent);
-        out.push_back ({ p[0], p[1], rgb255 (cc), g.surface[k].width > 1.5f ? 1.5f : 1.0f, false });
+        out.push_back ({ p[0], p[1], rgb255 (cc), g.surface[k].width * u, false });
     }
 }
 
@@ -420,7 +423,7 @@ bool KitCymbalWire::draw (const cw::Hit* hits, int numHits, double nowMs, double
             out.clears.push_back (hull (std::move (pts)));
         }
         for (const auto& l : cw::hiHatHardware().lines)
-            out.segments2.push_back ({ P (l.x0, l.y0, l.z0, zb), P (l.x1, l.y1, l.z1, zb), rgb255 (l.colour), std::min (l.width, 1.5f), false });
+            out.segments2.push_back ({ P (l.x0, l.y0, l.z0, zb), P (l.x1, l.y1, l.z1, zb), rgb255 (l.colour), l.width * (float) (pxPerR / g.camera.scale), false });
         // the outline for clicks: both cymbals
         auto both = out.silhouette;
         both.insert (both.end(), out.hides[0].begin(), out.hides[0].end());
@@ -440,7 +443,7 @@ bool KitCymbalWire::draw (const cw::Hit* hits, int numHits, double nowMs, double
             out.clears.push_back (hull (std::move (pts)));
         }
         for (const auto& l : hw.lines)
-            out.segments2.push_back ({ P (l.x0, l.y0, l.z0, frame.lift), P (l.x1, l.y1, l.z1, frame.lift), rgb255 (l.colour), std::min (l.width, 1.5f), false });
+            out.segments2.push_back ({ P (l.x0, l.y0, l.z0, frame.lift), P (l.x1, l.y1, l.z1, frame.lift), rgb255 (l.colour), l.width * (float) (pxPerR / g.camera.scale), false });
     }
 
     // the flashes where it struck, at its rest position (a rim strike: none here; Cymbalis draws its

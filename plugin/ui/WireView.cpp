@@ -1,5 +1,7 @@
 #include "WireView.h"
 
+#include <atomic>
+
 #include <algorithm>
 #include <cmath>
 
@@ -445,6 +447,45 @@ void WireView::drawLayer (size_t i, double nowMs, LayerWork& work)
         }
     }
     boxCanvas (cv, b);
+    // Antialiasing (Kris, 2026-12-09: the KIT page's cymbals must look crisp and clean at every
+    // size; their lathe lines, hammer marks and rings fall closer than a pixel, and drawn at the
+    // page's pixels, brightest-wins, they made moire and broken rings): the lines are drawn at n
+    // times the pixels and each pixel is the mean of its n x n, so lines closer than a pixel read as
+    // the tone they make; the bloom and the flashes at the page's pixels, as before.
+    const int ss = kitSupersample (builtScale);
+    const auto drawFine = [&] (auto&& drawLines) {
+        if (ss <= 1)
+        {
+            drawLines (cv);
+            return;
+        }
+        auto& fc = work.fine;
+        fc.reset (b.getWidth() * ss, b.getHeight() * ss, (float) designArea.getX() + (float) b.getX() / builtScale,
+                  (float) designArea.getY() + (float) b.getY() / builtScale, builtScale * (float) ss);
+        drawLines (fc);
+        const float inv = 1.0f / (float) (ss * ss);
+        for (int y = 0; y < b.getHeight(); ++y)
+        {
+            float* d = cv.pixel (0, y);
+            for (int x = 0; x < b.getWidth(); ++x, d += 3)
+            {
+                float r = 0.0f, g = 0.0f, bl = 0.0f;
+                for (int v = 0; v < ss; ++v)
+                {
+                    const float* f = fc.pixel (x * ss, y * ss + v);
+                    for (int u = 0; u < ss; ++u, f += 3)
+                    {
+                        r += f[0];
+                        g += f[1];
+                        bl += f[2];
+                    }
+                }
+                d[0] = r * inv;
+                d[1] = g * inv;
+                d[2] = bl * inv;
+            }
+        }
+    };
     if (it.kind == ItemKind::cymbal)
     {
         if (! it.under.empty())
@@ -453,9 +494,11 @@ void WireView::drawLayer (size_t i, double nowMs, LayerWork& work)
             it.topKeep.assign ((size_t) b.getWidth() * (size_t) b.getHeight(), 1.0f);
             cv.occlude (layerDrawing.clears, 0.92f, it.topKeep);
         }
-        cv.draw (layerDrawing.segments, false);
-        cv.darken (layerDrawing.clears, 0.92f);
-        cv.draw (layerDrawing.segments2, false);
+        drawFine ([&] (wire::Canvas& c) {
+            c.draw (layerDrawing.segments, false);
+            c.darken (layerDrawing.clears, 0.92f);
+            c.draw (layerDrawing.segments2, false);
+        });
         cv.bloom();
         for (const auto& f : layerDrawing.flashes)
             cv.addFlash (f.centre, f.radius, f.strength);
@@ -464,7 +507,7 @@ void WireView::drawLayer (size_t i, double nowMs, LayerWork& work)
     {
         float x0, y0, x1, y1;
         wire::drawHiHatPedal (wire::kHiHatPedal, wire::kitCamera(), slot.opening, sel ? 1.0 : 0.0, work.segs, x0, y0, x1, y1);
-        cv.draw (work.segs, false);
+        drawFine ([&] (wire::Canvas& c) { c.draw (work.segs, false); });
         cv.bloom();
     }
     it.layer.resize ((size_t) box.getWidth() * (size_t) box.getHeight() * 3);
@@ -720,6 +763,25 @@ juce::Rectangle<int> WireView::pixelBox (float x0, float y0, float x1, float y1,
 }
 
 // The canvas over a box of the view (pixels).
+namespace
+{
+std::atomic<int> supersampleForTest { 0 };
+}
+
+void WireView::setSupersampleForTest (int n) noexcept
+{
+    supersampleForTest = std::max (0, n);
+}
+
+int WireView::kitSupersample (float scale) noexcept
+{
+    if (const int n = supersampleForTest.load(); n > 0)
+        return n;
+    // at least about 2.5 pixels a design unit when drawn, at most 4 times (the opening size, 0.72 a
+    // unit: 4; 1536 x 1024: 3; on Retina at 1536 x 1024: 2)
+    return std::clamp ((int) std::ceil (2.5f / std::max (scale, 0.05f)), 1, 4);
+}
+
 void WireView::boxCanvas (juce::Rectangle<int> b)
 {
     boxCanvas (canvas, b);
@@ -811,9 +873,9 @@ void WireView::build (float scale)
         // the cymbals at their positions (the kit cymbals with a preset, on), at rest or as the hats
         // stand open; the hi-hat's pedal with a position that plays a hi-hat
         makeCymbalWires();
-        for (auto& slot : cymbalSlots) // their meshes for this size (CymbalWire.h, kMeshMinGapPx)
+        for (auto& slot : cymbalSlots) // their meshes for this size (CymbalWire.h, kMeshMinGapPx), at the pixels they are drawn at
             if (slot.wire != nullptr)
-                slot.wire->setDetail (builtScale);
+                slot.wire->setDetail (builtScale * (float) kitSupersample (builtScale));
         const auto& positions = wire::cymbalPositions();
         for (size_t p = 0; p < cymbalSlots.size(); ++p)
         {

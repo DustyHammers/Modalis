@@ -126,6 +126,12 @@ public:
     // time), whether its drawing threads are used, and the frame drawn.
     void setClockForTest (double nowMs) noexcept { testClockMs = nowMs; }
     void setDrawingThreadsForTest (bool on) noexcept { drawingThreads = on; }
+    // The KIT page's cymbals drawn at n times the pixels and averaged down (antialiasing: lines
+    // closer than a pixel read as a tone, not moire); 0: as kitSupersample() chooses. For the tools.
+    static void setSupersampleForTest (int n) noexcept;
+    // How many times the pixels the KIT page's cymbals are drawn at, for a still drawing made at
+    // this many device pixels per design unit.
+    static int kitSupersample (float scale) noexcept;
     const juce::Image& frameForTest() const noexcept { return frame; }
     double lastStillMs() const noexcept { return stillMs; }
     double lastFrameMs() const noexcept { return frameMs; }
@@ -252,6 +258,7 @@ private:
     struct LayerWork
     {
         wire::Canvas canvas;
+        wire::Canvas fine; // the cymbal drawn at kitSupersample() times the pixels, then averaged down into canvas
         wire::CymbalDrawing drawing;
         std::vector<wire::Segment> segs;
         juce::Rectangle<int> changed; // the box the last drawing changed

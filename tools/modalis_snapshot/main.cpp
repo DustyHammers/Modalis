@@ -126,6 +126,8 @@ int rowOf (const char* id)
 }
 } // namespace
 
+#include <cstdlib>
+
 int main (int argc, char** argv)
 {
     if (argc < 2)
@@ -135,6 +137,10 @@ int main (int argc, char** argv)
     }
     juce::ScopedJuceInitialiser_GUI gui;
     cymbalis::ui::CymbalView::setOpenGLAllowed (false); // the CYMBAL tab's cymbal drawn still, without OpenGL
+    // MODALIS_KIT_SS=n: the KIT page's cymbals drawn at n times the pixels (1: no antialiasing; 8: the
+    // reference the drawing is judged against); unset: as the plugin draws them
+    if (const char* ss = std::getenv ("MODALIS_KIT_SS"))
+        tympanis::ui::WireView::setSupersampleForTest (std::atoi (ss));
     const juce::File dir = juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]);
     dir.createDirectory();
 
