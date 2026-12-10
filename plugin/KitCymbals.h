@@ -32,23 +32,52 @@ struct KitCymbalInfo
 };
 
 // The default kit (Kris, 2026-12-08): all nine presets, one per kit cymbal in Cymbalis's preset
-// order, on channels 1-9 in kit order; kit cymbal 10 empty (no preset, off) on Cymbalis's default
-// channel (16). The drums stay on channel 10. Every kit cymbal starts with Cymbalis's default
-// notes (BELL 60, BOW 62, EDGE 64, BELL2 61, BOW2 63, RIM 65; the hi-hat its own), so each needs a
-// channel of its own.
+// order; kit cymbal 10 empty (no preset, off) on Cymbalis's default channel (16) with Cymbalis's
+// default notes. General MIDI by default (Kris, 2026-12-10): kit cymbals 1-9 on channel 10 with the
+// drums, on the notes of kitCymbalDefaultNote below, so a General MIDI kit plays drums and cymbals;
+// each keeps a channel of its own to change, and MIDI learn.
 static_assert(cymbalis::kNumPresets == 9, "the default kit has one kit cymbal per preset");
 constexpr std::array<KitCymbalInfo, kNumKitCymbals> kKitCymbals { {
-    { "cymbal1", "nova_ride", true, 1 },
-    { "cymbal2", "stine_flat_ride", true, 2 },
-    { "cymbal3", "hammered_thin_ride", true, 3 },
-    { "cymbal4", "swish", true, 4 },
-    { "cymbal5", "raven", true, 5 },
-    { "cymbal6", "paperthin", true, 6 },
-    { "cymbal7", "azcrash", true, 7 },
-    { "cymbal8", "crash18", true, 8 },
-    { "cymbal9", "hihat", true, 9 },
+    { "cymbal1", "nova_ride", true, 10 },
+    { "cymbal2", "stine_flat_ride", true, 10 },
+    { "cymbal3", "hammered_thin_ride", true, 10 },
+    { "cymbal4", "swish", true, 10 },
+    { "cymbal5", "raven", true, 10 },
+    { "cymbal6", "paperthin", true, 10 },
+    { "cymbal7", "azcrash", true, 10 },
+    { "cymbal8", "crash18", true, 10 },
+    { "cymbal9", "hihat", true, 10 },
     { "cymbal10", nullptr, false, cymbalis::kDefaultMidiChannel },
 } };
+
+// A kit cymbal's default note for a row of a preset's note set (Kris, 2026-12-10, General MIDI on
+// channel 10). The main hits on General MIDI's cymbal notes: kit cymbal 1's BOW 51 and BELL 53 (ride
+// and ride bell), 2's BOW 59 (ride 2), 4's EDGE 52 (china), 7's EDGE 49 and 8's EDGE 57 (crashes 1
+// and 2), the hats' BOW 42 and EDGE 46 (closed and open, Cymbalis's own; how open still follows the
+// pedal CC). Every other row in a block of five notes per kit cymbal from 78, in kit cymbal order,
+// the same place in each block (BELL, BOW, EDGE, BELL2, BOW2: kit cymbal k's from 78 + 5 (k - 1)),
+// a row on a General MIDI note leaving its place empty; kit cymbal 2's RIM (the 20" THIN FLAT
+// RIDE's) on 123. A kit cymbal's notes go with the kit cymbal, whichever preset of its type it
+// plays; the note set its type can't play (the hats' for 1-8, the others' for 9) has none, so no
+// unused note sits on channel 10. General MIDI 44 (the pedal hi-hat) has none: Cymbalis plays FOOT
+// from the pedal CC only (a Cymbalis addition, the merge plan). Kit cymbal 10: Cymbalis's defaults.
+// No drum's default note is among these (the drums: 30-32, 35-38, 40-50, 60-64, 72-77).
+inline int kitCymbalDefaultNote (int kitCymbal, int preset, int row) noexcept
+{
+    if (kitCymbal < 0 || kitCymbal >= 9)
+        return cymbalis::defaultNote (preset, row);
+    const bool hatSet = cymbalis::kPresets[(size_t) preset].ownNotes;
+    if (hatSet != (kitCymbal == 8))
+        return -1;
+    if (row == 5) // RIM
+        return kitCymbal == 1 ? 123 : -1;
+    struct Gm { int k, row, note; };
+    constexpr Gm gm[] { { 0, 1, 51 }, { 0, 0, 53 }, { 1, 1, 59 }, { 3, 2, 52 }, { 6, 2, 49 }, { 7, 2, 57 }, { 8, 1, 42 }, { 8, 2, 46 } };
+    for (const auto& g : gm)
+        if (g.k == kitCymbal && g.row == row)
+            return g.note;
+    return 78 + 5 * kitCymbal + row;
+}
 
 // The hi-hat pedal's CC (exactly as Cymbalis: the mod wheel by default, any CC can be chosen,
 // read on every channel), one per kit cymbal (its note map's); session state.

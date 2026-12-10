@@ -699,8 +699,8 @@ void TympanisProcessor::setKitCymbalValue(int k, CymbalValue v, float x)
     cymbals[(size_t) k].values[(size_t) v].store(juce::jlimit(info.min, info.max, std::isfinite(x) ? x : info.def));
 }
 
-// The default kit cymbals: each with Cymbalis's defaults (a new note map's notes, sticks and pedal
-// CC, every chain off) on its own channel (KitCymbals.h), its five values at their defaults.
+// The default kit cymbals: each with its default MIDI (General MIDI on channel 10, KitCymbals.h),
+// Cymbalis's default sticks, every chain off, its five values at their defaults.
 void TympanisProcessor::resetKitCymbals()
 {
     for (size_t k = 0; k < cymbals.size(); ++k)
@@ -722,8 +722,8 @@ void TympanisProcessor::resetKitCymbals()
     keepSelectedKitCymbal();
 }
 
-// A kit cymbal's default MIDI (a new note map's, as in Cymbalis): its channel (KitCymbals.h), the
-// pedal on CC 1, Cymbalis's default notes in both note sets.
+// A kit cymbal's default MIDI: its channel (KitCymbals.h; 10 for kit cymbals 1-9, General MIDI), the
+// pedal on CC 1 (as Cymbalis), its default notes in both note sets (kitCymbalDefaultNote).
 void TympanisProcessor::resetKitCymbalMidi(int k)
 {
     auto& nm = *cymbals[(size_t) k].noteMap;
@@ -731,7 +731,7 @@ void TympanisProcessor::resetKitCymbalMidi(int k)
     nm.setPedalCc(kDefaultPedalCc);
     for (int p = 0; p < cymbalis::kNumPresets; ++p)
         for (int r = 0; r < kCymbalRows; ++r)
-            nm.setSlotNote(p, r, cymbalis::defaultNote(p, r));
+            nm.setSlotNote(p, r, kitCymbalDefaultNote(k, p, r));
 }
 
 juce::var TympanisProcessor::kitCymbalsMap() const
@@ -759,7 +759,7 @@ void TympanisProcessor::applyKitCymbalsMap(const juce::var& part)
                 for (int r = 0; r < kCymbalRows; ++r)
                 {
                     const auto key = juce::String(cymbalis::session::noteKey(p, r));
-                    const auto n = notes.getProperty(key, noteVar(cymbalis::defaultNote(p, r)));
+                    const auto n = notes.getProperty(key, noteVar(kitCymbalDefaultNote(k, p, r)));
                     setKitCymbalPresetNote(k, p, r, n.isVoid() ? -1 : (int) n);
                 }
     }
@@ -798,7 +798,8 @@ juce::String TympanisProcessor::mapToJson() const
     return juce::JSON::toString(juce::var(root));
 }
 
-// GENERAL MIDI: the drums' General MIDI notes on channel 10, and every kit cymbal's default MIDI.
+// GENERAL MIDI: the drums' General MIDI notes on channel 10, and every kit cymbal's default MIDI
+// (kit cymbals 1-9 on channel 10 with General MIDI's cymbal notes, KitCymbals.h).
 juce::String TympanisProcessor::generalMidiJson()
 {
     auto* root = new juce::DynamicObject();
@@ -813,7 +814,7 @@ juce::String TympanisProcessor::generalMidiJson()
     root->setProperty("notes", juce::var(notes));
     root->setProperty("cymbals", cymbalsMapVar([](int k) { return kKitCymbals[(size_t) k].channel; },
                                                [](int) { return kDefaultPedalCc; },
-                                               [](int, int p, int r) { return cymbalis::defaultNote(p, r); }));
+                                               [](int k, int p, int r) { return kitCymbalDefaultNote(k, p, r); }));
     return juce::JSON::toString(juce::var(root));
 }
 

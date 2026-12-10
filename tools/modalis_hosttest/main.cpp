@@ -54,6 +54,23 @@ void check(bool ok, const juce::String& what)
     if (! ok) ++failures;
 }
 
+// The kit cymbals' MIDI as before General MIDI became their default (2026-12-10): kit cymbals 1-9
+// on channels 1-9 with Cymbalis's default notes. The checks of how kit cymbals play, learn, route
+// and save were written against it; they set it on every Host they make (they test behaviour, not
+// the defaults, which the first block of cymbalChecks checks).
+bool gCymbalisLayout = false;
+void useCymbalisLayout(TympanisProcessor& p)
+{
+    for (int k = 0; k < 9; ++k)
+    {
+        p.setKitCymbalChannel(k, k + 1);
+        for (int q = 0; q < cymbalis::kNumPresets; ++q)
+            if (q == 0 || cymbalis::kPresets[(size_t) q].ownNotes)
+                for (int r = 0; r < kCymbalRows; ++r)
+                    p.setKitCymbalPresetNote(k, q, r, cymbalis::defaultNote(q, r));
+    }
+}
+
 struct Host
 {
     std::unique_ptr<TympanisProcessor> p;
@@ -66,6 +83,8 @@ struct Host
         p->setRenderThreadsForTesting(threads, timingSamples);
         p->setPlayConfigDetails(0, 2, sr, block);
         p->prepareToPlay(sr, block);
+        if (gCymbalisLayout)
+            useCymbalisLayout(*p);
     }
     std::vector<float> lastRight;
     // the kit cymbals' hit events taken from the processor (cymbalHits), not yet asked for
@@ -281,18 +300,38 @@ void cymbalChecks()
             bool good = h.p->isKitCymbalOn(k) == info.on && h.p->getKitCymbalPreset(k) == preset && h.p->getKitCymbalChannel(k) == info.channel
                         && h.p->getKitCymbalPedalCc(k) == 1 && ! h.p->getKitCymbalChain(k) && h.p->getKitCymbalLearnRow(k) == -1;
             for (int r = 0; r < kCymbalRows; ++r)
-                good = good && h.p->getKitCymbalNote(k, r) == cymbalis::defaultNote(q, r)
+                good = good && h.p->getKitCymbalNote(k, r) == kitCymbalDefaultNote(k, q, r)
                        && h.p->getKitCymbalStick(k, r) == cymbalis::kPresets[(size_t) q].slots[(size_t) r].defaultStick;
             for (size_t v = 0; v < kCymbalValues.size(); ++v) good = good && h.p->getKitCymbalValue(k, (CymbalValue) v) == kCymbalValues[v].def;
             if (! good) bad << " " << info.key;
             ok = ok && good;
         }
-        check(ok, "default kit cymbals: the nine presets in Cymbalis's order on kit cymbals 1-9, on channels 1-9, kit cymbal 10 empty and off "
-                  "(channel 16); Cymbalis's default notes and sticks, pedal CC 1, chains off, Velocity Sensitivity 100 %, 0 dB, centre, blends 0" + bad);
-        bool apart = true;
+        check(ok, "default kit cymbals: the nine presets in Cymbalis's order on kit cymbals 1-9, on channel 10 (General MIDI), kit cymbal 10 empty and off "
+                  "(channel 16, Cymbalis's notes); their default notes (kitCymbalDefaultNote), Cymbalis's sticks, pedal CC 1, chains off, Velocity Sensitivity 100 %, 0 dB, centre, blends 0" + bad);
+        // General MIDI: the main hits on its cymbal notes; every other row in a block of five per kit
+        // cymbal from 78; no note shared on channel 10 (with a drum or another row), 44 none
+        const auto noteOf = [&](int k, const char* preset, int r) { return kitCymbalDefaultNote(k, cymbalPresetIndex(preset), r); };
+        const bool gm = noteOf(0, "nova_ride", kBow) == 51 && noteOf(0, "nova_ride", kBell) == 53 && noteOf(1, "stine_flat_ride", kBow) == 59
+                        && noteOf(3, "swish", kEdge) == 52 && noteOf(6, "azcrash", kEdge) == 49 && noteOf(7, "crash18", kEdge) == 57
+                        && noteOf(8, "hihat", kBow) == 42 && noteOf(8, "hihat", kEdge) == 46 && noteOf(1, "stine_flat_ride", 5) == 123
+                        && noteOf(0, "nova_ride", kEdge) == 80 && noteOf(5, "paperthin", kBell) == 103 && noteOf(8, "hihat", kBell) == 118
+                        && noteOf(8, "hihat", 4) == 122 && noteOf(8, "nova_ride", kBow) == -1 && noteOf(0, "hihat", kBow) == -1;
+        std::map<int, juce::String> owner;
+        bool unique = true;
+        juce::String clash;
+        for (const auto& r : kRows) owner[r.defaultNote] = r.id;
         for (int k = 0; k < kNumKitCymbals; ++k)
-            apart = apart && (! h.p->isKitCymbalOn(k) || h.p->getKitCymbalChannel(k) != h.p->getMidiChannel());
-        check(apart, "no kit cymbal that is on shares the drums' channel (10) by default");
+            for (int q = 0; q < cymbalis::kNumPresets; ++q)
+                if ((q == 0 || cymbalis::kPresets[(size_t) q].ownNotes) && h.p->getKitCymbalChannel(k) == 10)
+                    for (int r = 0; r < kCymbalRows; ++r)
+                        if (const int n = h.p->getKitCymbalPresetNote(k, q, r); n >= 0)
+                        {
+                            if (owner.count(n)) { unique = false; clash << " " << n << " (" << owner[n] << ", kit cymbal " << k + 1 << ")"; }
+                            owner[n] = "kit cymbal " + juce::String(k + 1);
+                        }
+        check(gm && unique && ! owner.count(44) && h.p->getMidiChannel() == 10,
+              "General MIDI by default: ride 51, ride bell 53, ride 2 59, china 52, crashes 49 and 57, hats 42 and 46, the rest in blocks of five from 78; "
+              "no note on channel 10 shared by two rows or with a drum; 44 none" + clash);
         const auto lib = h.p->cymbalLibraryForTesting();
         juce::String errors;
         for (int k = 0; k < cymbalis::kNumPresets; ++k)
@@ -302,6 +341,7 @@ void cymbalChecks()
         check(errors.isEmpty(), "all 9 presets load from the plugin's binary data; no kit cymbal reports a preset error" + errors);
         check(h.p->getParameters().size() == 173, "the kit cymbals add no host parameters (173)");
     }
+    gCymbalisLayout = true; // the checks below: how kit cymbals play (useCymbalisLayout)
     {
         // Present but not struck: the drums' output bit for bit as with every kit cymbal off (a busy
         // drum sequence, every row, snare buzz up, levels moving).
@@ -497,9 +537,11 @@ void cymbalChecks()
         // Channels: SETTINGS' channel sets the drums only; a kit cymbal on the drums' channel plays
         // beside the drums (no note rule between them), both on a shared note.
         Host h(sr, blk);
+        std::vector<int> before;
+        for (int k = 0; k < kNumKitCymbals; ++k) before.push_back(h.p->getKitCymbalChannel(k));
         h.p->setMidiChannel(3);
         bool kept = true;
-        for (int k = 0; k < kNumKitCymbals; ++k) kept = kept && h.p->getKitCymbalChannel(k) == kKitCymbals[(size_t) k].channel;
+        for (int k = 0; k < kNumKitCymbals; ++k) kept = kept && h.p->getKitCymbalChannel(k) == before[(size_t) k];
         bool drums = true;
         for (size_t d = 0; d < kDrums.size(); ++d) drums = drums && h.p->getDrumChannel((int) d) == 3;
         check(kept && drums, "SETTINGS' MIDI channel sets every drum's channel (3) and no kit cymbal's");
@@ -621,7 +663,9 @@ void cymbalChecks()
         check(allKitCymbalsText(*a.p) == allKitCymbalsText(*b.p) && mb == mb2,
               "session: every kit cymbal's on/off, preset (or none), channel, pedal CC, notes, sticks and chains per preset, and five values, round-trip");
 
+        gCymbalisLayout = false;
         Host c(sr, blk);
+        gCymbalisLayout = true;
         const juce::String defaults = allKitCymbalsText(*c.p);
         const auto old = editedSession(*a.p, nullptr);
         b.p->setStateInformation(old.getData(), (int) old.getSize());
@@ -746,6 +790,7 @@ juce::DynamicObject* mapObject(const juce::var& v, const char* key) { return v.g
 
 void cymbalMapChecks()
 {
+    gCymbalisLayout = false; // the maps' checks: the real defaults (General MIDI)
     std::cout << "Kit cymbals in the MIDI maps\n";
     const double sr = 44100;
     const int blk = 256;
@@ -781,10 +826,10 @@ void cymbalMapChecks()
                         keys << " " << n->getProperties().getName(i).toString() << "=" << (val.isVoid() ? juce::String("null") : val.toString());
                     }
             }
-        const juce::String want = " note_BELL=60 note_BOW=62 note_EDGE=64 note_BELL2=61 note_BOW2=63 note_RIM=65"
-                                  " note_hihat_BELL=53 note_hihat_BOW=42 note_hihat_EDGE=46 note_hihat_BELL2=null note_hihat_BOW2=null";
+        const juce::String want = " note_BELL=53 note_BOW=51 note_EDGE=80 note_BELL2=81 note_BOW2=82 note_RIM=null"
+                                  " note_hihat_BELL=null note_hihat_BOW=null note_hihat_EDGE=null note_hihat_BELL2=null note_hihat_BOW2=null";
         check(shape && keys == want,
-              "map version 2: per kit cymbal its channel (1-9, 16), pedal CC 1 and notes for both note sets under Cymbalis's keys, null for none"
+              "map version 2: per kit cymbal its channel (10, 16), pedal CC 1 and notes for both note sets under Cymbalis's keys, null for none"
               " (nothing else: no preset, on, sticks, chain or values):" + keys);
         check(h.p->mapToJson() == TympanisProcessor::generalMidiJson() && h.p->mapName() == "General MIDI" && ! h.p->mapModified(),
               "a new instance: GENERAL MIDI, unchanged, the kit cymbals at their default MIDI");
@@ -833,9 +878,9 @@ void cymbalMapChecks()
               "a map loads two cymbal rows on one note as they are, and a cymbal row on a drum's note (the drums' note rule leaves cymbal notes alone)");
         // the notes survive preset changes after loading: each note set is the kit cymbal's, whatever it plays
         b.p->setKitCymbalPreset(kNova, hat);
-        const bool hatSet = b.p->getKitCymbalNote(kNova, kBow) == 44 && b.p->getKitCymbalNote(kNova, 3) == 52 && b.p->getKitCymbalNote(kNova, kEdge) == 46;
+        const bool hatSet = b.p->getKitCymbalNote(kNova, kBow) == 44 && b.p->getKitCymbalNote(kNova, 3) == 52 && b.p->getKitCymbalNote(kNova, kEdge) == kitCymbalDefaultNote(kNova, hat, kEdge);
         b.p->setKitCymbalPreset(kNova, kAzCrash);
-        const bool crash = b.p->getKitCymbalNote(kNova, kBell) == 70 && b.p->getKitCymbalNote(kNova, kEdge) == -1 && b.p->getKitCymbalNote(kNova, kBow) == 62;
+        const bool crash = b.p->getKitCymbalNote(kNova, kBell) == 70 && b.p->getKitCymbalNote(kNova, kEdge) == -1 && b.p->getKitCymbalNote(kNova, kBow) == kitCymbalDefaultNote(kNova, 0, kBow);
         b.p->setKitCymbalPreset(kNova, kNova);
         check(hatSet && crash && ! b.p->mapModified(),
               "after loading, a kit cymbal's notes follow its preset's note set (the hi-hat's, the cymbals'), as in Cymbalis; a preset change is "
@@ -870,7 +915,7 @@ void cymbalMapChecks()
         const auto now = juce::JSON::parse(c.p->mapToJson());
         check(loaded && drumMidiText(*c.p) == drumMidiText(*a.p) && allCymbalMidiText(*c.p) == fresh && (int) now.getProperty("version", 0) == 2
                   && c.p->mapName() == "Old" && ! c.p->mapModified(),
-              "a version 1 map loads its drums as before and sets every kit cymbal to its default MIDI (Cymbalis's notes, channels 1-9 and 16, CC 1)");
+              "a version 1 map loads its drums as before and sets every kit cymbal to its default MIDI (General MIDI on channel 10, kit cymbal 10 Cymbalis's on 16, CC 1)");
     }
     {
         // GENERAL MIDI: the drums' General MIDI notes on channel 10, every kit cymbal's default MIDI.
@@ -926,7 +971,7 @@ void cymbalMapChecks()
         r.p->setKitCymbalNote(kNova, kBell, 99);
         const bool ok2 = r.p->applyMapJson(odd);
         check(ok2 && r.p->getKitCymbalChannel(kNova) == 16 && r.p->getKitCymbalPedalCc(kNova) == 1 && r.p->getKitCymbalNote(kNova, kBow) == 127
-                  && r.p->getKitCymbalNote(kNova, kEdge) == -1 && r.p->getKitCymbalNote(kNova, kBell) == 60
+                  && r.p->getKitCymbalNote(kNova, kEdge) == -1 && r.p->getKitCymbalNote(kNova, kBell) == kitCymbalDefaultNote(kNova, 0, kBell)
                   && kitCymbalMidiText(*r.p, kStine) == juce::StringArray::fromLines(fresh)[kStine],
               "a map's values out of Cymbalis's ranges are brought into them; a missing note or kit cymbal takes its default");
     }
@@ -965,9 +1010,9 @@ void cymbalMapChecks()
         bool each = true;
         juce::String which;
         const std::vector<std::pair<const char*, std::function<void(bool)>>> edits {
-            { "note", [&](bool on) { h.p->setKitCymbalNote(kAzCrash, kBow, on ? 90 : 62); } },
-            { "hi-hat set note", [&](bool on) { h.p->setKitCymbalPresetNote(kAzCrash, hat, kEdge, on ? 90 : 46); } },
-            { "channel", [&](bool on) { h.p->setKitCymbalChannel(kAzCrash, on ? 14 : 7); } },
+            { "note", [&, was = h.p->getKitCymbalNote(kAzCrash, kBow)](bool on) { h.p->setKitCymbalNote(kAzCrash, kBow, on ? 90 : was); } },
+            { "hi-hat set note", [&, was = h.p->getKitCymbalPresetNote(kAzCrash, hat, kEdge)](bool on) { h.p->setKitCymbalPresetNote(kAzCrash, hat, kEdge, on ? 90 : was); } },
+            { "channel", [&, was = h.p->getKitCymbalChannel(kAzCrash)](bool on) { h.p->setKitCymbalChannel(kAzCrash, on ? 14 : was); } },
             { "pedal CC", [&](bool on) { h.p->setKitCymbalPedalCc(kHatKit, on ? 4 : 1); } },
         };
         for (const auto& [name, edit] : edits)
@@ -1031,6 +1076,7 @@ void cymbalMapChecks()
 // ---- The kit cymbals' hits for the editor (docs/PLUGIN.md, "The cymbal hit events")
 void cymbalHitChecks()
 {
+    gCymbalisLayout = true;
     std::cout << "Kit cymbals' hit events\n";
     const int blk = 256;
     Host h(44100, blk);
@@ -1096,6 +1142,7 @@ juce::String otherKitCymbalsText(TympanisProcessor& p, int k)
 // ---- The CYMBAL tab (docs/UI.md, "CYMBAL"): the selected kit cymbal, its list, its controls, its hits
 void cymbalTabChecks()
 {
+    gCymbalisLayout = true;
     std::cout << "The CYMBAL tab\n";
     using Content = tympanis::ui::Content;
     using KnobId = cymbalis::ui::CymbalPageModel::KnobId;
@@ -1314,6 +1361,7 @@ void cymbalTabChecks()
 // drawn, selection by playing and clicking, a preset changed, the hats and their pedal
 void kitCymbalChecks()
 {
+    gCymbalisLayout = true;
     std::cout << "The KIT page's cymbals\n";
     namespace wire = tympanis::ui::wire;
     using Content = tympanis::ui::Content;
