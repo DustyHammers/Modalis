@@ -1169,46 +1169,77 @@ void cymbalTabChecks()
         c.showPage(Content::cymbalPage);
     }
     {
-        // the CYMBAL box's list: the presets of the kit cymbal's type, each line choosing its own
-        struct Case { int k; std::vector<int> presets; juce::String type; };
-        std::vector<Case> cases;
+        // the CYMBAL box's list (mockup Modalis_CYMBAL_dropdown_all): every preset under its type's
+        // header; the kit cymbal's own type choosable, each line choosing its own; the other types'
+        // lines do nothing (like replaces like)
+        std::vector<int> inkOf((size_t) cymbalis::kNumPresets, -1);
+        int listH = 0;
+        {
+            int y = 0;
+            bool first = true;
+            for (int t = 0; t < 3; ++t)
+            {
+                bool any = false;
+                for (int q = 0; q < cymbalis::kNumPresets; ++q) any = any || (int) cymbalType(q) == t;
+                if (! any) continue;
+                if (! first) y += 19;
+                y += first ? 17 : 13;
+                first = false;
+                y += 28;
+                for (int q = 0; q < cymbalis::kNumPresets; ++q)
+                    if ((int) cymbalType(q) == t) { inkOf[(size_t) q] = y; y += 32; }
+                y -= 32;
+            }
+            listH = y + 26;
+        }
+        int nRides = 0, nCrashes = 0, nHats = 0;
+        for (int q = 0; q < cymbalis::kNumPresets; ++q)
+            (cymbalType(q) == CymbalType::ride ? nRides : cymbalType(q) == CymbalType::crash ? nCrashes : nHats)++;
+        check(nRides == 6 && nCrashes == 2 && nHats == 1 && cymbalType(kSwish) == CymbalType::ride && listH == 383,
+              "the types: six rides (the SWISH a ride), two crashes, one hi-hat; the list 383 tall as the mockup");
+        bool lists = true, chooses = true, greyed = true;
+        juce::String bad;
         for (int k : { kNova, kAzCrash, kHatKit })
         {
-            const auto t = cymbalType(h.p->getKitCymbalPreset(k));
-            Case cs { k, {}, kCymbalTypes[(size_t) t].plural };
-            for (int q = 0; q < cymbalis::kNumPresets; ++q)
-                if (cymbalType(q) == t) cs.presets.push_back(q);
-            cases.push_back(cs);
-        }
-        check(cases[0].presets.size() == 6 && cases[1].presets.size() == 2 && cases[2].presets.size() == 1 && cymbalType(kSwish) == CymbalType::ride,
-              "the types: six rides (the SWISH a ride), two crashes, one hi-hat");
-        bool lists = true, chooses = true;
-        juce::String bad;
-        for (const auto& cs : cases)
-        {
-            c.selectKitCymbal(cs.k);
+            c.selectKitCymbal(k);
             c.refresh();
-            const int was = h.p->getKitCymbalPreset(cs.k);
-            for (size_t i = 0; i < cs.presets.size(); ++i)
+            const int was = h.p->getKitCymbalPreset(k);
+            const auto type = cymbalType(was);
+            const auto channel = h.p->getKitCymbalChannel(k);
+            for (int q = 0; q < cymbalis::kNumPresets; ++q)
             {
-                const auto others = otherKitCymbalsText(*h.p, cs.k);
+                const auto others = otherKitCymbalsText(*h.p, k);
+                const int before = h.p->getKitCymbalPreset(k);
                 clickAt(c, { 174, 373 }); // the CYMBAL box
                 auto* list = c.popupForTest();
-                const bool shape = list != nullptr && list->getBounds() == juce::Rectangle<int>(36, 406, 338, (1 + (int) cs.presets.size()) * 40 + 9);
-                if (! shape) bad << " " << cs.type << (list != nullptr ? " at " + list->getBounds().toString() : juce::String(" not open"));
+                const bool shape = list != nullptr && list->getBounds() == juce::Rectangle<int>(36, 406, 348, listH);
+                if (! shape) bad << " k" << k + 1 << (list != nullptr ? " at " + list->getBounds().toString() : juce::String(" not open"));
                 lists = lists && shape;
                 if (list == nullptr) break;
-                clickAt(c, { 156, 406 + 44 + 40 * (int) i + 20 });
+                clickAt(c, { 156, 406 + inkOf[(size_t) q] + 5 });
                 c.refresh();
-                const bool ok = h.p->getKitCymbalPreset(cs.k) == cs.presets[i] && c.popupForTest() == nullptr && m.presetIndex() == cs.presets[i]
-                                && others == otherKitCymbalsText(*h.p, cs.k);
-                if (! ok) bad << " " << cs.type << " line " << (int) i + 1;
-                chooses = chooses && ok;
+                if (cymbalType(q) == type)
+                {
+                    const bool ok = h.p->getKitCymbalPreset(k) == q && c.popupForTest() == nullptr && m.presetIndex() == q
+                                    && others == otherKitCymbalsText(*h.p, k) && h.p->getKitCymbalChannel(k) == channel;
+                    if (! ok) bad << " k" << k + 1 << " chose " << q;
+                    chooses = chooses && ok;
+                }
+                else
+                {
+                    const bool ok = h.p->getKitCymbalPreset(k) == before && c.popupForTest() != nullptr && others == otherKitCymbalsText(*h.p, k);
+                    if (! ok) bad << " k" << k + 1 << " took " << q;
+                    greyed = greyed && ok;
+                    if (c.popupForTest() != nullptr) clickAt(c, { 174, 373 }); // the box again closes it
+                    c.refresh();
+                    if (c.popupForTest() != nullptr) { bad << " k" << k + 1 << " stays open"; greyed = false; break; }
+                }
             }
-            h.p->setKitCymbalPreset(cs.k, was);
+            h.p->setKitCymbalPreset(k, was);
         }
-        check(lists, "the CYMBAL box opens the presets of its type below it (36,406, 338 wide, 40 a line under the header)" + bad);
-        check(chooses, "each line sets the kit cymbal's preset, and only that kit cymbal's; the list closes" + bad);
+        check(lists, "the CYMBAL box opens every preset below it (36,406, 348 x 383, as the mockup)" + bad);
+        check(chooses, "a line of the kit cymbal's own type sets its preset, and only that kit cymbal's (its channel kept); the list closes" + bad);
+        check(greyed, "a line of another type does nothing (the hats never take a ride or crash, nor they the hats)" + bad);
     }
     {
         // every control edits the selected kit cymbal only
@@ -1364,6 +1395,20 @@ void kitCymbalChecks()
         c.refresh();
         check(h.p->selectedKitCymbal() == kNova && c.kitShownCymbalForTest() == kNova && v.movingCymbals() == 1 && ! v.cymbalHighlighted(kNova),
               "a cymbal played on the KIT page: selected, SELECTED shows it, it moves (not highlighted, as a drum played)");
+        // each position's kit cymbal played: selected, and the CYMBAL tab then shows it
+        bool each = true;
+        juce::String which;
+        for (int k : { kHatKit, kNova, 6, 7, 1, 5 })
+        {
+            h.playMidi({ { 10, noteOn(h.p->getKitCymbalChannel(k), h.p->getKitCymbalNote(k, kBow), 100) } }, 512, 256);
+            c.refresh();
+            const bool one = h.p->selectedKitCymbal() == k && c.kitShownCymbalForTest() == k && c.cymbalTabForTest().kitCymbal() == k;
+            if (! one) which << " " << k + 1;
+            each = each && one;
+        }
+        check(each, "each KIT position's kit cymbal played is selected; the CYMBAL tab shows it" + which);
+        h.playMidi({ { 10, noteOn(kNova + 1, h.p->getKitCymbalNote(kNova, kBow), 100) } }, 512, 256);
+        c.refresh();
         int row = -1;
         for (size_t r = 0; r < kRows.size() && row < 0; ++r)
             if (juce::String(kDrums[(size_t) kRows[r].drum].key) == "tom2" && kRows[r].art == Art::Head) row = (int) r;
