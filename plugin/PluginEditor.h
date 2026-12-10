@@ -46,11 +46,16 @@ public:
         settingsPage = 3,
         cymbalPage = 4     // CYMBAL: the selected kit cymbal (Cymbalis's cymbal page; Kris, 2026-12-09)
     };
-    void showPage (int page);
+    // repaintAll: false where only what the caller repaints changes (a drum played on the KIT page)
+    void showPage (int page, bool repaintAll = true);
     // fromPlay: selected by playing it on the KIT page: not highlighted there (Kris, 2026-11-28)
     void selectDrum (int drum, bool fromPlay = false);
     // The CYMBAL tab's kit cymbal (one with a preset; the processor keeps it with the session)
     void selectKitCymbal (int kitCymbal);
+    // The KIT page: a kit cymbal played (clicked: true) there; what SELECTED shows (-1: the drum)
+    void showKitCymbal (int kitCymbal, bool clicked);
+    int kitShownCymbalForTest() const noexcept { return kitShownCymbal; }
+    WireView& kitViewForTest() const { return *kitView; }
     CymbalTab& cymbalTabForTest() const { return *cymbalTab; }
     void openCymbalMenuForTest() { openCymbalMenu(); }
     juce::Component* popupForTest() const { return popup.get(); }
@@ -73,6 +78,7 @@ public:
     WireView* wireView (int page) const;
 
     void paint (juce::Graphics& g) override;
+    void paintOverChildren (juce::Graphics& g) override;
     void mouseDown (const juce::MouseEvent& e) override;
     void mouseDrag (const juce::MouseEvent& e) override;
     void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override;
@@ -200,6 +206,10 @@ private:
     std::unique_ptr<FooterButton> cymbalVelMapButton;
     int shownCymbalPreset = -2;
     int kitHitCymbal = -1; // the KIT page: the kit cymbal last played since the last refresh()
+    // The KIT page's SELECTED: the kit cymbal last played or clicked there (-1: the drum), and the
+    // kit cymbal and preset it was painted with
+    int kitShownCymbal = -1, kitShownKey = -1;
+    void setKitShown (int kitCymbal);
 
     // TUNING page
     std::vector<std::unique_ptr<TuneRow>> drumTuneRows;

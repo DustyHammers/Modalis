@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <type_traits>
 
 namespace tympanis::ui::wire
 {
@@ -45,27 +46,33 @@ void Canvas::draw (const Segment& sgm, const float* keep)
     const float len2 = dx * dx + dy * dy;
     const float inv = len2 > 1e-9f ? 1.0f / len2 : 0.0f;
     const float cr = sgm.c.r * k, cg = sgm.c.g * k, cb = sgm.c.b * k;
-    for (int y = y0; y <= y1; ++y)
-    {
-        const float py = (float) y + 0.5f - ay;
-        float* row = pixel (0, y);
-        const float* keepRow = keep != nullptr ? keep + (size_t) y * (size_t) w : nullptr;
-        for (int x = x0; x <= x1; ++x)
+    // Branch-free: a pixel out of reach gets a coverage of zero or below, which leaves it as it is
+    // (the canvas is never below zero).
+    const auto row = [&] (auto withKeep) {
+        for (int y = y0; y <= y1; ++y)
         {
-            const float px = (float) x + 0.5f - ax;
-            const float t = std::clamp ((px * dx + py * dy) * inv, 0.0f, 1.0f);
-            const float ex = px - t * dx, ey = py - t * dy;
-            const float d2 = ex * ex + ey * ey;
-            if (d2 >= reach2)
-                continue;
-            const float cov = std::min (reach - std::sqrt (d2), 1.0f);
-            const float k2 = keepRow != nullptr ? cov * (1.0f - keepRow[x]) : cov;
-            float* p = row + 3 * x;
-            p[0] = std::max (p[0], cr * k2);
-            p[1] = std::max (p[1], cg * k2);
-            p[2] = std::max (p[2], cb * k2);
+            const float py = (float) y + 0.5f - ay;
+            float* p = pixel (x0, y);
+            const float* keepRow = withKeep ? keep + (size_t) y * (size_t) w : nullptr;
+            for (int x = x0; x <= x1; ++x, p += 3)
+            {
+                const float px = (float) x + 0.5f - ax;
+                const float t = std::clamp ((px * dx + py * dy) * inv, 0.0f, 1.0f);
+                const float ex = px - t * dx, ey = py - t * dy;
+                const float d2 = std::min (ex * ex + ey * ey, reach2);
+                float cov = std::min (reach - std::sqrt (d2), 1.0f);
+                if constexpr (decltype (withKeep)::value)
+                    cov *= 1.0f - keepRow[x];
+                p[0] = std::max (p[0], cr * cov);
+                p[1] = std::max (p[1], cg * cov);
+                p[2] = std::max (p[2], cb * cov);
+            }
         }
-    }
+    };
+    if (keep != nullptr)
+        row (std::true_type {});
+    else
+        row (std::false_type {});
 }
 
 void Canvas::draw (const std::vector<Segment>& sgms, bool sideLayer, const float* keep)
@@ -226,10 +233,32 @@ void boxLine (float* data, int n, size_t step, int r, std::vector<float>& tmp)
 }
 } // namespace
 
+int Canvas::bloomCell (float scale) noexcept
+{
+    return std::max (1, (int) std::lround (2.0f * scale));
+}
+
+namespace
+{
+int blurRadius (float scale, float sigma, int cell)
+{
+    const float sg = sigma * scale / (float) cell;
+    return std::max (1, (int) std::lround ((std::sqrt (4.0f * sg * sg + 1.0f) - 1.0f) * 0.5f));
+}
+} // namespace
+
+// Three passes of the box blur reach 3 r cells; the cell itself and the bilinear sample's
+// neighbour, two more.
+int Canvas::bloomReach (float scale, float sigma) noexcept
+{
+    const int f = bloomCell (scale);
+    return f * (3 * blurRadius (scale, sigma, f) + 2);
+}
+
 void Canvas::bloom (float sigma)
 {
     // blurred at about half a design unit per pixel (the blur is wide: no detail is lost)
-    const int f = std::max (1, (int) std::lround (2.0f * s));
+    const int f = bloomCell (s);
     const int bw = (w + f - 1) / f, bh = (h + f - 1) / f;
     scratch.assign ((size_t) bw * (size_t) bh * 3, 0.0f);
     bool bright = false;
@@ -251,8 +280,7 @@ void Canvas::bloom (float sigma)
     if (f > 1)
         for (float& v : scratch)
             v *= 1.0f / (float) (f * f);
-    const float sg = sigma * s / (float) f;
-    const int r = std::max (1, (int) std::lround ((std::sqrt (4.0f * sg * sg + 1.0f) - 1.0f) * 0.5f));
+    const int r = blurRadius (s, sigma, f);
     std::vector<float> tmp;
     for (int pass = 0; pass < 3; ++pass)
     {

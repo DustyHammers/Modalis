@@ -1,8 +1,8 @@
 // modalis_snapshot — renders the editor's pages to PNG files (docs/UI.md).
 //
-//   modalis_snapshot OUT_DIR
+//   modalis_snapshot OUT_DIR [kit-cymbals]
 //
-// Writes, at 1536 x 1024 unless said:
+// kit-cymbals: only the KIT page's cymbals (below). Writes, at 1536 x 1024 unless said:
 //   drum-tom3.png           DRUM page, Tom 3 at rest
 //   drum-tom3-960.png       the same at the smallest size, 960 x 640
 //   drum-snare-hit.png      DRUM page, the Snare 50 ms after a full-velocity head hit
@@ -56,6 +56,16 @@
 //                           cymbal drawn still, without OpenGL (CymbalView::setOpenGLAllowed)
 //   cymbal-nova_ride-list.png, cymbal-azcrash-list.png, cymbal-hihat-list.png: the CYMBAL box's list open
 //   cymbal-960.png          the CYMBAL tab at 960 x 640
+//   kit-cymbals.png, kit-cymbals-2x.png: the KIT page with its cymbals at rest (Tom 3 selected)
+//   kit-nova-{bow,edge}-{0.12,0.45}-2x.png: the 20" NOVA struck at full velocity on its bow (TIP) and
+//                           its edge (SHOULDER), 0.12 s and 0.45 s after, at 2x (it selected, by playing)
+//   kit-hats-closed-2x.png, kit-hats-open-2x.png: the hats closed, then opened (the top cymbal and
+//                           the pedal's toe up), at 2x; kit-hats-open-built-2x.png: drawn open from the start
+//   kit-nova-clicked.png    the 20" NOVA clicked: highlighted, SELECTED shows it
+//   kit-pos-<position>-<preset id>.png: each position with each preset of its type (docs/UI.md)
+//   kit-lod-{960,1104}[-2x].png: the KIT page's cymbals at 960 x 640 and 1104 x 736, 1x and 2x (their
+//                           level of detail); cymbal-lod-<preset id>-{960,1104,1536}[-2x].png: the CYMBAL
+//                           tab on each kit cymbal drawn on the KIT page, at those sizes (Cymbalis's own)
 // and prints how long the wireframes took to draw: the still drawing, and one moving frame.
 //
 // The plugin is built without JUCE's splash logo (JUCE_DISPLAY_SPLASH_SCREEN=0).
@@ -63,6 +73,7 @@
 #include "PluginProcessor.h"
 #include "CymbalView.h" // Cymbalis's (shared/cymbal_ui)
 
+#include <algorithm>
 #include <cstdio>
 #include <tuple>
 #include <vector>
@@ -115,6 +126,8 @@ int rowOf (const char* id)
 }
 } // namespace
 
+#include <cstdlib>
+
 int main (int argc, char** argv)
 {
     if (argc < 2)
@@ -124,6 +137,10 @@ int main (int argc, char** argv)
     }
     juce::ScopedJuceInitialiser_GUI gui;
     cymbalis::ui::CymbalView::setOpenGLAllowed (false); // the CYMBAL tab's cymbal drawn still, without OpenGL
+    // MODALIS_KIT_SS=n: the KIT page's cymbals drawn at n times the pixels (1: no antialiasing; 8: the
+    // reference the drawing is judged against); unset: as the plugin draws them
+    if (const char* ss = std::getenv ("MODALIS_KIT_SS"))
+        tympanis::ui::WireView::setSupersampleForTest (std::atoi (ss));
     const juce::File dir = juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]);
     dir.createDirectory();
 
@@ -142,6 +159,130 @@ int main (int argc, char** argv)
     auto timing = [] (const char* what, tympanis::ui::WireView* v) {
         std::printf ("  %s: still %.1f ms, moving frame %.1f ms\n", what, v->lastStillMs(), v->lastFrameMs());
     };
+
+    // The KIT page's cymbals (docs/UI.md, "The KIT page's cymbals")
+    {
+        namespace wire = tympanis::ui::wire;
+        const auto& positions = wire::cymbalPositions();
+        auto kitView = [] (TympanisEditor& e) -> tympanis::ui::WireView& { return e.content().kitViewForTest(); };
+        {
+            auto e = open (Content::kitPage, drumOf ("tom3"));
+            save (*e, dir.getChildFile ("kit-cymbals.png"));
+            timing ("KIT page with the cymbals", &kitView (*e));
+            e->content().showHit (rowOf ("snare1"), 1.0f, 0.05);
+            timing ("KIT page with the cymbals, a drum head moving", &kitView (*e));
+            save2x (*e, dir.getChildFile ("kit-cymbals-2x.png"));
+            timing ("KIT page with the cymbals at 2x", &kitView (*e));
+            e->content().showHit (rowOf ("snare1"), 1.0f, 0.05);
+            timing ("KIT page with the cymbals at 2x, a drum head moving", &kitView (*e));
+        }
+        // the 20" NOVA (kit cymbal 1) played: a bow hit with the tip, an edge hit with the shoulder, at
+        // full velocity, 45 degrees round (Cymbalis's middle)
+        for (const bool edge : { false, true })
+            for (const double age : { 0.12, 0.45 })
+            {
+                auto e = open (Content::kitPage, drumOf ("tom3"));
+                e->createComponentSnapshot (e->getLocalBounds(), true, 2.0f);
+                e->content().showKitCymbal (0, false);
+                kitView (*e).strikeCymbal (0, edge ? 0.0f : 0.5f, 1.0f, edge, false, age, 0.5);
+                save2x (*e, dir.getChildFile (juce::String ("kit-nova-") + (edge ? "edge-" : "bow-") + juce::String (age, 2) + "-2x.png"));
+            }
+        {
+            // the hats (kit cymbal 9): closed, then opened as the pedal's CC would; and drawn open from the start
+            auto e = open (Content::kitPage, drumOf ("tom3"));
+            save2x (*e, dir.getChildFile ("kit-hats-closed-2x.png"));
+            kitView (*e).setCymbalOpening (8, 1.0f);
+            kitView (*e).renderNow (2.0f);
+            save2x (*e, dir.getChildFile ("kit-hats-open-2x.png"));
+            timing ("KIT page at 2x, the hats opening", &kitView (*e));
+            auto o = open (Content::kitPage, drumOf ("tom3"));
+            kitView (*o).setCymbalOpening (8, 1.0f);
+            save2x (*o, dir.getChildFile ("kit-hats-open-built-2x.png"));
+        }
+        {
+            auto e = open (Content::kitPage, drumOf ("tom3"));
+            save (*e, dir.getChildFile ("scratch.png"));
+            e->content().showKitCymbal (0, true);
+            save (*e, dir.getChildFile ("kit-nova-clicked.png"));
+            dir.getChildFile ("scratch.png").deleteFile();
+        }
+        // a moving frame per cymbal (an edge hit at full velocity, from 50 ms after), at 1x and 2x, against
+        // a moving drum head's (the Snare's, at full velocity): the median of 9 frames each
+        const auto median = [] (tympanis::ui::WireView& v, float scale) {
+            std::vector<double> ms;
+            for (int f = 0; f < 9; ++f)
+            {
+                v.renderNow (scale);
+                ms.push_back (v.lastFrameMs());
+            }
+            std::sort (ms.begin(), ms.end());
+            return ms[4];
+        };
+        double head[2] {};
+        for (int x = 0; x < 2; ++x)
+        {
+            auto e = open (Content::kitPage, drumOf ("tom3"));
+            e->createComponentSnapshot (e->getLocalBounds(), true, x == 0 ? 1.0f : 2.0f);
+            e->content().showHit (rowOf ("snare1"), 1.0f, 0.05);
+            head[x] = median (kitView (*e), x == 0 ? 1.0f : 2.0f);
+        }
+        std::printf ("  KIT page, a drum head moving (the Snare): frame %.1f ms at 1x, %.1f ms at 2x (median of 9)\n", head[0], head[1]);
+        for (const auto& pos : positions)
+        {
+            double ms[2] {};
+            for (int x = 0; x < 2; ++x)
+            {
+                auto e = open (Content::kitPage, drumOf ("tom3"));
+                e->createComponentSnapshot (e->getLocalBounds(), true, x == 0 ? 1.0f : 2.0f);
+                kitView (*e).strikeCymbal (pos.kitCymbal, 0.0f, 1.0f, true, false, 0.05, 0.5);
+                ms[x] = median (kitView (*e), x == 0 ? 1.0f : 2.0f);
+            }
+            std::printf ("  KIT page, the %s moving: frame %.1f ms at 1x (%.1fx the head's), %.1f ms at 2x (%.1fx)\n", pos.name, ms[0],
+                         ms[0] / head[0], ms[1], ms[1] / head[1]);
+        }
+        // each position with each preset of its type (the kit cymbal's preset changed, as on the CYMBAL tab)
+        for (const auto& pos : positions)
+        {
+            const int k = pos.kitCymbal, was = processor.getKitCymbalPreset (k);
+            for (int q = 0; q < cymbalis::kNumPresets; ++q)
+            {
+                if (was < 0 || tympanis::cymbalType (q) != tympanis::cymbalType (was))
+                    continue;
+                processor.setKitCymbalPreset (k, q);
+                auto e = open (Content::kitPage, drumOf ("tom3"));
+                const auto name = juce::String (pos.name).replace ("\"", "").replace (",", "").replace (" ", "-");
+                save (*e, dir.getChildFile ("kit-pos-" + name + "-" + cymbalis::kPresets[(size_t) q].id + ".png"));
+            }
+            processor.setKitCymbalPreset (k, was);
+        }
+        // the level of detail (docs/UI.md, "The KIT page's cymbals"): the KIT page at 960 x 640 and
+        // 1104 x 736, at 1x and 2x (1536 x 1024: kit-cymbals.png, kit-cymbals-2x.png); beside it,
+        // Cymbalis's own cymbal: the CYMBAL tab on each kit cymbal drawn, at the three sizes, 1x and 2x
+        for (const int w : { 960, 1104 })
+        {
+            auto e = open (Content::kitPage, drumOf ("tom3"), w);
+            save (*e, dir.getChildFile ("kit-lod-" + juce::String (w) + ".png"));
+            save2x (*e, dir.getChildFile ("kit-lod-" + juce::String (w) + "-2x.png"));
+        }
+        for (const auto& pos : positions)
+        {
+            const int pr = processor.getKitCymbalPreset (pos.kitCymbal);
+            if (pr < 0)
+                continue;
+            processor.setSelectedKitCymbal (pos.kitCymbal);
+            for (const int w : { 960, 1104, 1536 })
+            {
+                auto c = open (Content::cymbalPage, drumOf ("tom3"), w);
+                c->content().refresh();
+                const auto stem = juce::String ("cymbal-lod-") + cymbalis::kPresets[(size_t) pr].id + "-" + juce::String (w);
+                save (*c, dir.getChildFile (stem + ".png"));
+                save2x (*c, dir.getChildFile (stem + "-2x.png"));
+            }
+        }
+        processor.setSelectedKitCymbal (0);
+        if (argc > 2 && juce::String (argv[2]) == "kit-cymbals")
+            return failures == 0 ? 0 : 1;
+    }
 
     {
         auto e = open (Content::drumPage, drumOf ("tom3"));

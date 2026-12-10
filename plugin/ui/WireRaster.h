@@ -48,6 +48,11 @@ public:
     // canvas blurred with a gaussian of `sigma` design units. Nothing to do (and no time spent)
     // when no pixel is over 140.
     void bloom (float sigma = 3.0f);
+    // The bloom's grid at a scale (pixels a cell, from the canvas's corner), and how far from a
+    // bright pixel it reaches (pixels, cells whole). A canvas over a part of a box, on the box's
+    // grid and at least this far beyond every lit pixel, blooms them as the canvas over the box.
+    static int bloomCell (float scale) noexcept;
+    static int bloomReach (float scale, float sigma = 3.0f) noexcept;
     // The flash: a disc of `radius` (design units) in (255, 245, 230), blurred with a gaussian
     // of 0.6 x its radius, times `strength`, added.
     void addFlash (Pt centre, float radius, float strength);

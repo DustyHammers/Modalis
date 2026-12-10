@@ -26,7 +26,7 @@ Modalis (named Tympanis until 2026-12-08; the repo was renamed with it) is a phy
 | `resources/bake/` | Baked kit for the C++ engine (`tools/bake_kit.py`), packed into the plugin (`tools/pack_bake`) |
 | `plugin/dsp/` | C++ engine, no JUCE (`Engine.h`, `KitData.h`, `Filters.h`, `Json.h`, `Shell.h`) |
 | `plugin/` | JUCE processor (`PluginProcessor.*`), editor (`PluginEditor.*`), drums and note rows (`KitMap.h`), the drums' velocity maps (`VelocityMap.h`), the kit cymbals (`KitCymbals.h`) and their Volume and Pan (`CymbalOutput.h`, Cymbalis's output stage transcribed), packed bake format (`PackedBake.*`, from Cymbalis) |
-| `plugin/ui/` | Editor assets loader, wireframe drums (`DrumModel`), their rasteriser (`WireRaster`) and view (`WireView`), the CYMBAL tab's side of Cymbalis's cymbal page (`CymbalTab`) |
+| `plugin/ui/` | Editor assets loader, wireframe drums (`DrumModel`), their rasteriser (`WireRaster`) and view (`WireView`), the KIT page's cymbals (`CymbalWire`: their positions, Cymbalis's wireframe cymbal in the kit's world, its level of detail, the hi-hat pedal, the clearance check), the CYMBAL tab's side of Cymbalis's cymbal page (`CymbalTab`) |
 | `resources/ui/` | Editor background, knob filmstrip, fonts (OFL) |
 | `third_party/cymbalis/` | Cymbalis as a git submodule, pinned to a Cymbalis `main` commit Kris has heard (`docs/BUILDS.md`). The build uses its job pool (`shared/dhpool`), its engine (`plugin/dsp`) and instrument layer (`shared/cymbal`) for the kit cymbals, its cymbal page (`shared/cymbal_ui`), and its presets, packed by its packer (`tools/pack_bake`). **Nothing under it is ever edited here:** cymbal and pool changes are made in Cymbalis, and the pin moves in a small PR of its own |
 | `tools/pack_bake/` | Packs each JSON bake into the plugin's compact form at build time; checks it unpacks bit for bit |
@@ -36,6 +36,7 @@ Modalis (named Tympanis until 2026-12-08; the repo was renamed with it) is a phy
 | `tools/seq/` | Busy kit sequences for the same-bits checks at any thread count |
 | `tools/modalis_hosttest/` | Drives the processor like a host: checks, CPU bench, renders through processBlock |
 | `tools/modalis_snapshot/` | Renders the editor's pages to PNG, prints the wireframe drawing times |
+| `tools/modalis_uitiming/` | The editor in a real window with the kit playing: the KIT page's CPU, paints, frames and message waits idle and busy, a drag resize, OpenGL |
 | `tools/shell_coupling.py` | Checks the toms' and snares' Shell Resonance couplings (`plugin/dsp/Shell.h`) against their calibration rule (`--check`) |
 | `tools/snares_off.py` | Derives the Popcorn Snare's and the piccolo's wires-off models from the Snare's wires-on / wires-off pair (`--check`) |
 | `tools/ui/make_background.py` | Makes `resources/ui/MODALIS_Background.png` |

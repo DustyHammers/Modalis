@@ -38,6 +38,8 @@ constexpr float kLeftColumnMidX = 36.0f + 277.0f * 0.5f;       // the box's midd
 // the tuning view's left column as the DRUM page's (Kris, 2026-12-06: the DRUM label and box were 17
 // higher there and the spec line at 512, before TUNING  > and VELOCITY MAP  > came under it)
 const juce::Rectangle<int> kChannelBox (1404, 30, 110, 36);
+// The KIT page's SELECTED, its name and NOT SHOWN IN THE KIT YET (right-aligned on 1514)
+const juce::Rectangle<int> kSelectedArea (700, 96, 836, 76);
 // The CYMBAL tab (Kris, 2026-12-09, mockups Modalis_CYMBAL_nova, _nova_dropdown, _hihat): Cymbalis's
 // cymbal page's groups at Cymbalis's places, the hi-hat's pedal 8 units lower than Cymbalis's (48,594),
 // clear of VELOCITY MAP  >; the line under the CYMBAL box in the mockup's 14 / 3.0
@@ -1832,6 +1834,7 @@ Content::Content (TympanisProcessor& p)
     kitView->setBounds (WireView::area (WireView::Mode::kit));
     smallView->setBounds (WireView::area (WireView::Mode::small));
     kitView->onDrumClicked = [this] (int d) { selectDrum (d); };
+    kitView->onCymbalClicked = [this] (int k) { showKitCymbal (k, true); };
 
     // TUNING  > and VELOCITY MAP  > in the left column under the drum's spec line (Kris, 2026-12-06), on
     // the DRUM page and the tuning view: TUNING opens the tuning view (the TUNING page as it was), the
@@ -2066,7 +2069,7 @@ WireView* Content::wireView (int pg) const
     return pg == drumPage ? drumView.get() : (pg == kitPage ? kitView.get() : (pg == settingsPage ? finishViews[0].get() : smallView.get()));
 }
 
-void Content::showPage (int pg)
+void Content::showPage (int pg, bool repaintAll)
 {
     closePopup();
     page = juce::jlimit (0, (int) cymbalPage, pg);
@@ -2122,7 +2125,8 @@ void Content::showPage (int pg)
         r->setVisible (tuneP);
     resetDrumButton->setVisible (tuneP);
     resetAllButton->setVisible (tuneP);
-    repaint();
+    if (repaintAll)
+        repaint();
 }
 
 juce::Component* Content::velocityMapWindowForTest() const
@@ -2169,9 +2173,34 @@ void Content::selectKitCymbal (int k)
     }
 }
 
+// The KIT page: a kit cymbal played or clicked there becomes the selected kit cymbal (the CYMBAL
+// tab's) and what SELECTED shows; one clicked is highlighted, and the drum is not (one highlight).
+void Content::showKitCymbal (int k, bool clicked)
+{
+    selectKitCymbal (k);
+    kitView->setCymbal (k, clicked);
+    kitView->setDrum (drum, false);
+    setKitShown (k);
+}
+
+// What SELECTED shows on the KIT page: a kit cymbal (its preset), or the drum (-1).
+void Content::setKitShown (int k)
+{
+    const int pr = k >= 0 ? processor.getKitCymbalPreset (k) : -1;
+    const int key = k >= 0 ? k * 64 + pr + 1 : -1;
+    if (key == kitShownKey)
+        return;
+    kitShownCymbal = k;
+    kitShownKey = key;
+    repaint (kSelectedArea);
+}
+
 void Content::selectDrum (int d, bool fromPlay)
 {
     d = juce::jlimit (0, (int) kDrums.size() - 1, d);
+    // SELECTED on the KIT page shows the drum again, and no cymbal is highlighted there
+    kitView->setCymbal (-1, false);
+    setKitShown (-1);
     if (d == drum)
     {
         if (! fromPlay)
@@ -2193,7 +2222,14 @@ void Content::selectDrum (int d, bool fromPlay)
     shownNotes.fill (-2);
     attachDrum();
     layoutTuningRows();
-    showPage (page);
+    if (page == kitPage && fromPlay)
+    {
+        // played on the KIT page: there only SELECTED shows it (the rest is the other pages')
+        showPage (page, false);
+        repaint (kSelectedArea);
+    }
+    else
+        showPage (page);
 }
 
 // The DRUM page's knobs to the selected drum's parameters (and its velocity map to the window).
@@ -2415,14 +2451,41 @@ void Content::refresh()
             if (ce.kitCymbal == cymbalTab->kitCymbal())
                 cymbalTab->addHit (ce.hit);
             if (page == kitPage && processor.getKitCymbalPreset (ce.kitCymbal) >= 0)
+            {
                 kitHitCymbal = ce.kitCymbal;
+                // its drawing moves and flashes as on Cymbalis's page (one with a position)
+                kitView->strikeCymbal (ce.kitCymbal, ce.hit.position, ce.hit.velocity,
+                                       ce.hit.stick == (std::int8_t) cymbalis::Stick::shoulder, ce.hit.rim);
+            }
         }
         if (kitHitCymbal >= 0 && popup == nullptr)
-            selectKitCymbal (kitHitCymbal);
+            showKitCymbal (kitHitCymbal, false);
         // the selection moved by the processor (a session, its preset taken away)
         if (processor.selectedKitCymbal() != cymbalTab->kitCymbal())
             selectKitCymbal (processor.selectedKitCymbal());
         cymbalTab->refresh();
+        // the KIT page's cymbals: each kit cymbal on with a preset (drawn if it has a position), the
+        // hats' opening; SELECTED back to the drum when the kit cymbal it shows has none or is off,
+        // its name again when its preset changed
+        std::vector<int> presets ((size_t) kNumKitCymbals, -1);
+        for (int c = 0; c < kNumKitCymbals; ++c)
+            if (processor.isKitCymbalOn (c))
+                presets[(size_t) c] = processor.getKitCymbalPreset (c);
+        kitView->setKitCymbals (presets);
+        if (page == kitPage)
+            for (int c = 0; c < kNumKitCymbals; ++c)
+                if (const int p = presets[(size_t) c]; p >= 0 && cymbalis::kPresets[(size_t) p].pedal)
+                    kitView->setCymbalOpening (c, processor.getKitCymbalPedalOpenness (c));
+        if (kitShownCymbal >= 0)
+        {
+            if (presets[(size_t) kitShownCymbal] < 0)
+            {
+                kitView->setCymbal (-1, false);
+                setKitShown (-1);
+            }
+            else
+                setKitShown (kitShownCymbal);
+        }
         const int k = cymbalTab->kitCymbal(), pr = processor.getKitCymbalPreset (k);
         if (const int key = k * 64 + pr + 1; key != shownCymbalPreset)
         {
@@ -3252,9 +3315,23 @@ void Content::paintDrumPage (juce::Graphics& g)
 
 void Content::paintKitPage (juce::Graphics& g)
 {
+    // the last drum or kit cymbal played or clicked there (a kit cymbal: its preset's name)
+    const int pr = kitShownCymbal >= 0 ? processor.getKitCymbalPreset (kitShownCymbal) : -1;
+    const juce::String title = pr >= 0 ? juce::String (cymbalis::kPresets[(size_t) pr].name) : drumTitle (drum);
     drawAt (g, assets.font (kRowSize, 3.0f), "SELECTED", 1514.0f, 104.0f, palette::secondary, Anchor::right);
-    drawAt (g, assets.font (kHeaderSize, 3.2f), drumTitle (drum), 1514.0f, 128.0f, palette::label, Anchor::right);
-    if (wire::kitItemForDrum (drum) < 0)
+    drawAt (g, assets.font (kHeaderSize, 3.2f), title, 1514.0f, 128.0f, palette::label, Anchor::right);
+}
+
+// The KIT page's NOT SHOWN IN THE KIT YET, under SELECTED: over the kit's view, which starts above
+// its last line (a drum, or a kit cymbal with no position in the kit).
+void Content::paintOverChildren (juce::Graphics& g)
+{
+    if (page != kitPage || popup != nullptr)
+        return;
+    const bool notShown = kitShownCymbal >= 0 && processor.getKitCymbalPreset (kitShownCymbal) >= 0
+                              ? wire::positionOfKitCymbal (kitShownCymbal) < 0
+                              : wire::kitItemForDrum (drum) < 0;
+    if (notShown)
         drawAt (g, assets.font (12.5f, 1.6f), "NOT SHOWN IN THE KIT YET", 1514.0f, 156.0f, palette::secondary, Anchor::right);
 }
 

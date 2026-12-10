@@ -164,6 +164,7 @@ target_sources(Modalis PRIVATE
     plugin/PluginEditor.cpp
     plugin/ui/UiAssets.cpp
     plugin/ui/CymbalTab.cpp
+    plugin/ui/CymbalWire.cpp
     plugin/ui/DrumModel.cpp
     plugin/ui/WireRaster.cpp
     plugin/ui/WireView.cpp
@@ -209,6 +210,24 @@ target_link_libraries(ModalisHostTest
         cymbalis_instrument
         cymbalis_cymbal_ui
         juce::juce_audio_formats
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags
+)
+
+# The editor in a real window, timed: idle, busy, a resize drag, OpenGL (docs/UI.md, "Drawing times").
+juce_add_gui_app(ModalisUiTiming PRODUCT_NAME "modalis_uitiming")
+target_sources(ModalisUiTiming PRIVATE tools/modalis_uitiming/main.cpp)
+target_include_directories(ModalisUiTiming PRIVATE plugin)
+target_compile_definitions(ModalisUiTiming PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_link_libraries(ModalisUiTiming
+    PRIVATE
+        Modalis
+        modalis_engine
+        cymbalis_instrument
+        cymbalis_cymbal_ui
+        juce::juce_audio_utils
+        juce::juce_opengl
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags
