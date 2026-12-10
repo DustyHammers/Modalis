@@ -31,6 +31,7 @@ class FinishButton;
 class PresetBox;
 class VelocityMapWindow;
 class CymbalTab;
+class PoseBox;
 
 class Content final : public juce::Component, private juce::Slider::Listener
 {
@@ -61,6 +62,14 @@ public:
     void openDrumMenuForTest() { openDrumMenu(); }
     juce::Component* popupForTest() const { return popup.get(); }
     void setSettingsScrollForTest (int y) { setSettingsScroll (y); }
+    void setEditingForTest (bool on, bool above) { editAbove = above; setEditing (on); }
+    void openAddMenuForTest() { openAddMenu(); }
+    void editDragForTest (double dx, double dy, double dz, double dt) { editDragStart(); editDrag (dx, dy, dz, dt); }
+    void addEntryForTest (int id) { addDrumEntry (id); }
+    void addCymbalForTest (int preset) { addCymbal (preset); }
+    void duplicateForTest() { editDuplicate(); }
+    void deleteForTest() { editDelete(); }
+    void refreshForTest() { refresh(); }
     void setFinish (int finish); // 0 green, 1 natural maple
     // The DRUM page's VELOCITY MAP window (Kris, 2026-12-06): VELOCITY MAP  > opens it in the drum's place
     void setVelocityMapOpen (bool open);
@@ -205,6 +214,36 @@ private:
     void pushKit();             // this editor's kit to the drawings (wire::setKit; shared by every editor)
     static const void* wireOwner;
     int shownKitVersion = -1;
+    std::vector<std::string> shownSlotSig;   // the kit's drums as last built (a move alone: the drawings only)
+
+    // The kit builder's edit mode (the KIT page; mockups KB_A .. KB_D, approved 2026-12-10)
+    bool editing = false, editAbove = false;
+    std::unique_ptr<FooterButton> editKitButton, doneButton, behindButton, aboveButton, addButton, deleteButton, duplicateButton,
+        saveKitButton, loadKitButton;
+    std::unique_ptr<DropdownBox> editSelBox;
+    std::array<std::unique_ptr<PoseBox>, 6> poseBoxes;
+    std::unique_ptr<juce::Component> planView, handles;
+    tympanis::Pose dragStartPose;
+    juce::String shownCounts;
+    void buildEditMode();
+    void setEditing (bool on);
+    void layoutEdit();
+    void refreshEdit();
+    void paintEditPanel (juce::Graphics& g);
+    int kitCymbalsShown() const;
+    tympanis::Pose selectedPose() const;
+    void setSelectedPose (const tympanis::Pose& p);
+    void editDragStart();
+    void editDrag (double dx, double dy, double dz, double dTurn);
+    void openAddMenu();
+    void addDrumEntry (int id);
+    void addCymbal (int preset);
+    void openEditSelMenu();
+    void replaceWithEntry (int id);
+    void editDelete();
+    void editDuplicate();
+    void saveKit();
+    void loadKit();
     void openPresetMenu();
     void saveMapAs();
     void loadMap();

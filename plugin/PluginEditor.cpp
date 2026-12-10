@@ -1130,10 +1130,12 @@ public:
     void setText (const juce::String& t) { text = t; setTitle (t); repaint(); }
     // lit: outlined in bronze, its text brighter (VELOCITY MAP  < while its window is open)
     void setLit (bool l) { lit = l; repaint(); }
+    // dim: the other of a pair of switches (the kit builder's BEHIND / ABOVE), its text and outline darker
+    void setDim (bool d) { dim = d; repaint(); }
     void paint (juce::Graphics& g) override
     {
-        drawBoxOutline (g, getLocalBounds(), isMouseButtonDown() ? palette::openOutline : (isMouseOver() || lit ? palette::bronze : palette::boxOutline));
-        drawValue (g, assets.font (kRowSize, 2.6f), text, getLocalBounds().toFloat(), lit ? palette::openOutline : palette::label);
+        drawBoxOutline (g, getLocalBounds(), isMouseButtonDown() ? palette::openOutline : (isMouseOver() || lit ? palette::bronze : (dim ? palette::rowOutline : palette::boxOutline)));
+        drawValue (g, assets.font (kRowSize, 2.6f), text, getLocalBounds().toFloat(), lit ? palette::openOutline : (dim ? palette::secondary : palette::label));
     }
     void mouseEnter (const juce::MouseEvent&) override { repaint(); }
     void mouseExit (const juce::MouseEvent&) override { repaint(); }
@@ -1148,7 +1150,7 @@ public:
 private:
     const Assets& assets;
     juce::String text;
-    bool lit = false;
+    bool lit = false, dim = false;
 };
 
 // =====================================================================================
@@ -1945,8 +1947,8 @@ Content::Content (TympanisProcessor& p)
     drumView->setBounds (WireView::area (WireView::Mode::drum));
     kitView->setBounds (WireView::area (WireView::Mode::kit));
     smallView->setBounds (WireView::area (WireView::Mode::small));
-    kitView->onDrumClicked = [this] (int d) { selectDrum (d); };
-    kitView->onCymbalClicked = [this] (int k) { showKitCymbal (k, true); };
+    kitView->onDrumClicked = [this] (int d) { selectDrum (d); refreshEdit(); };
+    kitView->onCymbalClicked = [this] (int k) { showKitCymbal (k, true); refreshEdit(); };
 
     // TUNING  > and VELOCITY MAP  > in the left column under the drum's spec line (Kris, 2026-12-06), on
     // the DRUM page and the tuning view: TUNING opens the tuning view (the TUNING page as it was), the
@@ -1996,6 +1998,7 @@ Content::Content (TympanisProcessor& p)
     addSettingsItem (*saveAsButton, { 1358, 396, 132, 26 });
     buildKitItems();
     shownKitVersion = processor.kitVersion();
+    buildEditMode();
 
     // the tabs, 30 units apart, KIT first (Kris, 2026-11-27); tabs[] stays indexed by page
     const char* tabNames[] = { "DRUM", "KIT", "TUNING", "SETTINGS", "CYMBAL" };
@@ -2182,6 +2185,7 @@ void Content::showPage (int pg, bool repaintAll)
     velMapButton->setLit (velMapOpen);
     kitView->setVisible (kitP);
     smallView->setVisible (tuneP);
+    layoutEdit();
     const bool setP = page == settingsPage;
     settingsPane->setVisible (setP);
     layoutSettings();
@@ -2556,6 +2560,17 @@ void Content::kitChanged()
     for (auto* v : { drumView.get(), kitView.get(), smallView.get() })
         v->kickSizesChanged();
     kitView->setKitCymbals ({});   // their places again
+    std::vector<std::string> sig;
+    for (int d = 0; d < kMaxDrums; ++d)
+        if (processor.drumActive (d))
+            sig.push_back (std::to_string (d) + ":" + std::string (typeKey (processor.drumInfo (d))) + ":" + processor.drumInfo (d).key + ":" + processor.drumInfo (d).name);
+    if (sig == shownSlotSig)
+    {
+        // a drum or cymbal moved: the drawings only
+        refreshEdit();
+        return;
+    }
+    shownSlotSig = sig;
     buildKitItems();
     layoutSettings();
     setSettingsScroll (settingsScroll);
@@ -2569,6 +2584,7 @@ void Content::kitChanged()
             if (processor.drumActive (e)) { d = e; break; }
     drum = -1;
     selectDrum (d, false);
+    refreshEdit();
     repaint();
 }
 
@@ -2585,6 +2601,8 @@ void Content::refresh()
         kitView->setKitCymbals ({});
         shownKickSmall.fill (false);
     }
+    if (editing && page == kitPage)
+        refreshEdit();
     TympanisProcessor::HitEvent e;
     kitHitDrum = -1;
     while (processor.popHit (e))
@@ -3519,6 +3537,11 @@ void Content::paintDrumPage (juce::Graphics& g)
 
 void Content::paintKitPage (juce::Graphics& g)
 {
+    if (editing)
+    {
+        paintEditPanel (g);
+        return;
+    }
     // the last drum or kit cymbal played or clicked there (a kit cymbal: its preset's name)
     const int pr = kitShownCymbal >= 0 ? processor.getKitCymbalPreset (kitShownCymbal) : -1;
     const juce::String title = pr >= 0 ? juce::String (cymbalis::kPresets[(size_t) pr].name) : drumTitle (processor, drum);
@@ -3553,6 +3576,1015 @@ void Content::paintTuningPage (juce::Graphics& g)
     band (kKitBandTop, "WHOLE KIT");
     if (shownModified)
         drawAt (g, assets.font (kRowSize, 2.6f), "MODIFIED", 460.0f, 841.0f, palette::bronze);
+}
+
+
+// =====================================================================================
+// The kit builder's edit mode (the KIT page; mockups KB_A .. KB_D, approved by Kris 2026-12-10): EDIT KIT
+// opens it; DONE closes it. BEHIND: the kit smaller, right of the panel (wire::kitEditCamera), with
+// handles on the selected drum or cymbal; ABOVE: a floor plan of outlines on a 6" grid. The panel: + ADD
+// (three columns), the counts, the selection's box (another size of its kind, or another preset), its
+// place and angles typed or dragged, DELETE, DUPLICATE, SAVE KIT, LOAD KIT.
+
+namespace
+{
+const juce::Colour kKickGreen { 0xff3f9a5a };
+constexpr double kPlanScale = 7.4;                       // design units per inch (a 6" square: 44.4)
+const juce::Rectangle<int> kPlanArea (430, 340, 935, 638);
+const juce::Point<float> kPlanOrigin (410.0f, 260.0f);   // x 0, y 0 in the plan's own coordinates (840, 600 on the page)
+const juce::Rectangle<int> kEditDone (36, 262, 277, 44), kEditBehind (36, 322, 134, 36), kEditAbove (179, 322, 134, 36),
+    kEditAdd (36, 376, 277, 44), kEditSel (36, 494, 277, 46), kEditDelete (36, 814, 134, 40), kEditDuplicate (179, 814, 134, 40),
+    kEditSave (36, 880, 134, 40), kEditLoad (179, 880, 134, 40);
+constexpr int kPoseRowTop = 557, kPoseRowStep = 40;
+const char* const kPoseLabels[] { "LEFT / RIGHT", "BACK / FRONT", "HEAD HEIGHT", "TILT FORWARD", "TILT SIDEWAYS", "TURN" };
+
+// A drum type for + ADD and the selection's box: its label, its type key, and its Size switch on (the
+// 18" bass drum, the piccolo).
+struct AddEntry
+{
+    int id;
+    const char* label;
+    const char* type;
+    bool sizeOn;
+};
+const std::vector<AddEntry>& addEntries()
+{
+    static const std::vector<AddEntry> e {
+        { 0, "22\" BASS DRUM", "kick1", false },    { 1, "18\" BASS DRUM", "kick1", true },
+        { 2, "14\" SNARE", "snare1", false },       { 3, "14\" PICCOLO SNARE", "snare1", true },  { 4, "10\" POPCORN SNARE", "snare4", false },
+        { 5, "OCTOBAN 1  6\" x 17.5\"", "octo1", false }, { 6, "OCTOBAN 2  6\" x 18.5\"", "octo2", false },
+        { 7, "OCTOBAN 3  6\" x 21\"", "octo3", false },   { 8, "OCTOBAN 4  6\" x 23.5\"", "octo4", false },
+        { 9, "22\" GONG DRUM", "gong", false },
+        { 10, "8\" RACK TOM", "tom8", false },      { 11, "10\" RACK TOM", "tom1", false },        { 12, "12\" RACK TOM", "tom2", false },
+        { 13, "13\" RACK TOM", "tom3", false },     { 14, "14\" RACK TOM", "tom4", false },
+        { 15, "12\" FLOOR TOM", "floor12", false }, { 16, "13\" FLOOR TOM", "floor13", false },   { 17, "14\" FLOOR TOM", "floor14", false },
+        { 18, "16\" FLOOR TOM", "tom5", false },    { 19, "18\" FLOOR TOM", "tom6", false },
+    };
+    return e;
+}
+
+GroupedList::Group addGroup (const char* header, int from, int to)
+{
+    GroupedList::Group g { header, {}, true };
+    for (int i = from; i <= to; ++i)
+        g.items.push_back ({ addEntries()[(size_t) i].id, addEntries()[(size_t) i].label });
+    return g;
+}
+
+// A slot's entry (its type and Size switch), or -1.
+int entryOf (const TympanisProcessor& p, int d)
+{
+    if (! p.drumActive (d))
+        return -1;
+    const auto type = std::string (typeKey (p.drumInfo (d)));
+    auto* size = p.parameterRaw (juce::String (p.drumInfo (d).key) + "_size");
+    const bool on = size != nullptr && size->load() > 0.5f && (type == "kick1" || type == "kick2" || type == "snare1");
+    for (const auto& e : addEntries())
+        if ((type == e.type || (type == "kick2" && std::string (e.type) == "kick1")) && on == e.sizeOn)
+            return e.id;
+    return -1;
+}
+
+// The entries of the selection's kind (the box's list): its other sizes.
+std::vector<GroupedList::Group> kindGroups (int entry)
+{
+    if (entry <= 1) return { addGroup ("BASS DRUMS", 0, 1) };
+    if (entry <= 4) return { addGroup ("SNARE DRUMS", 2, 4) };
+    if (entry <= 8) return { addGroup ("OCTOBANS", 5, 8) };
+    if (entry == 9) return { addGroup ("PERCUSSION", 9, 9) };
+    if (entry <= 14) return { addGroup ("RACK TOMS", 10, 14) };
+    return { addGroup ("FLOOR TOMS", 15, 19) };
+}
+
+wire::KitPose toWire (const tympanis::Pose& p) { return { p.x, p.y, p.z, p.forward, p.sideways, p.turn }; }
+} // namespace
+
+// A value of the selection's pose: its number in a box; drag up or down or turn the wheel to change it,
+// click to type it.
+class PoseBox final : public juce::Component
+{
+public:
+    PoseBox (const Assets& a, bool degreesIn) : assets (a), degrees (degreesIn) { setMouseCursor (juce::MouseCursor::UpDownResizeCursor); }
+    std::function<void (double)> onChange;   // the new value
+    std::function<void()> onDragStart;
+    void setValue (double v)
+    {
+        if (editor != nullptr || std::abs (v - value) < 1e-9)
+            return;
+        value = v;
+        repaint();
+    }
+    void paint (juce::Graphics& g) override
+    {
+        drawBoxOutline (g, getLocalBounds(), isMouseOver() || dragging ? palette::bronze : palette::rowOutline, 1);
+        drawValue (g, assets.font (kRowSize, 1.2f), text(), getLocalBounds().toFloat(), palette::label);
+    }
+    void mouseEnter (const juce::MouseEvent&) override { repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { repaint(); }
+    void mouseDown (const juce::MouseEvent&) override
+    {
+        start = value;
+        dragging = false;
+    }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (! dragging && std::abs (e.getDistanceFromDragStartY()) < 3)
+            return;
+        if (! dragging && onDragStart)
+            onDragStart();
+        dragging = true;
+        const double step = degrees ? 1.0 : 0.5;
+        set (start - step * std::round (e.getDistanceFromDragStartY() / 4.0));
+    }
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        const bool was = dragging;
+        dragging = false;
+        repaint();
+        if (! was && e.mouseWasClicked())
+            startEdit();
+    }
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) override
+    {
+        if (onDragStart)
+            onDragStart();
+        set (value + (w.deltaY > 0 ? 1.0 : -1.0) * (degrees ? 1.0 : 0.5));
+    }
+
+private:
+    juce::String text() const
+    {
+        return degrees ? juce::String (juce::roundToInt (value)) + juce::String::charToString (0x00b0) : juce::String (std::round (value * 10.0) / 10.0, 1) + "\"";
+    }
+    void set (double v)
+    {
+        v = degrees ? juce::jlimit (-180.0, 180.0, v) : juce::jlimit (-120.0, 120.0, v);
+        if (std::abs (v - value) < 1e-9)
+            return;
+        value = v;
+        repaint();
+        if (onChange)
+            onChange (v);
+    }
+    void startEdit()
+    {
+        editor = std::make_unique<juce::TextEditor>();
+        editor->setFont (assets.font (kRowSize, 1.2f));
+        editor->setJustification (juce::Justification::centred);
+        editor->setColour (juce::TextEditor::backgroundColourId, palette::popup);
+        editor->setColour (juce::TextEditor::textColourId, palette::label);
+        editor->setColour (juce::TextEditor::outlineColourId, juce::Colours::transparentBlack);
+        editor->setColour (juce::TextEditor::focusedOutlineColourId, juce::Colours::transparentBlack);
+        editor->setColour (juce::TextEditor::highlightColourId, palette::bronze.withAlpha (0.6f));
+        editor->setColour (juce::CaretComponent::caretColourId, palette::label);
+        editor->setText (degrees ? juce::String (juce::roundToInt (value)) : juce::String (std::round (value * 10.0) / 10.0, 1), false);
+        editor->selectAll();
+        editor->onReturnKey = [this] {
+            const auto t = editor->getText().trim();
+            const bool ok = t.containsAnyOf ("0123456789");
+            const double v = t.getDoubleValue();
+            cancelEdit();
+            if (ok)
+            {
+                if (onDragStart)
+                    onDragStart();
+                set (v);
+            }
+        };
+        editor->onEscapeKey = [this] { cancelEdit(); };
+        editor->onFocusLost = [this] { cancelEdit(); };
+        editor->setBounds (getLocalBounds().reduced (2, 2));
+        addAndMakeVisible (*editor);
+        editor->grabKeyboardFocus();
+    }
+    void cancelEdit()
+    {
+        if (editor == nullptr)
+            return;
+        auto* e = editor.release();
+        e->setVisible (false);
+        juce::MessageManager::callAsync ([e] { delete e; });
+        repaint();
+    }
+
+    const Assets& assets;
+    const bool degrees;
+    double value = 0, start = 0;
+    bool dragging = false;
+    std::unique_ptr<juce::TextEditor> editor;
+};
+
+// What the handles and the plan act on: the selection's place, its axis and its radius (inches).
+struct EditTarget
+{
+    bool valid = false;
+    bool cymbal = false;
+    wire::V3 C {}, axis { 0, 0, 1 };
+    double r = 0;
+    bool operator== (const EditTarget& o) const
+    {
+        return valid == o.valid && cymbal == o.cymbal && C.x == o.C.x && C.y == o.C.y && C.z == o.C.z && axis.x == o.axis.x && axis.y == o.axis.y
+               && axis.z == o.axis.z && r == o.r;
+    }
+};
+
+// The handles over the KIT view (BEHIND): a ring round the selection (drag inside it: along the floor),
+// an arrow above it (drag: up and down), a knob on the ring (drag round: TURN). Clicks elsewhere go to the
+// kit's view under it.
+class KitHandles final : public juce::Component
+{
+public:
+    KitHandles (WireView& v) : view (v) { setInterceptsMouseClicks (true, false); }
+    std::function<void()> onDragStart;
+    std::function<void (double dx, double dy, double dz, double dTurn)> onDrag;   // since the drag started
+    void setTarget (const EditTarget& t)
+    {
+        if (t == target)
+            return;
+        target = t;
+        repaint();
+    }
+    bool hitTest (int x, int y) override
+    {
+        if (! target.valid)
+            return false;
+        const auto p = juce::Point<float> ((float) x, (float) y) + getPosition().toFloat();
+        return part (p) != Part::none;
+    }
+    void paint (juce::Graphics& g) override
+    {
+        if (! target.valid)
+            return;
+        g.addTransform (juce::AffineTransform::translation (-getPosition().toFloat()));
+        const auto ring = ringPath();
+        g.setColour (palette::bronze.withAlpha (0.9f));
+        g.strokePath (ring, juce::PathStrokeType (1.6f));
+        const auto top = arrowBase(), tip = top - juce::Point<float> (0.0f, 30.0f);
+        g.setColour (palette::openOutline);
+        g.drawLine ({ top, tip }, 1.6f);
+        juce::Path head;
+        head.addTriangle (tip.x, tip.y - 7.0f, tip.x - 6.0f, tip.y + 3.0f, tip.x + 6.0f, tip.y + 3.0f);
+        g.fillPath (head);
+        const auto k = knob();
+        g.setColour (palette::bronze);
+        g.fillEllipse (k.x - 7.0f, k.y - 7.0f, 14.0f, 14.0f);
+        g.setColour (palette::openOutline);
+        g.drawEllipse (k.x - 7.0f, k.y - 7.0f, 14.0f, 14.0f, 1.0f);
+    }
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        dragPart = part (e.position + getPosition().toFloat());
+        startMouse = e.position + getPosition().toFloat();
+        startTarget = target;
+        if (dragPart != Part::none && onDragStart)
+            onDragStart();
+    }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (dragPart == Part::none || ! onDrag)
+            return;
+        const auto m = e.position + getPosition().toFloat();
+        const auto d = m - startMouse;
+        const auto C = startTarget.C;
+        const auto p0 = view.projectKit (C.x, C.y, C.z);
+        if (dragPart == Part::move)
+        {
+            // the floor's x and y as they look from here: solve for the move that lands under the mouse
+            const auto px = view.projectKit (C.x + 1, C.y, C.z) - p0, py = view.projectKit (C.x, C.y + 1, C.z) - p0;
+            const double det = (double) px.x * py.y - (double) py.x * px.y;
+            if (std::abs (det) < 1e-9)
+                return;
+            const double dx = ((double) d.x * py.y - (double) py.x * d.y) / det;
+            const double dy = ((double) px.x * d.y - (double) d.x * px.y) / det;
+            onDrag (dx, dy, 0, 0);
+        }
+        else if (dragPart == Part::height)
+        {
+            const auto pz = view.projectKit (C.x, C.y, C.z + 1) - p0;
+            onDrag (0, 0, -(double) d.y / std::max (0.5, (double) -pz.y), 0);
+        }
+        else
+        {
+            const auto a0 = std::atan2 ((double) (startMouse.y - p0.y), (double) (startMouse.x - p0.x));
+            const auto a1 = std::atan2 ((double) (m.y - p0.y), (double) (m.x - p0.x));
+            double da = (a1 - a0) * 180.0 / juce::MathConstants<double>::pi;
+            while (da > 180) da -= 360;
+            while (da < -180) da += 360;
+            onDrag (0, 0, 0, -da);   // the screen's clockwise is the kit's clockwise seen from above (and behind)
+        }
+    }
+    void mouseUp (const juce::MouseEvent&) override { dragPart = Part::none; }
+
+private:
+    enum class Part { none, move, height, turn };
+    // the ring: the selection's head (a cymbal: its rim) 1.2 x as wide, round its axis
+    std::vector<juce::Point<float>> ringPoints() const
+    {
+        std::vector<juce::Point<float>> pts;
+        wire::V3 a = wire::normalised (target.axis), u = wire::normalised (wire::cross (a, std::abs (a.z) < 0.9 ? wire::V3 { 0, 0, 1 } : wire::V3 { 1, 0, 0 }));
+        const wire::V3 v = wire::cross (a, u);
+        const double r = target.r * 1.2 + 1.0;
+        for (int i = 0; i < 48; ++i)
+        {
+            const double t = i * 2 * juce::MathConstants<double>::pi / 48;
+            const wire::V3 q = target.C + (r * std::cos (t)) * u + (r * std::sin (t)) * v;
+            pts.push_back (view.projectKit (q.x, q.y, q.z));
+        }
+        return pts;
+    }
+    juce::Path ringPath() const
+    {
+        juce::Path p;
+        const auto pts = ringPoints();
+        p.startNewSubPath (pts[0]);
+        for (size_t i = 1; i < pts.size(); ++i)
+            p.lineTo (pts[i]);
+        p.closeSubPath();
+        return p;
+    }
+    juce::Point<float> arrowBase() const
+    {
+        float top = 1e9f, x = 0;
+        for (const auto& p : ringPoints())
+            if (p.y < top) { top = p.y; x = p.x; }
+        return { x, top - 4.0f };
+    }
+    juce::Point<float> knob() const
+    {
+        juce::Point<float> best;
+        float bx = -1e9f;
+        for (const auto& p : ringPoints())
+            if (p.x - 0.5f * p.y > bx) { bx = p.x - 0.5f * p.y; best = p; }
+        return best;
+    }
+    Part part (juce::Point<float> p) const
+    {
+        if (p.getDistanceFrom (knob()) < 11.0f)
+            return Part::turn;
+        const auto b = arrowBase();
+        if (juce::Rectangle<float> (b.x - 10.0f, b.y - 40.0f, 20.0f, 42.0f).contains (p))
+            return Part::height;
+        return ringPath().contains (p) ? Part::move : Part::none;
+    }
+    WireView& view;
+    EditTarget target, startTarget;
+    Part dragPart = Part::none;
+    juce::Point<float> startMouse;
+};
+
+// ABOVE: the kit from above, its outlines on a 6" grid (mockup KB_C): the drums white, the bass drums
+// green, the cymbals bronze, the pedals and the throne; the selection ringed, with arrows and the TURN knob.
+class KitPlanView final : public juce::Component
+{
+public:
+    KitPlanView (const Assets& a, const TympanisProcessor& p) : assets (a), processor (p) {}
+    std::function<void (bool cymbal, int index)> onSelect;
+    std::function<void()> onDragStart;
+    std::function<void (double dx, double dy, double dz, double dTurn)> onDrag;
+    void setTarget (const EditTarget& t, bool cymbal, int index)
+    {
+        if (t == target && cymbal == selCymbal && index == selIndex)
+            return;
+        target = t;
+        selCymbal = cymbal;
+        selIndex = index;
+        repaint();
+    }
+    static juce::Point<float> at (double x, double y) { return kPlanOrigin + juce::Point<float> ((float) (x * kPlanScale), (float) (-y * kPlanScale)); }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto b = getLocalBounds();
+        g.setColour (palette::divider.withAlpha (0.55f));
+        for (int k = -20; k <= 20; ++k)
+        {
+            const float x = kPlanOrigin.x + (float) (k * 6 * kPlanScale), y = kPlanOrigin.y + (float) (k * 6 * kPlanScale);
+            if (x >= 0 && x <= (float) b.getWidth()) g.fillRect (x, 0.0f, 1.0f, (float) b.getHeight());
+            if (y >= 0 && y <= (float) b.getHeight()) g.fillRect (0.0f, y, (float) b.getWidth(), 1.0f);
+        }
+        g.setColour (palette::divider);
+        g.drawRect (b, 1);
+        // the throne, the pedals
+        const auto th = at (0, -41);
+        g.setColour (palette::secondary);
+        g.drawEllipse (th.x - 57.0f, th.y - 57.0f, 114.0f, 114.0f, 1.0f);
+        drawAt (g, assets.font (11.0f, 2.0f), "THRONE", th.x, th.y - 4.0f, palette::secondary, Anchor::centre);
+        for (const auto& it : wire::kitLayout())
+            if (it.spec.kind == wire::Kind::kick)
+            {
+                const auto a = wire::normalised ({ it.spec.axis.x, it.spec.axis.y, 0 });
+                const wire::V3 c = it.spec.C + 1.0 * a;
+                rect (g, c.x, c.y, -1.0 * a, 3.5, 12, palette::secondary);   // from the hoop toward the drummer
+            }
+        {
+            const double h = wire::kHiHatPedal.headingDeg * juce::MathConstants<double>::pi / 180;
+            rect (g, wire::kHiHatPedal.x, wire::kHiHatPedal.y, { -std::sin (h), std::cos (h), 0 }, 3.5, 12, palette::secondary);
+        }
+        // the cymbals under the drums
+        for (const auto& c : cymbals())
+        {
+            const auto o = at (c.C.x, c.C.y);
+            g.setColour (palette::bronze.brighter (0.25f));
+            g.drawEllipse (o.x - (float) (c.r * kPlanScale), o.y - (float) (c.r * kPlanScale), (float) (2 * c.r * kPlanScale), (float) (2 * c.r * kPlanScale), 1.4f);
+        }
+        for (const auto& it : wire::kitLayout())
+        {
+            g.setColour (it.spec.kind == wire::Kind::kick ? kKickGreen : palette::label.brighter (0.4f));
+            g.strokePath (outline (it.spec), juce::PathStrokeType (1.4f));
+        }
+        if (target.valid)
+        {
+            const auto o = at (target.C.x, target.C.y);
+            const float r = ringRadius();
+            g.setColour (palette::bronze);
+            g.drawEllipse (o.x - r, o.y - r, 2 * r, 2 * r, 1.6f);
+            g.setColour (palette::openOutline);
+            for (int k = 0; k < 4; ++k)
+            {
+                const float ang = (float) k * juce::MathConstants<float>::halfPi;
+                const juce::Point<float> dir (std::cos (ang), std::sin (ang));
+                const auto s = o + dir * (r + 6.0f), e = o + dir * (r + 28.0f);
+                g.drawLine ({ s, e }, 1.6f);
+                juce::Path head;
+                const juce::Point<float> n (-dir.y, dir.x);
+                head.addTriangle (e + dir * 7.0f, e + n * 5.0f, e - n * 5.0f);
+                g.fillPath (head);
+            }
+            const auto k = knob();
+            g.setColour (palette::bronze);
+            g.fillEllipse (k.x - 7.0f, k.y - 7.0f, 14.0f, 14.0f);
+        }
+        drawAt (g, assets.font (11.0f, 2.0f), "1 SQUARE = 6\"", (float) b.getWidth() - 12.0f, (float) b.getHeight() - 20.0f, palette::secondary, Anchor::right);
+    }
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        mode = 0;
+        start = e.position;
+        if (target.valid && e.position.getDistanceFrom (knob()) < 11.0f)
+            mode = 2;
+        else
+        {
+            // the drum under the mouse (the smallest), else a cymbal
+            int best = -1;
+            double bestArea = 1e18;
+            const auto& items = wire::kitLayout();
+            for (size_t i = 0; i < items.size(); ++i)
+            {
+                const auto o = outline (items[i].spec);
+                if (o.contains (e.position) && o.getBounds().getWidth() * o.getBounds().getHeight() < bestArea)
+                {
+                    bestArea = o.getBounds().getWidth() * o.getBounds().getHeight();
+                    best = (int) i;
+                }
+            }
+            if (best >= 0)
+            {
+                if (onSelect)
+                    onSelect (false, items[(size_t) best].drum);
+                mode = 1;
+            }
+            else
+                for (const auto& c : cymbals())
+                    if (e.position.getDistanceFrom (at (c.C.x, c.C.y)) < (float) (c.r * kPlanScale))
+                    {
+                        if (onSelect)
+                            onSelect (true, c.kitCymbal);
+                        mode = 1;
+                        break;
+                    }
+        }
+        if (mode != 0 && onDragStart)
+            onDragStart();
+    }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (mode == 0 || ! onDrag)
+            return;
+        if (mode == 1)
+            onDrag ((e.position.x - start.x) / kPlanScale, -(e.position.y - start.y) / kPlanScale, 0, 0);
+        else
+        {
+            const auto o = at (target.C.x, target.C.y);
+            double da = (std::atan2 (e.position.y - o.y, e.position.x - o.x) - std::atan2 (start.y - o.y, start.x - o.x)) * 180.0 / juce::MathConstants<double>::pi;
+            while (da > 180) da -= 360;
+            while (da < -180) da += 360;
+            onDrag (0, 0, 0, -da);   // clockwise on the plan: clockwise seen from above
+        }
+    }
+    void mouseUp (const juce::MouseEvent&) override { mode = 0; }
+
+private:
+    struct Cym
+    {
+        int kitCymbal;
+        wire::V3 C;
+        double r;
+    };
+    std::vector<Cym> cymbals() const
+    {
+        std::vector<Cym> out;
+        for (const auto& q : wire::cymbalPositions())
+        {
+            const int pr = processor.isKitCymbalOn (q.kitCymbal) ? processor.getKitCymbalPreset (q.kitCymbal) : -1;
+            if (pr >= 0 && cymbalis::kPresets[(size_t) pr].shape != nullptr)
+                out.push_back ({ q.kitCymbal, q.centre, cymbalis::kPresets[(size_t) pr].shape->R });
+        }
+        return out;
+    }
+    // a drum from above: the hull of its two heads
+    juce::Path outline (const wire::DrumSpec& s) const
+    {
+        const wire::V3 a = wire::normalised (s.axis), u = wire::normalised (wire::cross (a, std::abs (a.z) < 0.9 ? wire::V3 { 0, 0, 1 } : wire::V3 { 1, 0, 0 }));
+        const wire::V3 v = wire::cross (a, u);
+        std::vector<juce::Point<float>> pts;
+        const double r = std::max (s.r, s.headR);
+        // a bass drum lying on its side: its shell's outline; the others: their batter heads (mockup KB_C)
+        for (const double depth : { 0.0, s.kind == wire::Kind::kick ? s.d : 0.0 })
+            for (int i = 0; i < 40; ++i)
+            {
+                const double t = i * 2 * juce::MathConstants<double>::pi / 40;
+                const wire::V3 q = s.C - depth * a + (r * std::cos (t)) * u + (r * std::sin (t)) * v;
+                pts.push_back (at (q.x, q.y));
+            }
+        // the convex hull (gift wrapping)
+        std::sort (pts.begin(), pts.end(), [] (auto p, auto q) { return p.x < q.x || (p.x == q.x && p.y < q.y); });
+        std::vector<juce::Point<float>> h;
+        const auto turn = [] (juce::Point<float> o, juce::Point<float> p, juce::Point<float> q) { return (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x); };
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            const size_t base = h.size();
+            for (size_t i = 0; i < pts.size(); ++i)
+            {
+                const auto p = pass == 0 ? pts[i] : pts[pts.size() - 1 - i];
+                while (h.size() >= base + 2 && turn (h[h.size() - 2], h.back(), p) <= 0)
+                    h.pop_back();
+                h.push_back (p);
+            }
+            h.pop_back();
+        }
+        juce::Path path;
+        if (! h.empty())
+        {
+            path.startNewSubPath (h[0]);
+            for (size_t i = 1; i < h.size(); ++i)
+                path.lineTo (h[i]);
+            path.closeSubPath();
+        }
+        return path;
+    }
+    void rect (juce::Graphics& g, double x, double y, wire::V3 dir, double halfW, double len, juce::Colour c) const
+    {
+        const wire::V3 n { -dir.y, dir.x, 0 };
+        juce::Path p;
+        const auto c0 = at (x + halfW * n.x, y + halfW * n.y), c1 = at (x - halfW * n.x, y - halfW * n.y);
+        const auto c2 = at (x - halfW * n.x - len * dir.x, y - halfW * n.y - len * dir.y), c3 = at (x + halfW * n.x - len * dir.x, y + halfW * n.y - len * dir.y);
+        p.addQuadrilateral (c0.x, c0.y, c1.x, c1.y, c2.x, c2.y, c3.x, c3.y);
+        g.setColour (c);
+        g.strokePath (p, juce::PathStrokeType (1.0f));
+    }
+    float ringRadius() const { return (float) ((target.r + 2.0) * kPlanScale); }
+    juce::Point<float> knob() const
+    {
+        const auto o = at (target.C.x, target.C.y);
+        const float r = ringRadius();
+        return o + juce::Point<float> (r * 0.7071f, -r * 0.7071f);
+    }
+    const Assets& assets;
+    const TympanisProcessor& processor;
+    EditTarget target;
+    bool selCymbal = false;
+    int selIndex = -1;
+    int mode = 0;
+    juce::Point<float> start;
+};
+
+// + ADD: three columns (mockup KB_D): the bass drums, snares and percussion; the rack and floor toms; the
+// cymbals by type. An id below 1000: a drum entry (addEntries); 1000 + preset: a cymbal.
+class AddPanel final : public juce::Component
+{
+public:
+    AddPanel (const Assets& a, bool drumsFull, bool cymbalsFull)
+    {
+        std::vector<GroupedList::Group> c1 { addGroup ("BASS DRUMS", 0, 1), addGroup ("SNARE DRUMS", 2, 4), addGroup ("PERCUSSION", 5, 9) };
+        std::vector<GroupedList::Group> c2 { addGroup ("RACK TOMS", 10, 14), addGroup ("FLOOR TOMS", 15, 19) };
+        for (auto* col : { &c1, &c2 })
+            for (auto& g : *col)
+                g.on = ! drumsFull;
+        auto c3 = cymbalListGroups (-1);
+        for (auto& g : c3)
+        {
+            g.on = ! cymbalsFull;
+            for (auto& it : g.items)
+                it.id += 1000;
+        }
+        int x = 0, h = 0;
+        for (auto* col : { &c1, &c2, &c3 })
+        {
+            const int w = col == &c3 ? kCymbalListWidth : (col == &c1 ? 262 : 236);
+            auto l = std::make_unique<GroupedList> (a, *col, -1, w);
+            l->onChoose = [this] (int id) { if (onChoose) onChoose (id); };
+            l->setTopLeftPosition (x, 0);
+            h = std::max (h, l->getHeight());
+            x += w + 8;
+            addAndMakeVisible (*l);
+            lists.push_back (std::move (l));
+        }
+        setSize (x - 8, h);
+    }
+    std::function<void (int)> onChoose;
+
+private:
+    std::vector<std::unique_ptr<GroupedList>> lists;
+};
+
+// ---- Content: the edit mode
+
+void Content::buildEditMode()
+{
+    editKitButton = std::make_unique<FooterButton> (assets, "EDIT KIT");
+    editKitButton->setBounds (kEditDone);
+    editKitButton->onClick = [this] { setEditing (true); };
+    addChildComponent (*editKitButton);
+    const auto button = [this] (std::unique_ptr<FooterButton>& b, const char* text, juce::Rectangle<int> r, std::function<void()> f) {
+        b = std::make_unique<FooterButton> (assets, text);
+        b->setBounds (r);
+        b->onClick = std::move (f);
+        addChildComponent (*b);
+    };
+    button (doneButton, "DONE", kEditDone, [this] { setEditing (false); });
+    button (behindButton, "BEHIND", kEditBehind, [this] { editAbove = false; showPage (page); });
+    button (aboveButton, "ABOVE", kEditAbove, [this] { editAbove = true; showPage (page); });
+    button (addButton, "+  ADD", kEditAdd, [this] { openAddMenu(); });
+    button (deleteButton, "DELETE", kEditDelete, [this] { editDelete(); });
+    button (duplicateButton, "DUPLICATE", kEditDuplicate, [this] { editDuplicate(); });
+    button (saveKitButton, "SAVE KIT", kEditSave, [this] { saveKit(); });
+    button (loadKitButton, "LOAD KIT", kEditLoad, [this] { loadKit(); });
+    editSelBox = std::make_unique<DropdownBox> (assets, juce::Point<float> ((float) kEditSel.getWidth() - 33.0f, 19.0f), DropdownBox::Align::centre);
+    editSelBox->setBounds (kEditSel);
+    editSelBox->onClick = [this] { openEditSelMenu(); };
+    addChildComponent (*editSelBox);
+    for (size_t i = 0; i < poseBoxes.size(); ++i)
+    {
+        auto b = std::make_unique<PoseBox> (assets, i >= 3);
+        b->setBounds (213, kPoseRowTop + (int) i * kPoseRowStep, 100, 30);
+        b->onDragStart = [this] { editDragStart(); };
+        b->onChange = [this, i] (double v) {
+            auto p = selectedPose();
+            double* f[] = { &p.x, &p.y, &p.z, &p.forward, &p.sideways, &p.turn };
+            *f[i] = v;
+            setSelectedPose (p);
+        };
+        addChildComponent (*b);
+        poseBoxes[i] = std::move (b);
+    }
+    auto plan = std::make_unique<KitPlanView> (assets, processor);
+    plan->setBounds (kPlanArea);
+    plan->onSelect = [this] (bool cymbal, int i) {
+        if (cymbal)
+            showKitCymbal (i, true);
+        else
+            selectDrum (i);
+        refreshEdit();
+    };
+    plan->onDragStart = [this] { editDragStart(); };
+    plan->onDrag = [this] (double dx, double dy, double dz, double dt) { editDrag (dx, dy, dz, dt); };
+    addChildComponent (*plan);
+    planView = std::move (plan);
+    auto h = std::make_unique<KitHandles> (*kitView);
+    h->setBounds (WireView::area (WireView::Mode::kit));
+    h->onDragStart = [this] { editDragStart(); };
+    h->onDrag = [this] (double dx, double dy, double dz, double dt) { editDrag (dx, dy, dz, dt); };
+    addChildComponent (*h);
+    handles = std::move (h);
+}
+
+void Content::setEditing (bool on)
+{
+    editing = on;
+    kitView->setEditCamera (on);
+    showPage (page);
+    refreshEdit();
+    repaint();
+}
+
+// The edit mode's components for the page now (showPage).
+void Content::layoutEdit()
+{
+    const bool kitP = page == kitPage, ed = kitP && editing;
+    editKitButton->setVisible (kitP && ! editing);
+    for (auto* b : { doneButton.get(), behindButton.get(), aboveButton.get(), addButton.get(), deleteButton.get(), duplicateButton.get(),
+                     saveKitButton.get(), loadKitButton.get() })
+        b->setVisible (ed);
+    behindButton->setLit (! editAbove);
+    aboveButton->setLit (editAbove);
+    behindButton->setDim (editAbove);
+    aboveButton->setDim (! editAbove);
+    editSelBox->setVisible (ed);
+    for (auto& b : poseBoxes)
+        b->setVisible (ed);
+    planView->setVisible (ed && editAbove);
+    handles->setVisible (ed && ! editAbove);
+    kitView->setVisible (kitP && ! (editing && editAbove));
+    kitView->setEditCamera (editing);
+}
+
+int Content::kitCymbalsShown() const
+{
+    int n = 0;
+    for (int k = 0; k < kNumKitCymbals; ++k)
+        n += processor.isKitCymbalOn (k) && processor.getKitCymbalPreset (k) >= 0 && wire::positionOfKitCymbal (k) >= 0 ? 1 : 0;
+    return n;
+}
+
+tympanis::Pose Content::selectedPose() const
+{
+    tympanis::Pose p;
+    if (kitShownCymbal >= 0)
+    {
+        p = processor.kitCymbalPose (kitShownCymbal);
+        wire::KitPose q;
+        if (! p.placed && wire::drawnCymbalPose (kitShownCymbal, q))
+            p = { true, q.x, q.y, q.z, q.forward, q.sideways, q.turn };
+        else if (! p.placed)
+            p = { true, 0, 10, 50, 20, 0, 0 };
+    }
+    else
+    {
+        p = processor.drumPose (drum);
+        if (! p.placed)
+        {
+            const auto q = wire::drawnPose (drum);
+            p = { true, q.x, q.y, q.z, q.forward, q.sideways, q.turn };
+        }
+    }
+    p.placed = true;
+    return p;
+}
+
+void Content::setSelectedPose (const tympanis::Pose& p)
+{
+    if (kitShownCymbal >= 0)
+        processor.setKitCymbalPose (kitShownCymbal, p);
+    else
+        processor.setDrumPose (drum, p);
+}
+
+void Content::editDragStart() { dragStartPose = selectedPose(); }
+
+void Content::editDrag (double dx, double dy, double dz, double dTurn)
+{
+    auto p = dragStartPose;
+    const auto half = [] (double v) { return std::round (v * 2.0) / 2.0; };
+    p.x = half (p.x + dx);
+    p.y = half (p.y + dy);
+    p.z = half (p.z + dz);
+    p.turn = std::round (p.turn + dTurn);
+    while (p.turn > 180) p.turn -= 360;
+    while (p.turn < -180) p.turn += 360;
+    setSelectedPose (p);
+}
+
+// The panel's values, the selection's box, the handles and the plan, as the kit is now.
+void Content::refreshEdit()
+{
+    if (! editing)
+        return;
+    const auto p = selectedPose();
+    const double v[] { p.x, p.y, p.z, p.forward, p.sideways, p.turn };
+    for (size_t i = 0; i < poseBoxes.size(); ++i)
+        poseBoxes[i]->setValue (v[i]);
+    EditTarget t;
+    if (kitShownCymbal >= 0)
+    {
+        const int pr = processor.getKitCymbalPreset (kitShownCymbal);
+        editSelBox->setText (pr >= 0 ? juce::String (cymbalis::kPresets[(size_t) pr].name) : juce::String ("NO CYMBAL"));
+        if (const int i = wire::positionOfKitCymbal (kitShownCymbal); i >= 0 && pr >= 0 && cymbalis::kPresets[(size_t) pr].shape != nullptr)
+        {
+            const auto& q = wire::cymbalPositions()[(size_t) i];
+            t = { true, true, q.centre, wire::positionAxis (q), cymbalis::kPresets[(size_t) pr].shape->R };
+        }
+    }
+    else
+    {
+        editSelBox->setText (drumTitle (processor, drum));
+        if (const int k = wire::kitItemForDrum (drum); k >= 0)
+        {
+            const auto& s = wire::kitLayout()[(size_t) k].spec;
+            t = { true, false, s.C, s.axis, std::max (s.r, s.headR) };
+        }
+    }
+    static_cast<KitHandles&> (*handles).setTarget (t);
+    static_cast<KitPlanView&> (*planView).setTarget (t, kitShownCymbal >= 0, kitShownCymbal >= 0 ? kitShownCymbal : drum);
+    const juce::String counts = "DRUMS " + juce::String (processor.drumCount()) + " / " + juce::String (kMaxDrums) + "  " + kDot + "  CYMBALS "
+                                + juce::String (kitCymbalsShown()) + " / " + juce::String (kNumKitCymbals);
+    if (counts != shownCounts)
+    {
+        shownCounts = counts;
+        repaint (0, 430, 360, 24);
+    }
+}
+
+void Content::paintEditPanel (juce::Graphics& g)
+{
+    drawAt (g, assets.font (11.5f, 2.6f), shownCounts, (float) kEditAdd.getCentreX(), 437.0f, palette::secondary, Anchor::centre);
+    drawAt (g, assets.font (kRowSize, 3.0f), "SELECTED", (float) kEditSel.getCentreX(), 473.0f, palette::secondary, Anchor::centre);
+    for (int i = 0; i < 6; ++i)
+    {
+        const juce::String label = i == 2 && kitShownCymbal >= 0 ? juce::String ("HEIGHT") : juce::String (kPoseLabels[i]);
+        drawAt (g, assets.font (11.5f, 2.6f), label, 36.0f, (float) (kPoseRowTop + i * kPoseRowStep + 9), palette::secondary);
+    }
+}
+
+void Content::openAddMenu()
+{
+    int freeCymbal = 0;
+    for (int k = 0; k < kNumKitCymbals; ++k)
+        freeCymbal += ! (processor.isKitCymbalOn (k) && processor.getKitCymbalPreset (k) >= 0 && wire::positionOfKitCymbal (k) >= 0) ? 1 : 0;
+    auto panel = std::make_unique<AddPanel> (assets, processor.drumCount() >= kMaxDrums, freeCymbal == 0);
+    panel->onChoose = [this] (int id) {
+        closePopup();
+        if (id >= 1000)
+            addCymbal (id - 1000);
+        else
+            addDrumEntry (id);
+    };
+    const int w = panel->getWidth(), h = panel->getHeight();
+    addButton->setLit (true);
+    showPopup (std::move (panel), { 330, kEditAdd.getY(), w, h }, [this] { addButton->setLit (false); });
+}
+
+// A drum of an entry added (its Size switch set), selected, placed in front of the kit if its key has no
+// place in the default kit.
+void Content::addDrumEntry (int id)
+{
+    const auto& e = addEntries()[(size_t) id];
+    juce::String type (e.type);
+    if (type == "kick1")
+    {
+        // the bass drum model not in the kit yet, else the first
+        bool has1 = false;
+        for (int d = 0; d < kMaxDrums; ++d)
+            has1 = has1 || (processor.drumActive (d) && typeKey (processor.drumInfo (d)) == "kick1");
+        type = has1 ? "kick2" : "kick1";
+    }
+    const int d = processor.addDrum (type);
+    if (d < 0)
+        return;
+    if (e.sizeOn)
+        if (auto* s = processor.parameter (juce::String (processor.drumInfo (d).key) + "_size"))
+            s->setValueNotifyingHost (1.0f);
+    kitChanged();
+    selectDrum (d);
+    refreshEdit();
+}
+
+// A cymbal added: a kit cymbal playing the preset with no place yet (one of the default kit's), else the
+// first free kit cymbal, on, playing it; placed over the kit.
+void Content::addCymbal (int preset)
+{
+    int k = -1;
+    for (int c = 0; c < kNumKitCymbals && k < 0; ++c)
+        if (processor.isKitCymbalOn (c) && processor.getKitCymbalPreset (c) == preset && wire::positionOfKitCymbal (c) < 0)
+            k = c;
+    for (int c = 0; c < kNumKitCymbals && k < 0; ++c)
+        if (! processor.isKitCymbalOn (c) || processor.getKitCymbalPreset (c) < 0)
+            k = c;
+    if (k < 0)
+        return;
+    processor.setKitCymbalPreset (k, preset);
+    processor.setKitCymbalOn (k, true);
+    tympanis::Pose p;
+    p.placed = true;
+    p.x = -10.0 + 8.0 * (kitCymbalsShown() % 5);
+    p.y = 4;
+    p.z = 58;
+    p.forward = 20;
+    processor.setKitCymbalPose (k, p);
+    kitChanged();
+    showKitCymbal (k, true);
+    refreshEdit();
+}
+
+void Content::openEditSelMenu()
+{
+    std::vector<GroupedList::Group> groups;
+    int current = -1;
+    if (kitShownCymbal >= 0)
+    {
+        groups = cymbalListGroups (-1);
+        for (auto& g : groups) g.on = true;
+        current = processor.getKitCymbalPreset (kitShownCymbal);
+    }
+    else
+    {
+        current = entryOf (processor, drum);
+        if (current < 0)
+            return;
+        groups = kindGroups (current);
+    }
+    auto list = std::make_unique<GroupedList> (assets, groups, current, kEditSel.getWidth());
+    list->onChoose = [this] (int id) {
+        closePopup();
+        if (kitShownCymbal >= 0)
+        {
+            processor.setKitCymbalPreset (kitShownCymbal, id);
+            kitView->setKitCymbals ({});
+        }
+        else
+            replaceWithEntry (id);
+        refreshEdit();
+    };
+    const int h = list->getHeight();
+    editSelBox->setOpen (true);
+    showPopup (std::move (list), { kEditSel.getX(), kEditSel.getBottom() + 2, kEditSel.getWidth(), h }, [this] { editSelBox->setOpen (false); });
+}
+
+// The selected drum as another entry of its kind: its type (its place, MIDI and name kept), its Size switch.
+void Content::replaceWithEntry (int id)
+{
+    const auto& e = addEntries()[(size_t) id];
+    const auto now = std::string (typeKey (processor.drumInfo (drum)));
+    std::string type = e.type;
+    if (type == "kick1" && now == "kick2")
+        type = "kick2";   // a bass drum keeps its model; only its Size switch changes
+    if (type != now)
+        processor.replaceDrum (drum, juce::String (type));
+    if (std::string (e.type) == "kick1" || std::string (e.type) == "snare1")
+        if (auto* s = processor.parameter (juce::String (processor.drumInfo (drum).key) + "_size"))
+            s->setValueNotifyingHost (e.sizeOn ? 1.0f : 0.0f);
+    kitChanged();
+}
+
+void Content::editDelete()
+{
+    if (kitShownCymbal >= 0)
+    {
+        const int k = kitShownCymbal;
+        processor.setKitCymbalOn (k, false);
+        processor.setKitCymbalPose (k, {});
+        kitView->setCymbal (-1, false);
+        setKitShown (-1);
+        kitChanged();
+    }
+    else if (processor.drumCount() > 1)
+    {
+        processor.removeDrum (drum);
+        kitChanged();
+    }
+    refreshEdit();
+}
+
+void Content::editDuplicate()
+{
+    if (kitShownCymbal >= 0)
+    {
+        if (const int pr = processor.getKitCymbalPreset (kitShownCymbal); pr >= 0)
+            addCymbal (pr);
+        return;
+    }
+    const auto from = selectedPose();
+    const int n = processor.duplicateDrum (drum);
+    if (n < 0)
+        return;
+    auto p = from;
+    p.x += 2.0 * std::max (6.0, wire::drumLook (drum).diameter / 2) + 2.0;   // beside it, to the right
+    processor.setDrumPose (n, p);
+    kitChanged();
+    selectDrum (n);
+    refreshEdit();
+}
+
+void Content::saveKit()
+{
+    chooser = std::make_unique<juce::FileChooser> ("Save the kit", lastMapFolder().getChildFile ("My Modalis kit.json"), "*.json");
+    chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
+                          [this] (const juce::FileChooser& fc) {
+                              auto f = fc.getResult();
+                              if (f == juce::File())
+                                  return;
+                              if (! f.hasFileExtension ("json"))
+                                  f = f.withFileExtension ("json");
+                              if (! processor.saveKitFile (f))
+                                  juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Modalis", "Could not save the kit:\n" + f.getFullPathName());
+                          });
+}
+
+void Content::loadKit()
+{
+    chooser = std::make_unique<juce::FileChooser> ("Load a kit", lastMapFolder(), "*.json");
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this] (const juce::FileChooser& fc) {
+        const auto f = fc.getResult();
+        if (f == juce::File())
+            return;
+        if (! processor.loadKitFile (f))
+        {
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Modalis", "Not a Modalis kit:\n" + f.getFullPathName());
+            return;
+        }
+        kitChanged();
+        refresh();
+        refreshEdit();
+    });
 }
 
 } // namespace tympanis::ui

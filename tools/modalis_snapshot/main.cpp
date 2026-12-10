@@ -191,6 +191,40 @@ int main (int argc, char** argv)
             save (*e, dir.getChildFile ("kb-settings-18-bottom.png"));
         }
         processor.resetKit();
+        // the edit mode (mockups KB_B, KB_C, KB_D)
+        for (const bool above : { false, true })
+        {
+            auto e = open (Content::kitPage, drumOf ("tom3"));
+            e->content().setEditingForTest (true, above);
+            save (*e, dir.getChildFile (above ? "kb-edit-above.png" : "kb-edit-behind.png"));
+            if (! above)
+            {
+                e->content().openAddMenuForTest();
+                save (*e, dir.getChildFile ("kb-edit-add.png"));
+            }
+        }
+        {
+            // Tom 3 moved 10" right and turned; an 8" rack tom added; Tom 2 duplicated; the 16" crash's twin added
+            auto e = open (Content::kitPage, drumOf ("tom3"));
+            auto& c = e->content();
+            c.setEditingForTest (true, false);
+            c.editDragForTest (10, -4, 2, 30);
+            c.refreshForTest();
+            c.addEntryForTest (10);
+            c.refreshForTest();
+            processor.setSelectedDrum (drumOf ("tom2"));
+            c.refreshForTest();
+            c.addCymbalForTest (6);
+            c.refreshForTest();
+            save (*e, dir.getChildFile ("kb-edit-changed-behind.png"));
+            c.setEditingForTest (true, true);
+            save (*e, dir.getChildFile ("kb-edit-changed-above.png"));
+            c.deleteForTest();
+            c.refreshForTest();
+            c.setEditingForTest (false, false);
+            save (*e, dir.getChildFile ("kb-edit-done.png"));
+            std::printf ("kit now: %d drums\n", processor.drumCount());
+        }
         return failures == 0 ? 0 : 1;
     }
 

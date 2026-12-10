@@ -2462,11 +2462,18 @@ std::vector<KitItem> buildLayout()
         }
         else
         {
-            // not placed yet: a spot in front of the kit
-            item.spec.C = { -30.0 + 12.0 * spare++, -42, look.kind == Kind::kick ? 11.0 : 26.0 };
-            item.spec.axis = look.kind == Kind::kick ? V3 { 0, -1, 0 } : V3 { 0, 0, 1 };
+            // not placed yet: beside the drums of its kind (the rack toms left of Tom 1, the floor toms right
+            // of Floor Tom 2, a snare or the percussion in front on the left, a bass drum behind the others),
+            // each further out than the last, until placed by hand
+            const double n = (double) spare++;
+            switch (look.kind)
+            {
+                case Kind::tom: item.spec.C = { -38.0 - 12.0 * n, 12, 33 }; item.spec.axis = { 0.16, -0.45, 1.0 }; item.depthBias = -25; break;
+                case Kind::floor: item.spec.C = { 50.0 + 16.0 * n, -24, 21 }; item.spec.axis = { -0.12, -0.08, 1.0 }; break;
+                case Kind::kick: item.spec.C = { -10.0 + 24.0 * n, 30, 11.5 }; item.spec.axis = { 0, -1, 0 }; break;
+                default: item.spec.C = { -14.0 - 14.0 * n, -30, 24 }; item.spec.axis = { 0.12, -0.12, 1.0 }; break;
+            }
             shape (item.spec);
-            item.depthBias = look.kind == Kind::tom ? -25 : 0;
         }
         out.push_back (item);
     }
@@ -2538,6 +2545,11 @@ Camera kitCamera()
     // page's centre (centre 680, 575), so the kit sits right of the title and clear of the logo;
     // 2026-12-07, room for the octobans on the left: 93.2 % of that, 112 right (centre 862, 605)
     return Camera ({ 11, -128, 58 }, { 11, 4, 22 }, 1480 * 0.95 * 0.932, 750 + 112, 605);
+}
+
+Camera kitEditCamera()
+{
+    return Camera ({ 11, -128, 58 }, { 11, 4, 22 }, 1480 * 0.95 * 0.932 * 0.77, 988, 592);
 }
 
 int kitItemForDrum (int drum)

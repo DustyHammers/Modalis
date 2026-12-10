@@ -43,6 +43,11 @@ namespace tympanis::ui
 class WireView final : public juce::Component, private juce::Timer
 {
 public:
+    // The kit builder's edit mode, BEHIND: the kit drawn by wire::kitEditCamera (smaller, right of the
+    // edit panel). projectKit: a point of the kit (inches) on the editor (design units), by the camera now.
+    void setEditCamera (bool on);
+    bool isEditCamera() const noexcept { return editCamera; }
+    juce::Point<float> projectKit (double x, double y, double z) const;
     enum class Mode
     {
         drum,
@@ -287,6 +292,8 @@ private:
     const bool placed = false;
     wire::Finish finish = wire::Finish::green;
     int shownDrum = 8;
+    bool editCamera = false;
+    wire::Camera kitCam() const;
     std::array<double, wire::kDrumCount> depthOff {};
     std::array<bool, wire::kDrumCount> snaresOff {};
     std::array<bool, wire::kDrumCount> woodHoops {};

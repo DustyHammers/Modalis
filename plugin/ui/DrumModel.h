@@ -274,6 +274,9 @@ const std::vector<KitItem>& kitLayout();
 // stays at playing height and its bottom moves; Kris, 2026-11-28).
 DrumSpec kitSpec (const KitItem& item, double depthOffIn);
 Camera kitCamera();
+// The KIT page's camera in the kit builder's edit mode, BEHIND (mockup KB_B, approved 2026-12-10): the kit
+// smaller (77 %) and right of the edit panel; the same eye and aim, so every angle is drawn as before.
+Camera kitEditCamera();
 // The kit item a drum is drawn as, or -1.
 int kitItemForDrum (int drum);
 // A pose's axis (unit), and a spec's pose (turn 0: the axis's tilt as forward, then sideways).
