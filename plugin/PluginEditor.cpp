@@ -840,69 +840,116 @@ private:
 };
 
 // =====================================================================================
-// The CYMBAL box's list (mockup Modalis_CYMBAL_nova_dropdown): the presets of the kit cymbal's type
-// under the type's header (RIDES, CRASHES, HI HATS), 40 units a line, a divider under each but the
-// last, a tick at the current one. Wider than the box (the longest names), clear of the cymbal area.
+// The CYMBAL box's list (mockup Modalis_CYMBAL_dropdown_all, Kris 2026-12-09): every preset, under
+// RIDES, CRASHES and HI HATS, a tick at the current one. Only presets of the kit cymbal's own type
+// can be chosen (like replaces like); the other types' headers and presets are greyed and do
+// nothing. In list units from its top (406 on the page): a group's header's ink 17 below its top
+// (the list's top, or the divider above it), its first preset's 28 below that, then 32 a preset;
+// a divider (the box outline's colour, inset 8) 19 below a group's last preset's ink; the list's
+// bottom edge 25 below the last. 348 wide (36 to 383 on the page).
 class CymbalList final : public juce::Component
 {
 public:
-    static constexpr int kLineH = 40, kWidth = 338;
-    CymbalList (const Assets& a, juce::String header, std::vector<int> presetIds, int current)
-        : assets (a), heading (std::move (header)), presets (std::move (presetIds)), chosen (current)
+    static constexpr int kWidth = 348, kLineH = 32;
+    static inline const juce::Colour greyed { 0xff4a4744 }; // another type's header and presets
+    CymbalList (const Assets& a, int current, int allowedType)
+        : assets (a), chosen (current)
     {
-        setSize (kWidth, (1 + (int) presets.size()) * kLineH + 9);
+        int y = 0;
+        for (int t = 0; t < (int) kCymbalTypes.size(); ++t)
+        {
+            std::vector<int> presets;
+            for (int pr = 0; pr < cymbalis::kNumPresets; ++pr)
+                if ((int) cymbalType (pr) == t)
+                    presets.push_back (pr);
+            if (presets.empty())
+                continue;
+            if (! lines.empty())
+            {
+                y += 19;
+                dividers.push_back (y);
+            }
+            const bool on = t == allowedType;
+            lines.push_back ({ -1, y + (lines.empty() ? 17 : 13), on, kCymbalTypes[(size_t) t].plural });
+            y = lines.back().ink + 28;
+            for (size_t i = 0; i < presets.size(); ++i, y += kLineH)
+                lines.push_back ({ presets[i], y, on, cymbalis::kPresets[(size_t) presets[i]].name });
+            y -= kLineH; // the last preset's ink
+        }
+        setSize (kWidth, y + 26);
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
     }
-    std::function<void (int)> onChoose; // the preset (kPresets index)
+    std::function<void (int)> onChoose; // the preset (kPresets index), of the allowed type only
 
     void paint (juce::Graphics& g) override
     {
         g.fillAll (palette::popup);
         drawBoxOutline (g, getLocalBounds(), palette::boxOutline, 1);
-        // (page units, the list's top at 406: the header's ink from 428, the lines' from 466 + 40 i,
-        // the dividers at 450 + 40 i from x 46 to 363, the tick's corner at 348, 475 + 40 i)
-        drawAt (g, assets.font (13.0f, 3.0f), heading, 16.0f, 22.0f, palette::secondary);
-        g.setColour (palette::divider);
-        g.fillRect (10, 44, getWidth() - 20, 1);
-        for (size_t i = 0; i < presets.size(); ++i)
+        g.setColour (palette::boxOutline);
+        for (int d : dividers)
+            g.fillRect (8, d, getWidth() - 16, 1);
+        for (size_t i = 0; i < lines.size(); ++i)
         {
-            const int y = 44 + (int) i * kLineH; // the divider above it
+            const auto& l = lines[i];
+            if (l.preset < 0)
+            {
+                drawAt (g, assets.font (13.0f, 3.0f), l.text, 16.0f, (float) l.ink, l.on ? palette::secondary : greyed);
+                continue;
+            }
             if ((int) i == hovered)
             {
                 g.setColour (palette::bronze.withAlpha (0.25f));
-                g.fillRect (4, y + 1, getWidth() - 8, kLineH - 1);
+                g.fillRect (4, l.ink - 11, getWidth() - 8, kLineH - 1);
             }
-            drawAt (g, assets.font (15.0f, 2.0f), cymbalis::kPresets[(size_t) presets[i]].name, 16.0f, (float) y + 16.0f, palette::label);
-            if (presets[i] == chosen)
+            drawAt (g, assets.font (15.0f, 2.0f), l.text, 16.0f, (float) l.ink, l.on ? palette::label : greyed);
+            if (l.preset == chosen)
             {
                 juce::Path tick;
-                tick.startNewSubPath (307.0f, (float) y + 20.0f);
-                tick.lineTo (312.0f, (float) y + 25.0f);
-                tick.lineTo (321.0f, (float) y + 12.0f);
-                g.setColour (palette::label);
+                tick.startNewSubPath (318.0f, (float) l.ink + 2.0f);
+                tick.lineTo (323.0f, (float) l.ink + 7.0f);
+                tick.lineTo (331.0f, (float) l.ink - 5.0f);
+                g.setColour (l.on ? palette::label : greyed);
                 g.strokePath (tick, juce::PathStrokeType (2.0f));
-            }
-            if (i + 1 < presets.size())
-            {
-                g.setColour (palette::divider);
-                g.fillRect (10, y + kLineH, getWidth() - 20, 1);
             }
         }
     }
-    void mouseMove (const juce::MouseEvent& e) override { setHover (lineAt (e.y)); }
+    void mouseMove (const juce::MouseEvent& e) override
+    {
+        const int i = lineAt (e.y);
+        setHover (i);
+        setMouseCursor (i >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+    }
     void mouseExit (const juce::MouseEvent&) override { setHover (-1); }
     void mouseUp (const juce::MouseEvent& e) override
     {
         const int i = lineAt (e.y);
         if (i >= 0 && onChoose)
-            onChoose (presets[(size_t) i]);
+            onChoose (lines[(size_t) i].preset);
+    }
+    // For the host test: where the line of preset `pr` is (its middle, list units); -1: not listed.
+    int lineMiddleForTest (int pr) const
+    {
+        for (const auto& l : lines)
+            if (l.preset == pr)
+                return l.ink + 5;
+        return -1;
     }
 
 private:
+    struct Line
+    {
+        int preset; // -1: a header
+        int ink;    // its ink's top
+        bool on;    // of the allowed type
+        juce::String text;
+    };
+    // the choosable preset line under y (a 32-unit band round its ink), or -1
     int lineAt (int y) const
     {
-        const int i = (y - 44) / kLineH;
-        return y >= 44 && i < (int) presets.size() ? i : -1;
+        for (size_t i = 0; i < lines.size(); ++i)
+            if (lines[i].preset >= 0 && lines[i].on && y >= lines[i].ink - 11 && y < lines[i].ink + 21)
+                return (int) i;
+        return -1;
     }
     void setHover (int h)
     {
@@ -913,8 +960,8 @@ private:
         }
     }
     const Assets& assets;
-    juce::String heading;
-    std::vector<int> presets;
+    std::vector<Line> lines;
+    std::vector<int> dividers;
     int chosen;
     int hovered = -1;
 };
@@ -2792,19 +2839,14 @@ void Content::openChannelMenu()
     showPopup (std::move (panel), { kChannelBox.getRight() - w, kChannelBox.getBottom() + 3, w, h }, [this] { channelBox->setOpen (false); });
 }
 
-// The presets of the kit cymbal's type, below the CYMBAL box; choosing one sets the kit cymbal's
-// preset (its notes, sticks and values are kept per preset, KitCymbals.h).
+// Every preset, below the CYMBAL box, those of the kit cymbal's type choosable; choosing one sets the
+// kit cymbal's preset (its notes, sticks and values are kept per preset, KitCymbals.h).
 void Content::openCymbalMenu()
 {
     const int k = cymbalTab->kitCymbal(), current = processor.getKitCymbalPreset (k);
     if (current < 0)
         return;
-    const auto type = cymbalType (current);
-    std::vector<int> presets;
-    for (int pr = 0; pr < cymbalis::kNumPresets; ++pr)
-        if (cymbalType (pr) == type)
-            presets.push_back (pr);
-    auto list = std::make_unique<CymbalList> (assets, kCymbalTypes[(size_t) type].plural, presets, current);
+    auto list = std::make_unique<CymbalList> (assets, current, (int) cymbalType (current));
     list->onChoose = [this, k] (int pr) {
         closePopup();
         processor.setKitCymbalPreset (k, pr);
