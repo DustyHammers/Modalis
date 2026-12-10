@@ -917,10 +917,17 @@ void TympanisProcessor::renderDrums(juce::AudioBuffer<float>& buffer, juce::Midi
         const int at = juce::jlimit(0, n, meta.samplePosition);
         if (at > pos) { renderTo(pos, at); pos = at; }
         const int note = msg.getNoteNumber();
+        // MIDI learn takes the channel too (Kris, 2026-12-09: any drum on any channel): the next note-on
+        // on any channel sets the row's note and moves its drum to that channel (all its rows, their
+        // notes kept); the note rule then clears any other drum row on that channel and note
         int learning = learnRow.load();
-        if (learning >= 0 && drumChannels[(size_t) kRows[(size_t) learning].drum].load() == channel
-            && learnRow.compare_exchange_strong(learning, -1))
+        if (learning >= 0 && learnRow.compare_exchange_strong(learning, -1))
+        {
+            const int drum = kRows[(size_t) learning].drum;
+            if (drumChannels[(size_t) drum].load() != channel)
+                setDrumChannel(drum, channel);
             setRowNote(learning, note);                                       // then it plays
+        }
         for (size_t r = 0; r < kRows.size(); ++r)
             if (rowNotes[r].load() == note && drumChannels[(size_t) kRows[r].drum].load() == channel)
             {
@@ -1060,7 +1067,19 @@ void TympanisProcessor::renderKitCymbal(KitCymbal& c, const juce::MidiBuffer& mi
         if ((d[0] & 0xf0) == 0xb0)
             nm.controlChange(d[1] & 0x7f, d[2] & 0x7f, at);
         else if ((d[0] & 0xf0) == 0x90 && (d[2] & 0x7f) != 0 && strikes)
-            nm.noteOn((d[0] & 0x0f) + 1, d[1] & 0x7f, d[2] & 0x7f, at);
+        {
+            // MIDI learn takes the channel too (Kris, 2026-12-09: any cymbal on any channel). Cymbalis's
+            // note map learns only on its own channel, so a learn's note-on on another channel first
+            // moves the kit cymbal there (all its rows, their notes kept); the note map then learns the
+            // note for its preset's note set and plays it, as on its own channel.
+            const int ch = (d[0] & 0x0f) + 1;
+            if (nm.midiLearnSlot() >= 0 && ch != nm.midiChannel())
+            {
+                nm.setMidiChannel(ch);
+                nm.beginBlock(); // the block's channel (and the pedal CC, unchanged)
+            }
+            nm.noteOn(ch, d[1] & 0x7f, d[2] & 0x7f, at);
+        }
     }
     // no cymbal playing: silence, cleared through the buffer, as Cymbalis's shell does
     if (! in.isPlaying()) block.clear(0, len);
