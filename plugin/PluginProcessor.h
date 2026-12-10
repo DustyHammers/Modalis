@@ -211,7 +211,20 @@ public:
     bool replaceDrum(int d, const juce::String& typeKey);     // another type in its place: its key, name and MIDI channel kept
     int duplicateDrum(int d);                                 // a drum of its type with its settings; -1 when full
     void resetKit();                                          // the default kit, every setting at its default
-    int kitVersion() const noexcept { return kitVersionNow.load(); }   // counts changes to the drums (the editor follows)
+    int kitVersion() const noexcept { return kitVersionNow.load(); }   // counts changes to the drums and poses (the editor follows)
+    // Where each drum and kit cymbal stands (Pose; not placed: the default place). Message thread.
+    tympanis::Pose drumPose(int d) const { return d >= 0 && d < tympanis::kMaxDrums ? drumPoses[(size_t) d] : tympanis::Pose {}; }
+    void setDrumPose(int d, const tympanis::Pose& p);
+    tympanis::Pose kitCymbalPose(int k) const { return k >= 0 && k < tympanis::kNumKitCymbals ? cymbalPoses[(size_t) k] : tympanis::Pose {}; }
+    void setKitCymbalPose(int k, const tympanis::Pose& p);
+    // The kit file (SAVE KIT, LOAD KIT): JSON "Modalis kit", version 1. The kit as the session has it:
+    // the drums (types, keys, names, settings, poses), the Snare Buzz, the MIDI (map, channels, notes),
+    // the velocity maps, the kit cymbals (presets, settings, MIDI, poses) and the finish. Not in it: the
+    // Main Volume, the editor's page and size. Loading keeps those.
+    juce::String kitFileJson() const;
+    bool loadKitJson(const juce::String& json);               // false: not a Modalis kit (nothing changed)
+    bool saveKitFile(const juce::File& f) const;
+    bool loadKitFile(const juce::File& f);
 
     bool isKitLoaded() const { return kitLoaded; }
     const juce::String& getLoadError() const { return loadError; }
@@ -276,6 +289,10 @@ private:
     std::deque<std::string> rowText;                  // the rows' ids and names (stable addresses)
     std::mutex structureLock;                         // held by processBlock (try) and by the swap
     std::atomic<int> kitVersionNow { 0 };
+    std::array<tympanis::Pose, tympanis::kMaxDrums> drumPoses {};
+    std::array<tympanis::Pose, tympanis::kNumKitCymbals> cymbalPoses {};
+    juce::ValueTree stateTree() const;                        // the session's state (getStateInformation)
+    void applyStateTree(const juce::ValueTree& root);         // a session's state (setStateInformation)
     double preparedRate = 0;
     bool buildingKit = false;
     int preparedBlock = 0;

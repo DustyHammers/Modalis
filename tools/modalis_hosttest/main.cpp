@@ -387,6 +387,46 @@ void kitSlotChecks()
     p.resetKit();
     check(p.drumCount() == 15 && p.rows().size() == kRows.size() && p.parameter("tom6_tune") != nullptr && p.parameter("drum16_tune") == nullptr,
           "resetKit: the default kit again");
+
+    // poses and the kit file
+    {
+        Host a(44100, 256), b(44100, 256);
+        const int t8 = a.p->addDrum("tom8");
+        tympanis::Pose pose;
+        pose.placed = true; pose.x = -20; pose.y = 18; pose.z = 33; pose.forward = 25; pose.sideways = 8; pose.turn = -10;
+        a.p->setDrumPose(t8, pose);
+        tympanis::Pose cp = pose;
+        cp.x = 40; cp.z = 50;
+        a.p->setKitCymbalPose(10, cp);
+        a.p->setKitCymbalOn(10, true);
+        if (auto* tu = a.p->parameter(juce::String(a.p->drumInfo(t8).key) + "_tune")) tu->setValueNotifyingHost(tu->convertTo0to1(-1.25f));
+        a.p->removeDrum(9);
+        juce::MemoryBlock mb;
+        a.p->getStateInformation(mb);
+        Host s2(44100, 256);
+        s2.p->setStateInformation(mb.getData(), (int) mb.getSize());
+        check(s2.p->drumPose(t8) == pose && s2.p->kitCymbalPose(10) == cp && ! s2.p->drumPose(4).placed,
+              "poses: a drum's and a kit cymbal's saved with the session, the others not placed");
+        check(tympanis::kNumKitCymbals == 12, "12 kit cymbals");
+        const auto json = a.p->kitFileJson();
+        if (auto* mv = b.p->parameter("main_volume")) mv->setValueNotifyingHost(0.8f);
+        const float mvBefore = b.p->parameter("main_volume")->getValue();
+        const bool loaded = b.p->loadKitJson(json);
+        auto* tu = b.p->parameter("drum16_tune");
+        auto* mv = b.p->parameter("main_volume");
+        check(loaded && b.p->drumCount() == 15 && ! b.p->drumActive(9) && b.p->drumActive(t8) && b.p->drumPose(t8) == pose
+                  && b.p->kitCymbalPose(10) == cp && b.p->isKitCymbalOn(10)
+                  && tu != nullptr && std::abs(tu->convertFrom0to1(tu->getValue()) + 1.25f) < 1e-3f
+                  && mv != nullptr && mv->getValue() == mvBefore,
+              "the kit file: drums, settings, poses and kit cymbals load; the Main Volume stays");
+        std::vector<std::tuple<int64_t, int, int>> ev { { 0, 65, 100 }, { 3000, 38, 90 }, { 6000, 49, 110 } };
+        Host c(44100, 256);   // the Main Volume left alone (its gain glides from where it was)
+        c.p->loadKitJson(json);
+        for (auto* hh : { &a, &c }) { hh->set("snare1_hit_variation", 0.0f); hh->set("drum16_hit_variation", 0.0f); }
+        check(a.play(ev, 22050, 256) == c.play(ev, 22050, 256), "the kit file: the loaded kit plays as the saved one");
+        check(! b.p->loadKitJson("{\"format\": \"something else\"}") && b.p->drumCount() == 15, "the kit file: not a Modalis kit, nothing changed");
+        check(c.p->kitFileJson() == a.p->kitFileJson(), "the kit file: saved again, the same");
+    }
 }
 
 void engineInstanceChecks()
@@ -3834,6 +3874,13 @@ int main(int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
     const std::string mode = argc > 1 ? argv[1] : "checks";
+    if (mode == "checks" && argc > 2 && std::string(argv[2]) == "--kit")
+    {
+        engineInstanceChecks();
+        kitSlotChecks();
+        std::cout << (failures == 0 ? "all passed\n" : "FAILED: " + std::to_string(failures) + "\n");
+        return failures == 0 ? 0 : 1;
+    }
     if (mode == "checks" && argc > 2 && std::string(argv[2]) == "--cymbals")
     {
         cymbalChecks();

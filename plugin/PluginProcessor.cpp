@@ -655,6 +655,7 @@ int TympanisProcessor::addDrum(const juce::String& type)
     for (const auto& k : kDrums) isDefault = isDefault || std::string_view(k.key) == t->key;
     const juce::String key = isDefault && ! keyUsed ? juce::String(t->key) : freeKey();
     drumChannels[d].store(kDefaultMidiChannel);
+    drumPoses[d] = {};
     for (int a = 0; a < kArtsPerDrum; ++a)
     {
         slotNotes[d * kArtsPerDrum + (size_t) a].store(kNoteNone);
@@ -687,6 +688,7 @@ bool TympanisProcessor::removeDrum(int d)
     if (! drumActive(d)) return false;
     drumSettings.forget(juce::String(slots[(size_t) d].key) + "_");
     slotActive[(size_t) d] = false;
+    drumPoses[(size_t) d] = {};
     for (int a = 0; a < kArtsPerDrum; ++a) slotNotes[(size_t) (d * kArtsPerDrum + a)].store(kNoteNone);
     rebuildKit();
     if (! drumActive(uiDrum.load()))
@@ -720,11 +722,13 @@ int TympanisProcessor::duplicateDrum(int d)
                 s->setValueNotifyingHost(src->getValue());
     setVelocityMap(n, getVelocityMap(d));
     drumChannels[(size_t) n].store(drumChannels[(size_t) d].load());
+    drumPoses[(size_t) n] = drumPoses[(size_t) d];   // the editor moves it clear of the original
     return n;
 }
 
 void TympanisProcessor::resetKit()
 {
+    drumPoses.fill({});
     defaultSlots();
     rebuildKit();
     uiDrum.store(8);
@@ -1539,9 +1543,32 @@ std::atomic<float>* TympanisProcessor::parameterRaw(const juce::String& id) cons
     return params.getRawParameterValue(id);
 }
 
+static juce::String poseText(const Pose& p)
+{
+    juce::StringArray a;
+    for (double v : { p.x, p.y, p.z, p.forward, p.sideways, p.turn }) a.add(juce::String(v, 3));
+    return a.joinIntoString(" ");
+}
+
+static Pose poseFrom(const juce::var& v)
+{
+    Pose p;
+    const auto t = juce::StringArray::fromTokens(v.toString(), " ", "");
+    if (t.size() != 6) return p;
+    p.placed = true;
+    double* f[] = { &p.x, &p.y, &p.z, &p.forward, &p.sideways, &p.turn };
+    for (int i = 0; i < 6; ++i) *f[i] = t[i].getDoubleValue();
+    return p;
+}
+
 void TympanisProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
-    auto state = params.copyState();
+    if (auto xml = stateTree().createXml()) copyXmlToBinary(*xml, destData);
+}
+
+juce::ValueTree TympanisProcessor::stateTree() const
+{
+    auto state = const_cast<juce::AudioProcessorValueTreeState&>(params).copyState();
     // the drums' settings beside the host parameters, as they were saved when they were host
     // parameters (a PARAM per setting: its id and value), so sessions read the same either way
     for (size_t d = 0; d < (size_t) kMaxDrums; ++d)   // slot by slot, so a session saved again is the same
@@ -1572,6 +1599,7 @@ void TympanisProcessor::getStateInformation(juce::MemoryBlock& destData)
                 juce::StringArray dn;
                 for (int a = 0; a < kArtsPerDrum; ++a) dn.add(juce::String(slotDefaultNotes[d * kArtsPerDrum + (size_t) a]));
                 t.setProperty("default_notes", dn.joinIntoString(" "), nullptr);
+                if (drumPoses[d].placed) t.setProperty("pose", poseText(drumPoses[d]), nullptr);
                 drums.appendChild(t, nullptr);
             }
         root.appendChild(drums, nullptr);
@@ -1615,7 +1643,7 @@ void TympanisProcessor::getStateInformation(juce::MemoryBlock& destData)
     ui.setProperty("width", editorWidth.load(), nullptr);
     ui.setProperty("height", editorHeight.load(), nullptr);
     root.appendChild(ui, nullptr);
-    if (auto xml = root.createXml()) copyXmlToBinary(*xml, destData);
+    return root;
 }
 
 void TympanisProcessor::setStateInformation(const void* data, int sizeInBytes)
@@ -1624,6 +1652,13 @@ void TympanisProcessor::setStateInformation(const void* data, int sizeInBytes)
     if (xml == nullptr) return;
     const auto root = juce::ValueTree::fromXml(*xml);
     if (! root.hasType("ModalisState")) return;
+    applyStateTree(root);
+}
+
+void TympanisProcessor::applyStateTree(const juce::ValueTree& root)
+{
+    drumPoses.fill({});
+    cymbalPoses.fill({});
     // the kit's drums first (their settings, rows and maps are read by their keys): as saved, or the
     // default kit (a session from before the kit builder)
     if (const auto drums = root.getChildWithName("Drums"); drums.isValid() && drums.getNumChildren() > 0)
@@ -1642,6 +1677,7 @@ void TympanisProcessor::setStateInformation(const void* data, int sizeInBytes)
             if (d < 0 || d >= kMaxDrums || type == nullptr || slotActive[(size_t) d]) continue;
             const juce::String key = t.getProperty("key", juce::String(type->key)).toString();
             setSlot((size_t) d, *type, key, t.getProperty("name", juce::String(type->name)).toString());
+            drumPoses[(size_t) d] = poseFrom(t.getProperty("pose"));
             const auto dn = juce::StringArray::fromTokens(t.getProperty("default_notes", "").toString(), " ", "");
             for (int a = 0; a < kArtsPerDrum; ++a)
             {
@@ -1781,6 +1817,7 @@ void TympanisProcessor::writeKitCymbals(juce::ValueTree& root) const
             if (a.name != "preset" || preset >= 0)
                 t.setProperty(juce::Identifier(a.name), juce::String(a.value), nullptr);
         for (size_t v = 0; v < kCymbalValues.size(); ++v) t.setProperty(kCymbalValues[v].key, c.values[v].load(), nullptr);
+        if (cymbalPoses[k].placed) t.setProperty("pose", poseText(cymbalPoses[k]), nullptr);
         all.appendChild(t, nullptr);
     }
     root.appendChild(all, nullptr);
@@ -1801,6 +1838,7 @@ void TympanisProcessor::readKitCymbals(const juce::ValueTree& root)
     {
         const auto t = all.getChildWithProperty("key", kKitCymbals[k].key);
         if (! t.isValid() || ! t.hasType("Cymbal")) continue;
+        cymbalPoses[k] = poseFrom(t.getProperty("pose"));
         auto& c = cymbals[k];
         auto& nm = *c.noteMap;
         cymbalis::SessionAttributes a;
@@ -1860,3 +1898,118 @@ void TympanisProcessor::setVelocityMap(int drum, VelocityMap m)
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new TympanisProcessor(); }
+
+// ---- Poses and the kit file (the kit builder)
+
+void TympanisProcessor::setDrumPose(int d, const Pose& p)
+{
+    if (! drumActive(d) || drumPoses[(size_t) d] == p) return;
+    drumPoses[(size_t) d] = p;
+    kitVersionNow.fetch_add(1);
+}
+
+void TympanisProcessor::setKitCymbalPose(int k, const Pose& p)
+{
+    if (k < 0 || k >= kNumKitCymbals || cymbalPoses[(size_t) k] == p) return;
+    cymbalPoses[(size_t) k] = p;
+    kitVersionNow.fetch_add(1);
+}
+
+namespace
+{
+// A ValueTree as JSON and back: {"node": its type, its properties ..., "children": [...]}.
+juce::var treeToVar(const juce::ValueTree& t)
+{
+    auto* o = new juce::DynamicObject();
+    o->setProperty("node", t.getType().toString());
+    for (int i = 0; i < t.getNumProperties(); ++i)
+        o->setProperty(t.getPropertyName(i), t.getProperty(t.getPropertyName(i)));
+    if (t.getNumChildren() > 0)
+    {
+        juce::Array<juce::var> ch;
+        for (const auto c : t) ch.add(treeToVar(c));
+        o->setProperty("children", ch);
+    }
+    return juce::var(o);
+}
+
+juce::ValueTree varToTree(const juce::var& v)
+{
+    auto* o = v.getDynamicObject();
+    if (o == nullptr || ! o->hasProperty("node")) return {};
+    juce::ValueTree t(juce::Identifier(o->getProperty("node").toString()));
+    for (const auto& p : o->getProperties())
+        if (p.name.toString() != "node" && p.name.toString() != "children")
+            t.setProperty(p.name, p.value, nullptr);
+    if (const auto* ch = o->getProperty("children").getArray())
+        for (const auto& c : *ch)
+            if (auto ct = varToTree(c); ct.isValid()) t.appendChild(ct, nullptr);
+    return t;
+}
+
+constexpr const char* kKitParts[] { "Drums", "MidiMap", "VelocityMaps", "KitCymbals" };
+}
+
+juce::String TympanisProcessor::kitFileJson() const
+{
+    const auto root = stateTree();
+    juce::ValueTree kit("ModalisKit");
+    kit.setProperty("version", 1, nullptr);
+    // the drums' settings and the Snare Buzz (not the Main Volume)
+    juce::ValueTree settings("Settings");
+    if (const auto st = root.getChildWithName(params.state.getType()); st.isValid())
+        for (const auto ps : st)
+            if (ps.getProperty("id").toString() != "main_volume")
+                settings.appendChild(ps.createCopy(), nullptr);
+    kit.appendChild(settings, nullptr);
+    for (const char* part : kKitParts)
+        if (auto t = root.getChildWithName(part).createCopy(); t.isValid())
+        {
+            if (t.hasType("MidiMap")) t.removeProperty("file", nullptr);
+            kit.appendChild(t, nullptr);
+        }
+    if (const auto ui = root.getChildWithName("Editor"); ui.isValid())
+        kit.setProperty("finish", ui.getProperty("finish"), nullptr);
+    auto* o = new juce::DynamicObject();
+    o->setProperty("format", "Modalis kit");
+    o->setProperty("version", 1);
+    o->setProperty("kit", treeToVar(kit));
+    return juce::JSON::toString(juce::var(o));
+}
+
+bool TympanisProcessor::loadKitJson(const juce::String& json)
+{
+    const auto v = juce::JSON::parse(json);
+    if (v.getProperty("format", "").toString() != "Modalis kit") return false;
+    const auto kit = varToTree(v.getProperty("kit", {}));
+    if (! kit.hasType("ModalisKit")) return false;
+    auto root = stateTree();
+    for (const char* part : kKitParts)
+    {
+        if (auto old = root.getChildWithName(part); old.isValid()) root.removeChild(old, nullptr);
+        if (auto t = kit.getChildWithName(part); t.isValid()) root.appendChild(t.createCopy(), nullptr);
+    }
+    // the kit's settings in place of the session's (the Main Volume kept)
+    auto st = root.getChildWithName(params.state.getType());
+    if (st.isValid())
+    {
+        for (int i = st.getNumChildren(); --i >= 0;)
+            if (st.getChild(i).getProperty("id").toString() != "main_volume") st.removeChild(i, nullptr);
+        for (const auto ps : kit.getChildWithName("Settings"))
+            if (ps.getProperty("id").toString() != "main_volume") st.appendChild(ps.createCopy(), nullptr);
+    }
+    if (auto ui = root.getChildWithName("Editor"); ui.isValid() && kit.hasProperty("finish"))
+        ui.setProperty("finish", kit.getProperty("finish"), nullptr);
+    applyStateTree(root);
+    return true;
+}
+
+bool TympanisProcessor::saveKitFile(const juce::File& f) const
+{
+    return f.replaceWithText(kitFileJson());
+}
+
+bool TympanisProcessor::loadKitFile(const juce::File& f)
+{
+    return f.existsAsFile() && loadKitJson(f.loadFileAsString());
+}

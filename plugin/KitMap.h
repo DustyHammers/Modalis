@@ -53,6 +53,21 @@ constexpr std::array<EngineDrum, 19> kEngineDrums { {
     { "snare3", 14 }, { "snare3_off", 14 },
 } };
 
+// Where a drum or kit cymbal stands in the kit (the kit builder's edit mode; Kris, 2026-12-10): its
+// position in inches (x right of the snare, y away from the drummer, z up: a drum's batter head's centre,
+// a cymbal's centre) and its angles in degrees: tilted forward (toward the drummer) from level, then
+// sideways (to the right), then turned about the vertical. Not placed: drawn where the default kit has
+// it (a drum added: where the editor puts it). Message thread; saved with the kit.
+struct Pose
+{
+    bool placed = false;
+    double x = 0, y = 0, z = 0, forward = 0, sideways = 0, turn = 0;
+    bool operator== (const Pose& o) const noexcept
+    {
+        return placed == o.placed && x == o.x && y == o.y && z == o.z && forward == o.forward && sideways == o.sideways && turn == o.turn;
+    }
+};
+
 struct DrumInfo
 {
     const char* key;     // parameter ID prefix and saved-state key (the wires-on model's bake key)
