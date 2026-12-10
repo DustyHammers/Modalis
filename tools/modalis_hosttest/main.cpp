@@ -524,14 +524,29 @@ void cymbalChecks()
         }
     }
     {
-        // MIDI learn, as in Cymbalis: the next note-on on the kit cymbal's channel goes to the row (and plays it).
+        // MIDI learn takes the channel too (Kris, 2026-12-09): the next note-on on any channel goes to the
+        // row (its preset's note set) and moves the kit cymbal to that channel, its other rows keeping
+        // their notes; it plays. On its own channel as in Cymbalis.
         Host h(sr, blk);
         clearCymbalHits(h);
+        std::vector<int> others;
+        for (int r = 0; r < kCymbalRows; ++r) others.push_back(h.p->getKitCymbalNote(kSwish, r));
         h.p->startKitCymbalLearn(kSwish, kBow);
         h.playMidi({ { 10, noteOn(1, 100, 90) }, { 200, noteOn(4, 100, 90) } }, 1024, blk);
-        const auto hits = cymbalHits(h, kSwish);
-        check(h.p->getKitCymbalNote(kSwish, kBow) == 100 && h.p->getKitCymbalLearnRow(kSwish) == -1 && hits.size() == 1 && hits[0].slot == kBow,
-              "MIDI learn on a kit cymbal's row takes the next note-on on its own channel (4) and plays it; another channel's is passed over");
+        auto hits = cymbalHits(h, kSwish);
+        bool kept = true;
+        for (int r = 0; r < kCymbalRows; ++r) kept = kept && (r == kBow || h.p->getKitCymbalNote(kSwish, r) == others[(size_t) r]);
+        check(h.p->getKitCymbalNote(kSwish, kBow) == 100 && h.p->getKitCymbalChannel(kSwish) == 1 && h.p->getKitCymbalLearnRow(kSwish) == -1 && kept
+                  && hits.size() == 1 && hits[0].slot == kBow,
+              "MIDI learn on a kit cymbal's row, a note-on on another channel (1): the row takes the note, the kit cymbal moves to channel 1 (its other "
+              "rows keep their notes), it plays; then its old channel (4) no longer reaches it");
+        clearCymbalHits(h);
+        h.p->startKitCymbalLearn(kSwish, kEdge);
+        h.playMidi({ { 10, noteOn(1, 101, 90) } }, 1024, blk);
+        hits = cymbalHits(h, kSwish);
+        check(h.p->getKitCymbalNote(kSwish, kEdge) == 101 && h.p->getKitCymbalChannel(kSwish) == 1 && h.p->getKitCymbalLearnRow(kSwish) == -1
+                  && hits.size() == 1 && hits[0].slot == kEdge,
+              "MIDI learn on the kit cymbal's own channel: as in Cymbalis");
     }
     {
         // Channels: SETTINGS' channel sets the drums only; a kit cymbal on the drums' channel plays
@@ -2711,14 +2726,26 @@ int runChecks()
         for (size_t d = 0; d < kDrums.size(); ++d) all5 = all5 && all.p->getDrumChannel((int) d) == 5;
         check(all5 && all.p->getMidiChannel() == 5 && all.p->getRowNote(kickHead) == 36 && all.p->getRowNote(tom1Head) == kNoteNone,
               "MIDI map: setting the channel for all puts every drum on it; the first row keeps a shared note");
-        // MIDI learn listens on the learning drum's channel
+        // MIDI learn takes the channel too (Kris, 2026-12-09): a note-on on any channel sets the row's
+        // note and moves its drum there, its other rows keeping their notes; the note rule then clears
+        // another drum's row on that channel and note; on the drum's own channel as before
+        const int snareRim = rowIndex("snare1_rim"), snareSide = rowIndex("snare1_side");
         Host ln(44100, 256);
         ln.p->setDrumChannel(snare, 2);
+        const int rim = ln.p->getRowNote(snareRim), side = ln.p->getRowNote(snareSide);
         ln.p->startMidiLearn(snareHead);
-        ln.play({ { 100, 90, 100 } }, 2048, 256, 10);
-        const bool ignored = ln.p->midiLearnRow() == snareHead;
-        ln.play({ { 100, 91, 100 } }, 2048, 256, 2);
-        check(ignored && ln.p->getRowNote(snareHead) == 91 && ln.p->midiLearnRow() == -1, "MIDI learn: on the drum's own channel");
+        const auto ly = ln.play({ { 100, 90, 100 } }, 4410, 256, 7);
+        check(ln.p->midiLearnRow() == -1 && ln.p->getRowNote(snareHead) == 90 && ln.p->getDrumChannel(snare) == 7
+                  && ln.p->getRowNote(snareRim) == rim && ln.p->getRowNote(snareSide) == side && peak(ly) > 0.01 && ln.p->mapModified(),
+              "MIDI learn on another channel: the row takes the note, its drum moves to that channel (its other rows keep their notes), it plays; the map shows \" *\"");
+        ln.p->setDrumChannel(snare, 2);
+        ln.p->startMidiLearn(snareHead);
+        ln.play({ { 100, 36, 100 } }, 2048, 256, 10); // Kick 1's note on its channel
+        check(ln.p->getDrumChannel(snare) == 10 && ln.p->getRowNote(snareHead) == 36 && ln.p->getRowNote(kickHead) == kNoteNone,
+              "MIDI learn on another channel: the note rule clears another drum's row on that channel and note");
+        ln.p->startMidiLearn(snareHead);
+        ln.play({ { 100, 91, 100 } }, 2048, 256, 10);
+        check(ln.p->getRowNote(snareHead) == 91 && ln.p->getDrumChannel(snare) == 10 && ln.p->midiLearnRow() == -1, "MIDI learn on the drum's own channel: as before");
         // session state: the drums' channels and the map's name
         Host sa(44100, 256);
         sa.p->setDrumChannel(snare, 4);
@@ -3059,8 +3086,8 @@ int runChecks()
         check(h.p->getRowNote(20) == 99 && h.p->midiLearnRow() == -1 && peak(y) > 0.01, "MIDI learn: the next note goes to the row and plays it");
         h.p->startMidiLearn(20);
         h.play({ { 10, 98, 127 } }, 256, 256, 1);
-        check(h.p->getRowNote(20) == 99 && h.p->midiLearnRow() == 20, "MIDI learn: a note on another channel is ignored");
-        h.p->cancelMidiLearn();
+        check(h.p->getRowNote(20) == 98 && h.p->midiLearnRow() == -1 && h.p->getDrumChannel(kRows[20].drum) == 1,
+              "MIDI learn: a note on another channel is learned too, and moves the drum to it");
     }
     {
         // the editor's state: page, drum and size are saved with the session
