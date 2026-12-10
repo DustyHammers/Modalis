@@ -732,7 +732,12 @@ int TympanisProcessor::duplicateDrum(int d)
     for (auto* s : drumSettings.all())
         if (s->getParameterID().startsWith(juce::String(slots[(size_t) n].key) + "_"))
             if (auto* src = drumSettings.find(from + "_" + s->getParameterID().fromFirstOccurrenceOf(juce::String(slots[(size_t) n].key) + "_", false, false)))
+            {
                 s->setValueNotifyingHost(src->getValue());
+                // the value exactly as the original's (so the two play alike)
+                if (auto* r = drumSettings.raw(s->getParameterID()))
+                    if (auto* rs = drumSettings.raw(src->getParameterID())) r->store(rs->load());
+            }
     setVelocityMap(n, getVelocityMap(d));
     drumChannels[(size_t) n].store(drumChannels[(size_t) d].load());
     drumPoses[(size_t) n] = drumPoses[(size_t) d];   // the editor moves it clear of the original
@@ -1591,7 +1596,10 @@ juce::ValueTree TympanisProcessor::stateTree() const
                 {
                     juce::ValueTree ps("PARAM");
                     ps.setProperty("id", s->getParameterID(), nullptr);
-                    ps.setProperty("value", s->convertFrom0to1(s->getValue()), nullptr);
+                    // its value as the audio thread has it, as the host's state saved a parameter's (so a
+                    // session restored compares equal and leaves it as it was, on every platform's maths)
+                    const auto* raw = drumSettings.raw(s->getParameterID());
+                    ps.setProperty("value", raw != nullptr ? raw->load() : s->convertFrom0to1(s->getValue()), nullptr);
                     state.appendChild(ps, nullptr);
                 }
     juce::ValueTree root("ModalisState");
@@ -1752,7 +1760,10 @@ void TympanisProcessor::applyStateTree(const juce::ValueTree& root)
             const float v = ps.isValid() ? (float) ps.getProperty("value") : st->convertFrom0to1(st->getDefaultValue());
             // as AudioProcessorValueTreeState restored a host parameter: only a value that differs
             if (auto* raw = drumSettings.raw(st->getParameterID()); raw == nullptr || ! juce::approximatelyEqual(v, raw->load()))
+            {
                 st->setValueNotifyingHost(st->convertTo0to1(v));
+                if (raw != nullptr) raw->store(v);   // exactly as saved, so a session saved again is the same
+            }
         }
         // the host's state holds its own two only (so a session saved again has each setting once)
         for (int i = state.getNumChildren(); --i >= 0;)

@@ -289,6 +289,28 @@ juce::MemoryBlock editedSession(TympanisProcessor& p, const std::function<void(j
 // with different salts their hit variation differs).
 // The kit builder's drum slots (Kris, 2026-12-10): the default kit as today's 15 drums; drums
 // added, duplicated, replaced and removed; their rows, notes and settings; the session.
+
+// When two processors that should play alike don't: what differs (their settings' raw values, the first
+// differing sample).
+void reportDifference(TympanisProcessor& a, TympanisProcessor& b, const std::vector<float>& ya, const std::vector<float>& yb)
+{
+    size_t i = 0;
+    while (i < ya.size() && i < yb.size() && ya[i] == yb[i]) ++i;
+    std::printf("    first differing sample %zu of %zu (%.9g vs %.9g)\n", i, ya.size(), i < ya.size() ? ya[i] : 0.0f, i < yb.size() ? yb[i] : 0.0f);
+    int shown = 0;
+    for (auto* s : a.drumSettingList())
+    {
+        const auto* ra = a.parameterRaw(s->getParameterID());
+        const auto* rb = b.parameterRaw(s->getParameterID());
+        if (ra != nullptr && rb != nullptr && ra->load() != rb->load() && shown++ < 20)
+            std::printf("    %s: %.9g vs %.9g\n", s->getParameterID().toRawUTF8(), ra->load(), rb->load());
+    }
+    for (const char* id : { "main_volume", "snare_buzz" })
+        if (auto* ra = a.parameterRaw(id); ra != nullptr && b.parameterRaw(id) != nullptr && ra->load() != b.parameterRaw(id)->load())
+            std::printf("    %s: %.9g vs %.9g\n", id, ra->load(), b.parameterRaw(id)->load());
+    std::printf("    settings differing: %d; drums %d vs %d\n", shown, a.drumCount(), b.drumCount());
+}
+
 void kitSlotChecks()
 {
     std::cout << "Kit slots\n";
@@ -423,7 +445,11 @@ void kitSlotChecks()
         Host c(44100, 256);   // the Main Volume left alone (its gain glides from where it was)
         c.p->loadKitJson(json);
         for (auto* hh : { &a, &c }) { hh->set("snare1_hit_variation", 0.0f); hh->set("drum16_hit_variation", 0.0f); }
-        check(a.play(ev, 22050, 256) == c.play(ev, 22050, 256), "the kit file: the loaded kit plays as the saved one");
+        {
+            const auto ya = a.play(ev, 22050, 256), yc = c.play(ev, 22050, 256);
+            check(ya == yc, "the kit file: the loaded kit plays as the saved one");
+            if (ya != yc) reportDifference(*a.p, *c.p, ya, yc);
+        }
         check(! b.p->loadKitJson("{\"format\": \"something else\"}") && b.p->drumCount() == 15, "the kit file: not a Modalis kit, nothing changed");
         check(c.p->kitFileJson() == a.p->kitFileJson(), "the kit file: saved again, the same");
     }
@@ -2132,7 +2158,11 @@ int runChecks()
                 const int note = kRows[(size_t) sn].defaultNote;
                 const std::vector<std::tuple<int64_t, int, int>> ev { { 100, note, 20 }, { 6000, note, 70 }, { 12000, note, 118 } };
                 for (auto* hh : { &sa, &sb }) hh->set("snare1_hit_variation", 0.0f);
-                check(sa.play(ev, 22050, 256) == sb.play(ev, 22050, 256), "velocity map: the restored map plays the same");
+                {
+                    const auto ya = sa.play(ev, 22050, 256), yb = sb.play(ev, 22050, 256);
+                    check(ya == yb, "velocity map: the restored map plays the same");
+                    if (ya != yb) reportDifference(*sa.p, *sb.p, ya, yb);
+                }
                 // a session without maps puts every map back to standard
                 Host sc(44100, 256);
                 juce::MemoryBlock plain;
