@@ -284,6 +284,44 @@ juce::MemoryBlock editedSession(TympanisProcessor& p, const std::function<void(j
     return out;
 }
 
+// The kit builder's engine (Kit::init with a list of instances): the list 0 .. N-1 is the kit as
+// before, bit for bit; a model listed twice gives two drums of their own (each rings on its own;
+// with different salts their hit variation differs).
+void engineInstanceChecks()
+{
+    std::cout << "Engine instances\n";
+    Host h(44100, 256);
+    const auto* data = h.p->kitDataForTesting();
+    if (data == nullptr) { check(false, "the kit's data"); return; }
+    const int n = (int) data->drums.size(), len = 44100;
+    const auto play = [&](tympanis::Kit& k, const std::vector<std::pair<int, double>>& hits) {
+        k.prepare(44100);
+        std::vector<double> out((size_t) len, 0.0);
+        for (const auto& [d, v] : hits) k.strike(d, v, tympanis::Art::Head);
+        k.render(out.data(), len);
+        return out;
+    };
+    tympanis::Kit a, b;
+    a.init(data);
+    std::vector<tympanis::Kit::Instance> all((size_t) n);
+    for (int i = 0; i < n; ++i) all[(size_t) i].model = i;
+    b.init(data, all);
+    std::vector<std::pair<int, double>> hits;
+    for (int i = 0; i < n; ++i) hits.push_back({ i, 0.4 + 0.5 * i / n });
+    check(play(a, hits) == play(b, hits), "a kit of instances 0 .. N-1 renders as the kit did, bit for bit (every drum struck)");
+    const int tom1 = 6;   // kEngineDrums: Tom 1's model
+    tympanis::Kit one, two;
+    one.init(data, { { tom1, 0 } });
+    two.init(data, { { tom1, 0 }, { tom1, 1 } });
+    const auto x1 = play(one, { { 0, 0.8 } });
+    const auto x2 = play(two, { { 0, 0.8 } });
+    const auto y2 = play(two, { { 0, 0.8 }, { 1, 0.8 } });
+    double diff = 0, peak1 = 0, peak2 = 0;
+    for (int i = 0; i < len; ++i) { diff = std::max(diff, std::abs(y2[(size_t) i] - 2 * x1[(size_t) i])); peak1 = std::max(peak1, std::abs(x1[(size_t) i])); peak2 = std::max(peak2, std::abs(y2[(size_t) i])); }
+    check(x1 == x2 && peak2 > 1.5 * peak1 && diff > 1e-6,
+          "a model listed twice: two drums of their own (one struck plays as the model alone; both struck, louder, and with their own variation, not twice one)");
+}
+
 void cymbalChecks()
 {
     std::cout << "Kit cymbals\n";
@@ -3307,6 +3345,7 @@ int runChecks()
             check(same, "drums through a pool: bit-identical to one thread at " + juce::String(blk) + "-sample blocks: " + detail.dropLastCharacters(2));
         }
     }
+    engineInstanceChecks();
     cymbalChecks();
     cymbalHitChecks();
     cymbalMapChecks();
