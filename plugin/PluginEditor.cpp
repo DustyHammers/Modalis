@@ -2069,7 +2069,7 @@ WireView* Content::wireView (int pg) const
     return pg == drumPage ? drumView.get() : (pg == kitPage ? kitView.get() : (pg == settingsPage ? finishViews[0].get() : smallView.get()));
 }
 
-void Content::showPage (int pg)
+void Content::showPage (int pg, bool repaintAll)
 {
     closePopup();
     page = juce::jlimit (0, (int) cymbalPage, pg);
@@ -2125,7 +2125,8 @@ void Content::showPage (int pg)
         r->setVisible (tuneP);
     resetDrumButton->setVisible (tuneP);
     resetAllButton->setVisible (tuneP);
-    repaint();
+    if (repaintAll)
+        repaint();
 }
 
 juce::Component* Content::velocityMapWindowForTest() const
@@ -2221,7 +2222,14 @@ void Content::selectDrum (int d, bool fromPlay)
     shownNotes.fill (-2);
     attachDrum();
     layoutTuningRows();
-    showPage (page);
+    if (page == kitPage && fromPlay)
+    {
+        // played on the KIT page: there only SELECTED shows it (the rest is the other pages')
+        showPage (page, false);
+        repaint (kSelectedArea);
+    }
+    else
+        showPage (page);
 }
 
 // The DRUM page's knobs to the selected drum's parameters (and its velocity map to the window).

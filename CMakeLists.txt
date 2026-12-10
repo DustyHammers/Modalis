@@ -215,6 +215,24 @@ target_link_libraries(ModalisHostTest
         juce::juce_recommended_warning_flags
 )
 
+# The editor in a real window, timed: idle, busy, a resize drag, OpenGL (docs/UI.md, "Drawing times").
+juce_add_gui_app(ModalisUiTiming PRODUCT_NAME "modalis_uitiming")
+target_sources(ModalisUiTiming PRIVATE tools/modalis_uitiming/main.cpp)
+target_include_directories(ModalisUiTiming PRIVATE plugin)
+target_compile_definitions(ModalisUiTiming PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_link_libraries(ModalisUiTiming
+    PRIVATE
+        Modalis
+        modalis_engine
+        cymbalis_instrument
+        cymbalis_cymbal_ui
+        juce::juce_audio_utils
+        juce::juce_opengl
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags
+)
+
 # Renders the editor's pages to PNG files (docs/UI.md), for checking the UI.
 juce_add_console_app(ModalisSnapshot PRODUCT_NAME "modalis_snapshot")
 target_sources(ModalisSnapshot PRIVATE tools/modalis_snapshot/main.cpp)

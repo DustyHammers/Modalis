@@ -1438,6 +1438,45 @@ void kitCymbalChecks()
         check(v.hiHatPedalOpeningDrawn() < 0.0f && v.cymbalPresetDrawn(kHatKit) == -1, "the hats off: neither they nor their pedal are drawn");
         h.p->setKitCymbalOn(kHatKit, true);
     }
+    {
+        // the moving drums and cymbals drawn at once on the drawing threads: the same frame as drawn
+        // one after another on the message thread (every cymbal and four drums moving, at 2x)
+        const auto drumOf = [](const char* key) {
+            for (size_t d = 0; d < kDrums.size(); ++d)
+                if (juce::String(kDrums[d].key) == key) return (int) d;
+            return -1;
+        };
+        int moving = 0;
+        const auto frameAt = [&](bool threads) {
+            std::unique_ptr<TympanisEditor> e(dynamic_cast<TympanisEditor*>(h.p->createEditor()));
+            e->content().refresh();
+            auto& w = e->content().kitViewForTest();
+            w.setClockForTest(1.0e6);
+            w.setDrawingThreadsForTest(threads);
+            w.renderNow(1.0f);
+            w.strike(drumOf("kick1"), 1.0f, 0.3, 0.04, true, 0.0);
+            w.strike(drumOf("snare1"), 0.9f, 0.2, 0.06, false, 0.1);
+            w.strike(drumOf("tom1"), 0.8f, 0.4, 0.08, false, -0.2);
+            w.strike(drumOf("floortom1"), 1.0f, 0.5, 0.1, false, 0.3);
+            for (const auto& pos : positions)
+                w.strikeCymbal(pos.kitCymbal, 0.0f, 1.0f, true, false, 0.05 + 0.02 * pos.kitCymbal, 0.5);
+            w.renderNow(2.0f);
+            moving = w.movingCymbals();
+            return w.frameForTest().createCopy();
+        };
+        const auto a = frameAt(true), b = frameAt(false);
+        int differ = 0;
+        if (a.getBounds() == b.getBounds())
+        {
+            const juce::Image::BitmapData da(a, juce::Image::BitmapData::readOnly), db(b, juce::Image::BitmapData::readOnly);
+            for (int y = 0; y < a.getHeight(); ++y)
+                for (int x = 0; x < a.getWidth(); ++x)
+                    differ += da.getPixelColour(x, y) != db.getPixelColour(x, y) ? 1 : 0;
+        }
+        check(a.isValid() && a.getBounds() == b.getBounds() && differ == 0 && moving == (int) positions.size(),
+              "every cymbal and four drums moving, at 2x: the frame drawn on the drawing threads is the one drawn on one thread ("
+                  + juce::String(differ) + " pixels differ)");
+    }
     check(h.p->getParameters().size() == 173, "the KIT page's cymbals add no host parameters (173)");
 }
 

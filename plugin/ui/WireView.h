@@ -14,6 +14,16 @@
 //   small: the TUNING page's small drum, in the left column
 //   kit:   the KIT page: the kit and its cymbals; a click on a drum or cymbal selects it
 //   placed: a small view in an area of its own (the SETTINGS page's finishes), its drum framed in it
+//
+// What is drawn when (docs/UI.md, "The KIT page's cymbals": "When it is drawn"): the still drawing
+// only when the layout changes (a drum's or a kit cymbal's settings, the finish, a preset, a kit
+// cymbal on or off) or once a resize has finished (while the size changes the last image is shown
+// scaled, and drawn again kResizeSettleMs after the last change; a new display scale at the same
+// size at once); the moving heads at 30 Hz; the moving cymbals (and the hats' pedal) at 15 Hz, half
+// of them each frame; each repaint only over the boxes drawn. The cymbals' layers and the moving
+// heads due in a frame are drawn at once on the drawing threads (each job its own item: its
+// wireframe, canvas and layer or head), the message thread drawing one and waiting for the others;
+// then put into the frame, in order, and everything else, on the message thread.
 
 #include "CymbalWire.h"
 #include "DrumModel.h"
@@ -21,6 +31,7 @@
 #include "WireRaster.h"
 
 #include <array>
+#include <atomic>
 #include <limits>
 #include <functional>
 #include <memory>
@@ -108,14 +119,30 @@ public:
     bool cymbalHighlighted (int kitCymbal) const;
     int movingCymbals() const;
 
-    // For tools/modalis_snapshot: draws the current frame now, at this physical scale; the time
-    // the last still drawing and the last moving frame took.
+    // For tools/modalis_snapshot: draws the current frame now (every moving cymbal), at this
+    // physical scale; the time the last still drawing and the last moving frame took.
     void renderNow (float scale);
+    // For tools/modalis_hosttest: the time the view draws at (ms on its clock; below 0: the real
+    // time), whether its drawing threads are used, and the frame drawn.
+    void setClockForTest (double nowMs) noexcept { testClockMs = nowMs; }
+    void setDrawingThreadsForTest (bool on) noexcept { drawingThreads = on; }
+    const juce::Image& frameForTest() const noexcept { return frame; }
     double lastStillMs() const noexcept { return stillMs; }
     double lastFrameMs() const noexcept { return frameMs; }
     int activeHits() const noexcept { return numHits; }
+    // For tools/modalis_uitiming: the still drawings and frames drawn since the last reset, and
+    // their times (ms).
+    struct DrawStats
+    {
+        int builds = 0, frames = 0, paints = 0;
+        double buildMs = 0, frameMs = 0, frameMsMax = 0, paintMs = 0;
+        float scale = 0; // the physical scale last drawn at
+    };
+    const DrawStats& drawStats() const noexcept { return stats; }
+    void resetDrawStats() noexcept { stats = {}; stats.scale = builtScale; }
 
     void paint (juce::Graphics& g) override;
+    void visibilityChanged() override;
     void mouseMove (const juce::MouseEvent& e) override;
     void mouseUp (const juce::MouseEvent& e) override;
 
@@ -152,6 +179,8 @@ private:
         std::vector<std::uint8_t> layer; // RGB over `box`
         bool layerSel = false;     // the layer drawn brighter (highlighted)
         bool wasMoving = false;    // moved in the last frame: drawn once more at rest
+        int phase = 0;             // the frames it is drawn on while it moves: those with (tick & 1) == phase
+        juce::Rectangle<int> content; // where its layer's lines were last drawn (in `box`; empty: nothing)
         double drawnOpening = 0.0; // the hats' opening last drawn
         // the hats: their top cymbal and its hardware rise with the opening, so what they hide is not
         // in the base: the kit's lines over `box` without it (and the background), and what the top
@@ -179,15 +208,35 @@ private:
     void timerCallback() override;
     void build (float scale);
     void applySelection();
-    void drawFrame (double nowMs);
+    // A frame: the moving heads and pedals, the cymbals whose highlight changed, and the moving
+    // cymbals: none, those due on this timer frame (half of them), or all of them.
+    enum class Moving { none, half, all };
+    void drawFrame (double nowMs, Moving cymbals = Moving::none);
+    void repaintBoxes (const std::vector<juce::Rectangle<int>>& boxes);
+    void countFrame() noexcept;
+    double clockMs() const noexcept;
     juce::Rectangle<int> pixelBox (float x0, float y0, float x1, float y1, float margin) const;
     void boxCanvas (juce::Rectangle<int> box);
     std::vector<float> keepFor (size_t itemIndex, juce::Rectangle<int> box);
     void drawDrumLines (const wire::DrumDrawing& dr, bool withHead);
     void restore (juce::Rectangle<int> box);
-    // Draws an item's moving head into the frame (over what is there, or over the still drawing);
-    // returns the box it drew in.
-    juce::Rectangle<int> overlay (size_t itemIndex, const ActiveHit* hits, int count, double nowMs, bool fromStill);
+    // An item's moving head: drawn (its hits at nowMs) into its own canvas, touching nothing else,
+    // so heads are drawn at once on several threads; then into the frame on the message thread
+    // (over what is there, or over the still drawing), the box it drew in returned.
+    struct HeadWork
+    {
+        wire::Canvas canvas;
+        std::vector<wire::Segment> segs;
+        std::vector<wire::HeadMesh::Flash> flashes;
+        std::array<ActiveHit, 16> hits {};
+        int count = 0;
+        juce::Rectangle<int> box; // where the canvas is drawn (empty: nothing to draw)
+    };
+    HeadWork& headWorkFor (size_t itemIndex);
+    void drawHead (size_t itemIndex, double nowMs, HeadWork& work) const;
+    juce::Rectangle<int> blendHead (size_t itemIndex, const HeadWork& work, bool fromStill);
+    // Runs the jobs at once: the first on this thread, the others on the drawing threads.
+    void runAtOnce (std::vector<std::function<void()>>& jobs);
     int itemAt (juce::Point<float> designPoint) const;
     // kit: the pedals' moving parts over the frame: those swinging, and the others where a box
     // was just restored from the still drawing (drawing one again at the same swing changes nothing)
@@ -199,9 +248,27 @@ private:
     // highlighted drum); the cymbals and pedal that moved since the last frame drawn again, their
     // boxes returned; whether any still moves (or must be drawn again)
     void makeCymbalWires();
-    void drawLayer (size_t itemIndex, double nowMs);
+    // What a layer is drawn with (one per item: the layers due in a frame are drawn at once).
+    struct LayerWork
+    {
+        wire::Canvas canvas;
+        wire::CymbalDrawing drawing;
+        std::vector<wire::Segment> segs;
+        juce::Rectangle<int> changed; // the box the last drawing changed
+    };
+    // Draws a layer again into its item's layer (work.changed: only where its lines were or are);
+    // touches nothing of the other items', so layers are drawn at once on several threads.
+    void drawLayer (size_t itemIndex, double nowMs, LayerWork& work);
+    // What these items' layers are drawn with, and what keeps them, made (on the message thread).
+    void prepareLayers (const std::vector<size_t>& itemIndices);
+    // The layers of these items drawn again (at once).
+    void drawLayers (const std::vector<size_t>& itemIndices, double nowMs);
+    void boxCanvas (wire::Canvas& c, juce::Rectangle<int> box) const;
     void compose (juce::Rectangle<int> box);
-    std::vector<juce::Rectangle<int>> updateCymbals (double nowMs);
+    // The cymbals and the pedal due this frame; after their layers are drawn, the still drawing
+    // composed again over what they changed, those boxes returned.
+    std::vector<size_t> cymbalsDue (double nowMs, Moving cymbals);
+    std::vector<juce::Rectangle<int>> composeLayers (const std::vector<size_t>& itemIndices);
     bool cymbalsAnimating() const;
     int itemOfKitCymbal (int kitCymbal) const;
     int hatPedalItem() const;
@@ -221,6 +288,13 @@ private:
 
     float builtScale = 0.0f;
     bool needsBuild = true;
+    // a resize: the scale it is now at (0: none pending), since when; whether the view has just been
+    // shown (another page: its new size is drawn at once)
+    float pendingScale = 0.0f;
+    double pendingSince = 0.0;
+    float builtLayout = 0.0f; // the editor's size the still drawing was made at (its scale)
+    bool justShown = false;
+    int tick = 0; // the timer's frames
     std::vector<Item> items;           // kit: far first
     std::vector<std::uint8_t> base;    // RGB: the still drawing over the background (kit: without the cymbals' and pedal's lines)
     std::vector<std::uint8_t> still;   // base with the cymbals' layers and the selected kit drum brighter
@@ -243,15 +317,23 @@ private:
     std::vector<CymbalSlot> cymbalSlots; // wire::cymbalPositions() order
     int shownCymbal = -1;
     bool cymbalHighlight = false;
-    wire::CymbalDrawing layerDrawing; // scratch: a cymbal's drawing for its layer
+    std::vector<std::unique_ptr<LayerWork>> layerWork; // per item (kit: the cymbals' and pedal's)
+    std::vector<std::unique_ptr<HeadWork>> headWork;   // per item (the drums')
+    std::unique_ptr<juce::ThreadPool> drawPool;        // made the first time two jobs are due at once
+    std::atomic<int> jobsLeft { 0 };
+    juce::WaitableEvent jobsDone;
+    bool drawingThreads = true;
+    double testClockMs = -1.0;
 
     std::array<ActiveHit, 16> hits {};
     int numHits = 0;
     std::vector<juce::Rectangle<int>> drawnBoxes; // moving heads drawn in the last frame
     juce::Random random;
     double stillMs = 0.0, frameMs = 0.0;
+    DrawStats stats;
 
     static constexpr double kMoveMs = 2000.0;
+    static constexpr double kResizeSettleMs = 250.0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WireView)
 };

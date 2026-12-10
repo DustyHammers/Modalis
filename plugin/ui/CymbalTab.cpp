@@ -150,13 +150,14 @@ void CymbalTab::setKitCymbal (int k)
     shown = k;
     hits.clear();
     showKnobValues();
-    // the page at rest on the new one: its hits dropped, nothing replayed (as on Cymbalis's page change)
+    // the page at rest on the new one: its hits dropped, nothing replayed (as on Cymbalis's page change);
+    // hidden, it takes the new one when it shows (refresh)
     if (cymbalPage->isShown())
     {
         cymbalPage->setShown (false);
         cymbalPage->setShown (true);
+        cymbalPage->refresh();
     }
-    cymbalPage->refresh();
 }
 
 void CymbalTab::addHit (const cymbalis::HitEvent& e)
@@ -190,6 +191,15 @@ void CymbalTab::showKnobValues()
 void CymbalTab::refresh()
 {
     showKnobValues(); // a value set elsewhere (a session, the knob's own double-click went through it)
+    // Hidden (another page), the page is left as it is: it catches up when it shows (setShown), its
+    // cymbal too. A kit cymbal played on the KIT page becomes the selected one, and Cymbalis's page
+    // takes a new preset's cymbal (its geometry) when it changes, 20-40 ms each (docs/UI.md, "Drawing
+    // times"). Its hit tracker is paused while hidden: the hits that come meanwhile are dropped.
+    if (! cymbalPage->isShown())
+    {
+        hits.clear();
+        return;
+    }
     cymbalPage->refresh();
 }
 

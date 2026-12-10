@@ -46,7 +46,8 @@ public:
         settingsPage = 3,
         cymbalPage = 4     // CYMBAL: the selected kit cymbal (Cymbalis's cymbal page; Kris, 2026-12-09)
     };
-    void showPage (int page);
+    // repaintAll: false where only what the caller repaints changes (a drum played on the KIT page)
+    void showPage (int page, bool repaintAll = true);
     // fromPlay: selected by playing it on the KIT page: not highlighted there (Kris, 2026-11-28)
     void selectDrum (int drum, bool fromPlay = false);
     // The CYMBAL tab's kit cymbal (one with a preset; the processor keeps it with the session)

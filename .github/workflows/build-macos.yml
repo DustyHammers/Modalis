@@ -148,9 +148,10 @@ jobs:
           test "${PIPESTATUS[0]}" -eq 0
 
       # The kit cymbals' loader thread against the audio thread (switching kit cymbals off and on while
-      # they ring, presets changing): the cymbal checks built with ThreadSanitizer, arm64 only.
-      # On request only (full tests).
-      - name: ThreadSanitizer (kit cymbals' loader and audio thread)
+      # they ring, presets changing), and the KIT page's drawing threads (the moving drums and cymbals
+      # drawn at once): the cymbal checks and the KIT page's cymbal checks built with ThreadSanitizer,
+      # arm64 only. On request only (full tests).
+      - name: ThreadSanitizer (kit cymbals' loader and audio thread; the KIT page's drawing threads)
         if: github.event_name == 'workflow_dispatch' && inputs.full_tests
         run: |
           cmake -B build-tsan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_OSX_ARCHITECTURES=arm64 \
@@ -162,6 +163,7 @@ jobs:
           cmake --build build-tsan --target ModalisHostTest --parallel
           TSAN=$(find build-tsan/ModalisHostTest_artefacts -type f -perm -u+x -name 'ModalisHostTest' | head -1)
           TSAN_OPTIONS="halt_on_error=1" "$TSAN" checks --cymbals
+          TSAN_OPTIONS="halt_on_error=1" "$TSAN" checks --kit-cymbals
 
       # How long the editor's wireframes take to draw on this machine (tools/modalis_snapshot).
       # Only the timings are kept: the pictures stay on the runner. On request only (full tests).
@@ -171,6 +173,20 @@ jobs:
         run: |
           SNAP=$(find build/ModalisSnapshot_artefacts -type f -perm -u+x -name 'ModalisSnapshot' | head -1)
           { echo "### Editor drawing times"; echo '```'; "$SNAP" "$RUNNER_TEMP/snapshots" | grep ' ms'; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # The editor in a window on this machine (tools/modalis_uitiming), the kit playing through
+      # processBlock in real time: the KIT page idle and busy at 960 x 640, 1104 x 736 and 1536 x 1024
+      # (the message thread's CPU, paints, frames, how long a message waits), a drum and a kit cymbal
+      # selected by playing, a drag resize, where OpenGL attaches; then idle, busy and the drag at 2x
+      # (JUCE's global scale: this runner's display is not Retina). Only the numbers are kept.
+      # On request only (full tests).
+      - name: The editor in a window (KIT page idle, busy, resize; OpenGL)
+        if: github.event_name == 'workflow_dispatch' && inputs.full_tests
+        continue-on-error: true
+        run: |
+          cmake --build build --target ModalisUiTiming --parallel
+          UIT=$(find build/ModalisUiTiming_artefacts -type f -perm -u+x -name 'modalis_uitiming' | head -1)
+          { echo "### The editor in a window"; echo '```'; "$UIT" --scale 1; "$UIT" --scale 2 --only idle,busy,drag; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Locate bundles
         run: |

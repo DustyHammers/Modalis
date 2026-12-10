@@ -198,17 +198,20 @@ void WireView::strike (int d, float velocity, double rpos, double ageSeconds, bo
     double angle = near + (std::isnan (angleDev) ? (random.nextDouble() - 0.5) * 1.2 : angleDev);
     if (beater)   // a kick: where its beater is, every hit (Kris, 2026-11-29)
         angle = item >= 0 && (size_t) item < items.size() ? items[(size_t) item].drawing.head.upAngle() : 0.0;
-    const double now = juce::Time::getMillisecondCounterHiRes();
+    const double now = clockMs();
     ActiveHit h { item, now - ageSeconds * 1000.0, (double) juce::jlimit (0.0f, 1.0f, velocity), juce::jlimit (0.0, 1.0, rpos), angle, beater };
     if (numHits < (int) hits.size())
         hits[(size_t) numHits++] = h;
     else
         *std::min_element (hits.begin(), hits.end(), [] (const ActiveHit& a, const ActiveHit& b) { return a.startMs < b.startMs; }) = h;
+    // the first hit drawn at once; while frames are being drawn, the next one shows it
     if (! needsBuild && frame.isValid())
     {
-        drawFrame (now);
         if (! isTimerRunning())
+        {
+            drawFrame (now);
             startTimerHz (30);
+        }
     }
     else
         repaint();
@@ -274,7 +277,7 @@ void WireView::strikeCymbal (int kitCymbal, float position, float velocity, bool
     if (p < 0 || (size_t) p >= cymbalSlots.size() || cymbalSlots[(size_t) p].wire == nullptr)
         return;
     auto& slot = cymbalSlots[(size_t) p];
-    const double now = juce::Time::getMillisecondCounterHiRes();
+    const double now = clockMs();
     if (slot.numHits == (int) slot.hits.size()) // the oldest goes (as Cymbalis's page)
     {
         std::move (slot.hits.begin() + 1, slot.hits.end(), slot.hits.begin());
@@ -282,11 +285,14 @@ void WireView::strikeCymbal (int kitCymbal, float position, float velocity, bool
     }
     slot.hits[(size_t) slot.numHits++] = slot.wire->makeHit (position, velocity, shoulder, rim, now - ageSeconds * 1000.0,
                                                                 random01 >= 0.0 ? random01 : random.nextDouble());
+    // the first hit drawn at once; while frames are being drawn, its cymbal's next one shows it
     if (! needsBuild && frame.isValid())
     {
-        drawFrame (now);
         if (! isTimerRunning())
+        {
+            drawFrame (now, Moving::all);
             startTimerHz (30);
+        }
     }
     else
         repaint();
@@ -298,8 +304,15 @@ void WireView::setCymbal (int kitCymbal, bool hl)
         return;
     shownCymbal = kitCymbal;
     cymbalHighlight = hl;
-    if (mode == Mode::kit && ! needsBuild && frame.isValid())
-        drawFrame (juce::Time::getMillisecondCounterHiRes()); // the layers whose highlight changed
+    if (mode != Mode::kit || needsBuild || ! frame.isValid())
+        return;
+    // the layers whose highlight changed drawn again (none: a cymbal played, not clicked)
+    for (const auto& it : items)
+        if (it.kind != ItemKind::drum && layerSelected (it) != it.layerSel)
+        {
+            drawFrame (clockMs());
+            return;
+        }
 }
 
 int WireView::itemOfKitCymbal (int kitCymbal) const
@@ -375,57 +388,90 @@ bool WireView::layerSelected (const Item& it) const
 }
 
 // A cymbal's or the hi-hat pedal's layer: its lines at nowMs in its box, bloomed, with its flashes,
-// times what the drums and cymbals in front leave of it.
-void WireView::drawLayer (size_t i, double nowMs)
+// times what the drums and cymbals in front leave of it. A cymbal (not the hats) is drawn only over
+// where its lines were and are now (the rest of its box stays empty); the hats and the pedal over
+// their box.
+void WireView::drawLayer (size_t i, double nowMs, LayerWork& work)
 {
     Item& it = items[i];
-    const auto b = it.box;
+    const auto box = it.box;
     auto& slot = cymbalSlots[(size_t) it.position];
     const bool sel = layerSelected (it);
     it.layerSel = sel;
     it.drawnOpening = slot.opening;
     it.wasMoving = false;
-    if (b.isEmpty() || slot.wire == nullptr)
+    work.changed = box;
+    if (box.isEmpty() || slot.wire == nullptr)
     {
         it.layer.clear();
+        it.content = {};
         return;
     }
-    if (! it.keepReady)
-    {
-        it.keep = keepFor (i, b);
-        it.keepReady = true;
-    }
-    boxCanvas (b);
+    jassert (it.keepReady); // made on the message thread first (drawLayers)
+    auto& layerDrawing = work.drawing;
+    auto& cv = work.canvas;
+    auto b = box;
     if (it.kind == ItemKind::cymbal)
     {
         it.wasMoving = slot.wire->draw (slot.hits.data(), slot.numHits, nowMs, slot.opening, sel ? 1.0 : 0.0, layerDrawing);
+        if (it.under.empty())
+        {
+            // its lines (their width) as far as their bloom reaches, and its flashes, now, on the
+            // bloom's grid over the box (so the layer is the same as drawn over the whole box); with
+            // where they were, what is drawn again
+            auto content = pixelBox (layerDrawing.x0, layerDrawing.y0, layerDrawing.x1, layerDrawing.y1, 3.0f)
+                               .expanded (wire::Canvas::bloomReach (builtScale));
+            for (const auto& f : layerDrawing.flashes)
+                content = content.getUnion (pixelBox (f.centre.x, f.centre.y, f.centre.x, f.centre.y, 2.8f * f.radius + 2.0f));
+            content = content.getIntersection (box);
+            if (! content.isEmpty())
+            {
+                const int cell = wire::Canvas::bloomCell (builtScale);
+                const auto down = [cell] (int v, int from) { return from + ((v - from) / cell) * cell; };
+                const auto up = [cell] (int v, int from) { return from + ((v - from + cell - 1) / cell) * cell; };
+                content = juce::Rectangle<int>::leftTopRightBottom (down (content.getX(), box.getX()), down (content.getY(), box.getY()),
+                                                                     up (content.getRight(), box.getX()), up (content.getBottom(), box.getY()))
+                              .getIntersection (box);
+            }
+            b = it.layer.empty() ? content : content.getUnion (it.content);
+            it.content = content;
+            if (it.layer.empty())
+                it.layer.assign ((size_t) box.getWidth() * (size_t) box.getHeight() * 3, 0);
+            work.changed = b;
+            if (b.isEmpty())
+                return;
+        }
+    }
+    boxCanvas (cv, b);
+    if (it.kind == ItemKind::cymbal)
+    {
         if (! it.under.empty())
         {
             // what the top cymbal and its hardware leave of the kit behind, where they are now
             it.topKeep.assign ((size_t) b.getWidth() * (size_t) b.getHeight(), 1.0f);
-            canvas.occlude (layerDrawing.clears, 0.92f, it.topKeep);
+            cv.occlude (layerDrawing.clears, 0.92f, it.topKeep);
         }
-        canvas.draw (layerDrawing.segments, false);
-        canvas.darken (layerDrawing.clears, 0.92f);
-        canvas.draw (layerDrawing.segments2, false);
-        canvas.bloom();
+        cv.draw (layerDrawing.segments, false);
+        cv.darken (layerDrawing.clears, 0.92f);
+        cv.draw (layerDrawing.segments2, false);
+        cv.bloom();
         for (const auto& f : layerDrawing.flashes)
-            canvas.addFlash (f.centre, f.radius, f.strength);
+            cv.addFlash (f.centre, f.radius, f.strength);
     }
     else
     {
         float x0, y0, x1, y1;
-        wire::drawHiHatPedal (wire::kHiHatPedal, wire::kitCamera(), slot.opening, sel ? 1.0 : 0.0, segs, x0, y0, x1, y1);
-        canvas.draw (segs, false);
-        canvas.bloom();
+        wire::drawHiHatPedal (wire::kHiHatPedal, wire::kitCamera(), slot.opening, sel ? 1.0 : 0.0, work.segs, x0, y0, x1, y1);
+        cv.draw (work.segs, false);
+        cv.bloom();
     }
-    const size_t n = (size_t) b.getWidth() * (size_t) b.getHeight();
-    it.layer.resize (3 * n);
+    it.layer.resize ((size_t) box.getWidth() * (size_t) box.getHeight() * 3);
     for (int y = 0; y < b.getHeight(); ++y)
     {
-        const float* c = canvas.pixel (0, y);
-        const float* k = it.keep.data() + (size_t) y * (size_t) b.getWidth();
-        std::uint8_t* d = it.layer.data() + 3 * (size_t) y * (size_t) b.getWidth();
+        const size_t o = (size_t) (y + b.getY() - box.getY()) * (size_t) box.getWidth() + (size_t) (b.getX() - box.getX());
+        const float* c = cv.pixel (0, y);
+        const float* k = it.keep.data() + o;
+        std::uint8_t* d = it.layer.data() + 3 * o;
         for (int x = 0; x < b.getWidth(); ++x, c += 3, d += 3)
         {
             d[0] = clip8 (c[0] * k[x]);
@@ -433,6 +479,54 @@ void WireView::drawLayer (size_t i, double nowMs)
             d[2] = clip8 (c[2] * k[x]);
         }
     }
+}
+
+void WireView::prepareLayers (const std::vector<size_t>& due)
+{
+    if (layerWork.size() < items.size())
+        layerWork.resize (items.size());
+    for (const auto i : due)
+    {
+        if (layerWork[i] == nullptr)
+            layerWork[i] = std::make_unique<LayerWork>();
+        Item& it = items[i];
+        if (! it.keepReady && ! it.box.isEmpty())
+        {
+            it.keep = keepFor (i, it.box);
+            it.keepReady = true;
+        }
+    }
+}
+
+void WireView::drawLayers (const std::vector<size_t>& due, double nowMs)
+{
+    prepareLayers (due);
+    std::vector<std::function<void()>> jobs;
+    for (const auto i : due)
+        jobs.push_back ([this, i, nowMs] { drawLayer (i, nowMs, *layerWork[i]); });
+    runAtOnce (jobs);
+}
+
+void WireView::runAtOnce (std::vector<std::function<void()>>& jobs)
+{
+    if (jobs.size() < 2 || ! drawingThreads)
+    {
+        for (auto& j : jobs)
+            j();
+        return;
+    }
+    if (drawPool == nullptr)
+        drawPool = std::make_unique<juce::ThreadPool> (juce::jlimit (1, 3, juce::SystemStats::getNumCpus() - 1));
+    jobsLeft = (int) jobs.size() - 1;
+    jobsDone.reset();
+    for (size_t k = 1; k < jobs.size(); ++k)
+        drawPool->addJob ([this, job = &jobs[k]] {
+            (*job)();
+            if (--jobsLeft == 0)
+                jobsDone.signal();
+        });
+    jobs[0]();
+    jobsDone.wait (-1);
 }
 
 // The still drawing over a box: the base (the kit without the cymbals' lines), the brighter of it and
@@ -483,13 +577,13 @@ void WireView::compose (juce::Rectangle<int> b)
     over (selLayer, selBox);
 }
 
-// The cymbals and pedal that move (or moved in the last frame, or whose opening or highlight changed)
-// drawn again, the still drawing composed again over their boxes; their boxes.
-std::vector<juce::Rectangle<int>> WireView::updateCymbals (double nowMs)
+// The cymbals and pedal that move (or moved in the last frame, or whose opening changed) and are due
+// this frame (all, or on a timer frame half of them each), and those whose highlight changed.
+std::vector<size_t> WireView::cymbalsDue (double nowMs, Moving cymbals)
 {
-    std::vector<juce::Rectangle<int>> boxes;
+    std::vector<size_t> due;
     if (mode != Mode::kit)
-        return boxes;
+        return due;
     for (auto& s : cymbalSlots)
     {
         int n = 0;
@@ -504,13 +598,22 @@ std::vector<juce::Rectangle<int>> WireView::updateCymbals (double nowMs)
         if (it.kind == ItemKind::drum)
             continue;
         const auto& slot = cymbalSlots[(size_t) it.position];
-        const bool redraw = (it.kind == ItemKind::cymbal && (slot.numHits > 0 || it.wasMoving))
-                            || std::abs (slot.opening - it.drawnOpening) > 1.0e-3 || layerSelected (it) != it.layerSel;
-        if (! redraw)
-            continue;
-        drawLayer (i, nowMs);
-        boxes.push_back (it.box);
+        const bool moves = (it.kind == ItemKind::cymbal && (slot.numHits > 0 || it.wasMoving))
+                           || std::abs (slot.opening - it.drawnOpening) > 1.0e-3;
+        const bool now = cymbals == Moving::all || (cymbals == Moving::half && it.phase == (tick & 1));
+        const bool redraw = (moves && now) || layerSelected (it) != it.layerSel;
+        if (redraw)
+            due.push_back (i);
     }
+    return due;
+}
+
+std::vector<juce::Rectangle<int>> WireView::composeLayers (const std::vector<size_t>& due)
+{
+    std::vector<juce::Rectangle<int>> boxes;
+    for (const auto i : due)
+        if (! layerWork[i]->changed.isEmpty())
+            boxes.push_back (layerWork[i]->changed);
     for (const auto& b : boxes)
         compose (b);
     return boxes;
@@ -533,28 +636,76 @@ bool WireView::cymbalsAnimating() const
 void WireView::renderNow (float scale)
 {
     if (needsBuild || std::abs (scale - builtScale) > 1.0e-3f)
+    {
+        builtLayout = getApproximateScaleFactorForComponent (this);
         build (scale);
-    drawFrame (juce::Time::getMillisecondCounterHiRes());
+    }
+    drawFrame (clockMs(), Moving::all);
 }
 
 void WireView::paint (juce::Graphics& g)
 {
     const float scale = g.getInternalContext().getPhysicalPixelScaleFactor();
-    if (needsBuild || std::abs (scale - builtScale) > 1.0e-3f || ! frame.isValid())
+    const bool rescaled = std::abs (scale - builtScale) > 1.0e-3f;
+    // the editor's size (its scale over the design size), apart from the display's pixels: a new
+    // scale with the same size is a new display (or a snapshot), drawn at once
+    const float layout = getApproximateScaleFactorForComponent (this);
+    const bool resizing = rescaled && std::abs (layout - builtLayout) > 1.0e-3f;
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    if (needsBuild || ! frame.isValid() || (rescaled && (justShown || ! resizing)))
     {
+        pendingScale = 0.0f;
+        builtLayout = layout;
         build (scale);
-        drawFrame (juce::Time::getMillisecondCounterHiRes());
+        drawFrame (clockMs());
         if ((numHits > 0 || cymbalsAnimating()) && ! isTimerRunning())
             startTimerHz (30);
     }
+    else if (rescaled)
+    {
+        // a resize: the last image scaled until the size has stayed the same for kResizeSettleMs
+        if (std::abs (scale - pendingScale) > 1.0e-3f)
+        {
+            pendingScale = scale;
+            pendingSince = now;
+        }
+        if (! isTimerRunning())
+            startTimerHz (30);
+    }
+    else
+        pendingScale = 0.0f;
+    justShown = false;
+    const double t0 = juce::Time::getMillisecondCounterHiRes();
     g.setImageResamplingQuality (juce::Graphics::lowResamplingQuality);
     g.drawImage (frame, juce::Rectangle<float> (0.0f, 0.0f, (float) pw / builtScale, (float) ph / builtScale));
+    ++stats.paints;
+    stats.paintMs += juce::Time::getMillisecondCounterHiRes() - t0;
+}
+
+void WireView::visibilityChanged()
+{
+    justShown = isVisible();
 }
 
 void WireView::timerCallback()
 {
-    drawFrame (juce::Time::getMillisecondCounterHiRes());
-    if (numHits == 0 && ! cymbalsAnimating())
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    if (pendingScale > 0.0f && now - pendingSince >= kResizeSettleMs)
+    {
+        // the resize has finished: the still drawing at the new size, once
+        const float s = pendingScale;
+        pendingScale = 0.0f;
+        builtLayout = getApproximateScaleFactorForComponent (this);
+        build (s);
+        drawFrame (clockMs());
+        repaint();
+    }
+    else
+    {
+        ++tick;
+        drawFrame (clockMs(), Moving::half);
+    }
+    if (numHits == 0 && ! cymbalsAnimating() && pendingScale <= 0.0f)
         stopTimer();
 }
 
@@ -569,8 +720,13 @@ juce::Rectangle<int> WireView::pixelBox (float x0, float y0, float x1, float y1,
 // The canvas over a box of the view (pixels).
 void WireView::boxCanvas (juce::Rectangle<int> b)
 {
-    canvas.reset (b.getWidth(), b.getHeight(), (float) designArea.getX() + (float) b.getX() / builtScale,
-                  (float) designArea.getY() + (float) b.getY() / builtScale, builtScale);
+    boxCanvas (canvas, b);
+}
+
+void WireView::boxCanvas (wire::Canvas& c, juce::Rectangle<int> b) const
+{
+    c.reset (b.getWidth(), b.getHeight(), (float) designArea.getX() + (float) b.getX() / builtScale,
+             (float) designArea.getY() + (float) b.getY() / builtScale, builtScale);
 }
 
 // What the kit drums and cymbals in front of an item leave of it over a box: the product of (1 - 0.93
@@ -677,6 +833,19 @@ void WireView::build (float scale)
             }
         }
         std::stable_sort (items.begin(), items.end(), [] (const Item& a, const Item& b) { return a.depth > b.depth; });
+        // the moving cymbals drawn half each frame (15 Hz each): every other one, far to near; the
+        // pedal with the hats
+        int c = 0, hatsPhase = 0;
+        for (auto& it : items)
+            if (it.kind == ItemKind::cymbal)
+            {
+                it.phase = c++ % 2;
+                if (cymbalSlots[(size_t) it.position].wire->hiHat())
+                    hatsPhase = it.phase;
+            }
+        for (auto& it : items)
+            if (it.kind == ItemKind::hatPedal)
+                it.phase = hatsPhase;
     }
     else
     {
@@ -735,6 +904,7 @@ void WireView::build (float scale)
         {
             it.keepReady = false;
             it.layer.clear();
+            it.content = {};
             it.layerSel = false;
             it.wasMoving = false;
             it.under.clear();
@@ -844,17 +1014,19 @@ void WireView::build (float scale)
     if (mode == Mode::kit)
     {
         // the cymbals' and pedal's layers over the still drawing without them
-        const double now = juce::Time::getMillisecondCounterHiRes();
+        const double now = clockMs();
+        std::vector<size_t> all;
         for (size_t i = 0; i < items.size(); ++i)
             if (items[i].kind != ItemKind::drum)
-                drawLayer (i, now);
+                all.push_back (i);
+        drawLayers (all, now);
         compose ({ 0, 0, pw, ph });
     }
     restore ({ 0, 0, pw, ph });
     if (mode == Mode::kit)
     {
         applySelection();
-        drawPedals ({ juce::Rectangle<int> (0, 0, pw, ph) }, juce::Time::getMillisecondCounterHiRes());
+        drawPedals ({ juce::Rectangle<int> (0, 0, pw, ph) }, clockMs());
     }
 
     // hits that came before the kit was built: find their drums now
@@ -874,6 +1046,9 @@ void WireView::build (float scale)
                 }
         }
     stillMs = juce::Time::getMillisecondCounterHiRes() - t0;
+    ++stats.builds;
+    stats.buildMs += stillMs;
+    stats.scale = builtScale;
 }
 
 // kit: the selected drum drawn 35 % brighter over the base, behind the drums in front of it.
@@ -930,11 +1105,11 @@ void WireView::applySelection()
     {
         std::vector<juce::Rectangle<int>> restored (drawnBoxes);
         restored.push_back (dirty);
-        drawPedals (restored, juce::Time::getMillisecondCounterHiRes());
+        drawPedals (restored, clockMs());
     }
     drawnBoxes.clear();
     if (numHits > 0 || cymbalsAnimating())
-        drawFrame (juce::Time::getMillisecondCounterHiRes());
+        drawFrame (clockMs());
     repaint ((dirty.toFloat() / builtScale).getSmallestIntegerContainer().expanded (1));
     stillMs = juce::Time::getMillisecondCounterHiRes() - t0;
 }
@@ -954,36 +1129,51 @@ void WireView::restore (juce::Rectangle<int> b)
     }
 }
 
-juce::Rectangle<int> WireView::overlay (size_t i, const ActiveHit* active, int count, double nowMs, bool fromStill)
+WireView::HeadWork& WireView::headWorkFor (size_t i)
 {
-    Item& it = items[i];
+    if (headWork.size() < items.size())
+        headWork.resize (items.size());
+    if (headWork[i] == nullptr)
+        headWork[i] = std::make_unique<HeadWork>();
+    return *headWork[i];
+}
+
+void WireView::drawHead (size_t i, double nowMs, HeadWork& w) const
+{
+    const Item& it = items[i];
+    w.box = {};
     if (it.box.isEmpty())
-        return {};
+        return;
     std::array<wire::Hit, 16> hs {};
-    for (int k = 0; k < count; ++k)
-        hs[(size_t) k] = { (nowMs - active[k].startMs) * 0.001, active[k].vel, active[k].rpos, active[k].angle };
-    segs.clear();
-    flashes.clear();
+    for (int k = 0; k < w.count; ++k)
+        hs[(size_t) k] = { (nowMs - w.hits[(size_t) k].startMs) * 0.001, w.hits[(size_t) k].vel, w.hits[(size_t) k].rpos, w.hits[(size_t) k].angle };
+    w.segs.clear();
+    w.flashes.clear();
     const auto& head = (int) i == selItem ? selDrawing.head : it.drawing.head;
-    head.draw (hs.data(), count, segs, flashes);
+    head.draw (hs.data(), w.count, w.segs, w.flashes);
 
     // the box for this frame: the head as far as it can flex, the bloom, the flashes
     auto b = pixelBox (head.x0, head.y0, head.x1, head.y1, 2.0f * head.flexReach + 12.0f);
-    for (const auto& f : flashes)
+    for (const auto& f : w.flashes)
         b = b.getUnion (pixelBox (f.centre.x, f.centre.y, f.centre.x, f.centre.y, 2.8f * f.radius + 2.0f));
     b = b.getIntersection (it.box);
     if (b.isEmpty())
+        return;
+    boxCanvas (w.canvas, b);
+    w.canvas.draw (w.segs, false);
+    for (const auto& f : w.flashes)
+        w.canvas.addFlash (f.centre, f.radius, f.strength);
+    w.canvas.bloom();
+    w.box = b;
+}
+
+juce::Rectangle<int> WireView::blendHead (size_t i, const HeadWork& w, bool fromStill)
+{
+    const Item& it = items[i];
+    const auto b = w.box;
+    if (b.isEmpty())
         return {};
-    if (mode == Mode::kit && ! it.keepReady)
-    {
-        it.keep = keepFor (i, it.box);
-        it.keepReady = true;
-    }
-    boxCanvas (b);
-    canvas.draw (segs, false);
-    for (const auto& f : flashes)
-        canvas.addFlash (f.centre, f.radius, f.strength);
-    canvas.bloom();
+    jassert (mode != Mode::kit || it.keepReady); // made before the heads are drawn (drawFrame)
     const bool occluded = mode == Mode::kit && ! it.keep.empty();
     juce::Image::BitmapData dst (frame, b.getX(), b.getY(), b.getWidth(), b.getHeight(), juce::Image::BitmapData::readWrite);
     for (int y = 0; y < b.getHeight(); ++y)
@@ -992,7 +1182,7 @@ juce::Rectangle<int> WireView::overlay (size_t i, const ActiveHit* active, int c
         const float* keepRow = occluded ? it.keep.data() + (size_t) (y + b.getY() - it.box.getY()) * (size_t) it.box.getWidth()
                                               + (size_t) (b.getX() - it.box.getX())
                                         : nullptr;
-        const float* c = canvas.pixel (0, y);
+        const float* c = w.canvas.pixel (0, y);
         if (fromStill)
         {
             // the still drawing and the head in one pass (one moving head: the DRUM page)
@@ -1015,7 +1205,7 @@ juce::Rectangle<int> WireView::overlay (size_t i, const ActiveHit* active, int c
     return b;
 }
 
-void WireView::drawFrame (double nowMs)
+void WireView::drawFrame (double nowMs, Moving cymbals)
 {
     if (! frame.isValid())
         return;
@@ -1038,7 +1228,15 @@ void WireView::drawFrame (double nowMs)
         const bool ped = ! items.empty() && items[0].pedal && ! items[0].pedalBox.isEmpty();
         if (ped)
             restore (items[0].pedalBox);
-        const auto b = items.empty() ? juce::Rectangle<int>() : overlay (0, mine.data(), numHits, nowMs, true);
+        juce::Rectangle<int> b;
+        if (! items.empty())
+        {
+            auto& w = headWorkFor (0);
+            w.hits = mine;
+            w.count = numHits;
+            drawHead (0, nowMs, w);
+            b = blendHead (0, w, true);
+        }
         for (const auto& old : drawnBoxes)
         {
             juce::RectangleList<int> rest (old);
@@ -1048,28 +1246,56 @@ void WireView::drawFrame (double nowMs)
             for (const auto& r : rest)
                 restore (r);
         }
-        juce::Rectangle<int> dirty = b;
-        for (const auto& old : drawnBoxes)
-            dirty = dirty.getUnion (old);
+        std::vector<juce::Rectangle<int>> dirty (drawnBoxes);
+        dirty.push_back (b);
         drawnBoxes.clear();
         if (! b.isEmpty())
             drawnBoxes.push_back (b);
         if (ped)
         {
             drawPedal (0, pedalSwingOf (0, nowMs));
-            dirty = dirty.getUnion (items[0].pedalBox);
+            dirty.push_back (items[0].pedalBox);
             drawnBoxes.push_back (items[0].pedalBox);
         }
-        if (! dirty.isEmpty())
-            repaint ((dirty.toFloat() / builtScale).getSmallestIntegerContainer().expanded (1));
+        repaintBoxes (dirty);
         frameMs = juce::Time::getMillisecondCounterHiRes() - t0;
+        countFrame();
         return;
     }
     // the cymbals and the hi-hat pedal that move: their layers again, the still drawing composed
     // again over their boxes; then the kick pedals: a swinging one's box (or one that swung last
     // frame) back to the still drawing, then every pedal over what was restored, then the heads
+    // the cymbals' layers due and the moving heads drawn at once; then, in order, into the frame
+    const auto due = cymbalsDue (nowMs, cymbals);
+    prepareLayers (due);
+    std::vector<size_t> heads;
+    for (size_t i = 0; i < items.size(); ++i)
+    {
+        int count = 0;
+        for (int k = 0; k < numHits; ++k)
+            if (hits[(size_t) k].item == (int) i && count < (int) mine.size())
+                mine[(size_t) count++] = hits[(size_t) k];
+        if (count == 0 || items[i].box.isEmpty())
+            continue;
+        auto& w = headWorkFor (i);
+        w.hits = mine;
+        w.count = count;
+        if (! items[i].keepReady)
+        {
+            items[i].keep = keepFor (i, items[i].box);
+            items[i].keepReady = true;
+        }
+        heads.push_back (i);
+    }
+    std::vector<std::function<void()>> jobs;
+    for (const auto i : due)
+        jobs.push_back ([this, i, nowMs] { drawLayer (i, nowMs, *layerWork[i]); });
+    for (const auto i : heads)
+        jobs.push_back ([this, i, nowMs] { drawHead (i, nowMs, *headWork[i]); });
+    runAtOnce (jobs);
+
     std::vector<juce::Rectangle<int>> restored (drawnBoxes);
-    for (const auto& b : updateCymbals (nowMs))
+    for (const auto& b : composeLayers (due))
         restored.push_back (b);
     for (size_t i = 0; i < items.size(); ++i)
         if (items[i].pedal && (pedalSwingOf (i, nowMs) > 0.0 || items[i].pedalDrawn > 0.0))
@@ -1080,26 +1306,39 @@ void WireView::drawFrame (double nowMs)
     for (size_t i = 0; i < items.size(); ++i)
         if (items[i].pedal && items[i].pedalDrawn > 0.0)
             boxes.push_back (items[i].pedalBox);
-    for (size_t i = 0; i < items.size(); ++i)
-    {
-        int count = 0;
-        for (int k = 0; k < numHits; ++k)
-            if (hits[(size_t) k].item == (int) i)
-                mine[(size_t) count++] = hits[(size_t) k];
-        if (count == 0)
-            continue;
-        if (const auto b = overlay (i, mine.data(), count, nowMs, false); ! b.isEmpty())
+    for (const auto i : heads)
+        if (const auto b = blendHead (i, *headWork[i], false); ! b.isEmpty())
             boxes.push_back (b);
-    }
-    juce::Rectangle<int> dirty;
-    for (const auto& b : restored)
-        dirty = dirty.getUnion (b);
-    for (const auto& b : boxes)
-        dirty = dirty.getUnion (b);
+    std::vector<juce::Rectangle<int>> dirty (restored);
+    dirty.insert (dirty.end(), boxes.begin(), boxes.end());
     drawnBoxes = std::move (boxes);
-    if (! dirty.isEmpty())
-        repaint ((dirty.toFloat() / builtScale).getSmallestIntegerContainer().expanded (1));
+    repaintBoxes (dirty);
     frameMs = juce::Time::getMillisecondCounterHiRes() - t0;
+    countFrame();
+}
+
+// Each box drawn repainted on its own (design units, a unit more round it), not their union.
+void WireView::repaintBoxes (const std::vector<juce::Rectangle<int>>& boxes)
+{
+    juce::RectangleList<int> area;
+    for (const auto& b : boxes)
+        if (! b.isEmpty())
+            area.addWithoutMerging ((b.toFloat() / builtScale).getSmallestIntegerContainer().expanded (1));
+    area.consolidate();
+    for (const auto& r : area)
+        repaint (r);
+}
+
+double WireView::clockMs() const noexcept
+{
+    return testClockMs >= 0.0 ? testClockMs : juce::Time::getMillisecondCounterHiRes();
+}
+
+void WireView::countFrame() noexcept
+{
+    ++stats.frames;
+    stats.frameMs += frameMs;
+    stats.frameMsMax = std::max (stats.frameMsMax, frameMs);
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -36,6 +36,7 @@ Modalis (named Tympanis until 2026-12-08; the repo was renamed with it) is a phy
 | `tools/seq/` | Busy kit sequences for the same-bits checks at any thread count |
 | `tools/modalis_hosttest/` | Drives the processor like a host: checks, CPU bench, renders through processBlock |
 | `tools/modalis_snapshot/` | Renders the editor's pages to PNG, prints the wireframe drawing times |
+| `tools/modalis_uitiming/` | The editor in a real window with the kit playing: the KIT page's CPU, paints, frames and message waits idle and busy, a drag resize, OpenGL |
 | `tools/shell_coupling.py` | Checks the toms' and snares' Shell Resonance couplings (`plugin/dsp/Shell.h`) against their calibration rule (`--check`) |
 | `tools/snares_off.py` | Derives the Popcorn Snare's and the piccolo's wires-off models from the Snare's wires-on / wires-off pair (`--check`) |
 | `tools/ui/make_background.py` | Makes `resources/ui/MODALIS_Background.png` |
