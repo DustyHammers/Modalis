@@ -63,6 +63,9 @@
 //                           the pedal's toe up), at 2x; kit-hats-open-built-2x.png: drawn open from the start
 //   kit-nova-clicked.png    the 20" NOVA clicked: highlighted, SELECTED shows it
 //   kit-pos-<position>-<preset id>.png: each position with each preset of its type (docs/UI.md)
+//   kit-lod-{960,1104}[-2x].png: the KIT page's cymbals at 960 x 640 and 1104 x 736, 1x and 2x (their
+//                           level of detail); cymbal-lod-<preset id>-{960,1104,1536}[-2x].png: the CYMBAL
+//                           tab on each kit cymbal drawn on the KIT page, at those sizes (Cymbalis's own)
 // and prints how long the wireframes took to draw: the still drawing, and one moving frame.
 //
 // The plugin is built without JUCE's splash logo (JUCE_DISPLAY_SPLASH_SCREEN=0).
@@ -246,6 +249,31 @@ int main (int argc, char** argv)
             }
             processor.setKitCymbalPreset (k, was);
         }
+        // the level of detail (docs/UI.md, "The KIT page's cymbals"): the KIT page at 960 x 640 and
+        // 1104 x 736, at 1x and 2x (1536 x 1024: kit-cymbals.png, kit-cymbals-2x.png); beside it,
+        // Cymbalis's own cymbal: the CYMBAL tab on each kit cymbal drawn, at the three sizes, 1x and 2x
+        for (const int w : { 960, 1104 })
+        {
+            auto e = open (Content::kitPage, drumOf ("tom3"), w);
+            save (*e, dir.getChildFile ("kit-lod-" + juce::String (w) + ".png"));
+            save2x (*e, dir.getChildFile ("kit-lod-" + juce::String (w) + "-2x.png"));
+        }
+        for (const auto& pos : positions)
+        {
+            const int pr = processor.getKitCymbalPreset (pos.kitCymbal);
+            if (pr < 0)
+                continue;
+            processor.setSelectedKitCymbal (pos.kitCymbal);
+            for (const int w : { 960, 1104, 1536 })
+            {
+                auto c = open (Content::cymbalPage, drumOf ("tom3"), w);
+                c->content().refresh();
+                const auto stem = juce::String ("cymbal-lod-") + cymbalis::kPresets[(size_t) pr].id + "-" + juce::String (w);
+                save (*c, dir.getChildFile (stem + ".png"));
+                save2x (*c, dir.getChildFile (stem + "-2x.png"));
+            }
+        }
+        processor.setSelectedKitCymbal (0);
         if (argc > 2 && juce::String (argv[2]) == "kit-cymbals")
             return failures == 0 ? 0 : 1;
     }

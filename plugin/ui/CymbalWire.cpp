@@ -106,42 +106,66 @@ std::shared_ptr<const cw::Geometry> cymbalGeometry (const cymbalis::ui::CymbalSh
     return built.back();
 }
 
-// The mesh lines kept: all, or thinned (every other ring row and spoke column of the 1-unit lines, by
-// their order; the 2-unit lines, the rim and the bell ring, all kept).
-KitCymbalWire::Mesh KitCymbalWire::meshFor (const cw::Geometry& g, bool thin)
+namespace
 {
-    Mesh m;
-    const int ns = (int) g.lineIndices.size() / 2, nv = g.numVertices();
-    const bool dented = ! g.vertexRadial.empty();
-    const auto row = [&] (std::uint32_t v) { return dented ? (int) g.vertexRadial[v] : (int) v / cw::kSamples; };
-    const auto col = [&] (std::uint32_t v) { return dented ? (int) g.vertexAngle[v] : (int) v % cw::kSamples; };
-    std::vector<int> rows, cols;
-    if (thin)
-        for (int k = 0; 2 * k < g.numThinIndices; ++k)
-        {
-            const auto a = g.lineIndices[(size_t) (2 * k)], b = g.lineIndices[(size_t) (2 * k + 1)];
-            if (row (a) == row (b))
-                rows.push_back (row (a));
-            else if (col (a) == col (b))
-                cols.push_back (col (a));
-        }
+// A mesh vertex's ring (its radius's index) and spoke (its angle's index).
+int rowOf (const cw::Geometry& g, std::uint32_t v)
+{
+    return ! g.vertexRadial.empty() ? (int) g.vertexRadial[v] : (int) v / cw::kSamples;
+}
+int colOf (const cw::Geometry& g, std::uint32_t v)
+{
+    return ! g.vertexAngle.empty() ? (int) g.vertexAngle[v] : (int) v % cw::kSamples;
+}
+// The rings and spokes of the mesh's 1-unit lines, in order: the rings of the segments along a
+// ring, the spokes of those along a spoke.
+void ringsAndSpokes (const cw::Geometry& g, std::vector<int>& rows, std::vector<int>& cols)
+{
+    rows.clear();
+    cols.clear();
+    for (int k = 0; 2 * k < g.numThinIndices; ++k)
+    {
+        const auto a = g.lineIndices[(size_t) (2 * k)], b = g.lineIndices[(size_t) (2 * k + 1)];
+        if (rowOf (g, a) == rowOf (g, b))
+            rows.push_back (rowOf (g, a));
+        else if (colOf (g, a) == colOf (g, b))
+            cols.push_back (colOf (g, a));
+    }
     for (auto* v : { &rows, &cols })
     {
         std::sort (v->begin(), v->end());
         v->erase (std::unique (v->begin(), v->end()), v->end());
     }
+}
+double median (std::vector<double> v)
+{
+    if (v.empty())
+        return 0.0;
+    std::nth_element (v.begin(), v.begin() + (std::ptrdiff_t) (v.size() / 2), v.end());
+    return v[v.size() / 2];
+}
+} // namespace
+
+// The mesh lines kept: every detail.rings-th ring and detail.spokes-th spoke of the 1-unit lines, by
+// their order (1: all); the 2-unit lines (the rim and the bell ring) all.
+KitCymbalWire::Mesh KitCymbalWire::meshFor (const cw::Geometry& g, Detail detail)
+{
+    Mesh m;
+    const int ns = (int) g.lineIndices.size() / 2, nv = g.numVertices();
+    std::vector<int> rows, cols;
+    ringsAndSpokes (g, rows, cols);
     const auto rank = [] (const std::vector<int>& v, int x) { return (int) (std::lower_bound (v.begin(), v.end(), x) - v.begin()); };
-    std::vector<bool> used ((size_t) nv, ! thin);
+    std::vector<bool> used ((size_t) nv, false);
     for (int k = 0; k < ns; ++k)
     {
         const auto a = g.lineIndices[(size_t) (2 * k)], b = g.lineIndices[(size_t) (2 * k + 1)];
         bool keep = true;
-        if (thin && 2 * k < g.numThinIndices)
+        if (2 * k < g.numThinIndices)
         {
-            if (row (a) == row (b))
-                keep = rank (rows, row (a)) % 2 == 0;
-            else if (col (a) == col (b))
-                keep = rank (cols, col (a)) % 2 == 0;
+            if (rowOf (g, a) == rowOf (g, b))
+                keep = rank (rows, rowOf (g, a)) % detail.rings == 0;
+            else if (colOf (g, a) == colOf (g, b))
+                keep = rank (cols, colOf (g, a)) % detail.spokes == 0;
         }
         if (! keep)
             continue;
@@ -154,15 +178,77 @@ KitCymbalWire::Mesh KitCymbalWire::meshFor (const cw::Geometry& g, bool thin)
     return m;
 }
 
-KitCymbalWire::KitCymbalWire (const CymbalPosition& position, int preset, const Camera& camIn, bool thin) : presetIndex (preset), cam (camIn)
+// The gaps on screen (design units) between neighbouring rings and spokes of the mesh's 1-unit
+// lines at rest: the median of each two neighbouring rings' mean distance apart (16 angles round);
+// the median of each two neighbouring spokes' distance apart at the radius that halves the
+// cymbal's area (1 / sqrt 2: the spokes close in toward the bell).
+KitCymbalWire::Gaps KitCymbalWire::gapsOf (const cw::Geometry& g) const
+{
+    std::vector<int> rows, cols;
+    ringsAndSpokes (g, rows, cols);
+    const bool dented = ! g.vertexRadial.empty();
+    const auto radius = [&] (int row) { return dented ? g.fineR[(size_t) row] : g.rings[(size_t) row]; };
+    const auto at = [&] (double r, double theta) {
+        return cam.project (place.world (r * std::cos (theta), r * std::sin (theta), g.restHeight (r)));
+    };
+    const auto dist = [] (Pt a, Pt b) { return std::hypot ((double) (a.x - b.x), (double) (a.y - b.y)); };
+    Gaps gaps;
+    std::vector<double> d;
+    for (size_t i = 1; i < rows.size(); ++i)
+    {
+        double sum = 0.0;
+        for (int j = 0; j < 16; ++j)
+        {
+            const double theta = 2.0 * kPi * j / 16.0;
+            sum += dist (at (radius (rows[i - 1]), theta), at (radius (rows[i]), theta));
+        }
+        d.push_back (sum / 16.0);
+    }
+    gaps.ring = median (d);
+    d.clear();
+    const double rs = 1.0 / std::sqrt (2.0);
+    for (size_t i = 0; i < cols.size(); ++i)
+    {
+        const int a = cols[i], b = i + 1 < cols.size() ? cols[i + 1] : cols[0] + g.around;
+        d.push_back (dist (at (rs, 2.0 * kPi * a / g.around), at (rs, 2.0 * kPi * b / g.around)));
+    }
+    gaps.spoke = median (d);
+    return gaps;
+}
+
+bool KitCymbalWire::setDetail (double pxPerUnit)
+{
+    const auto detailFor = [pxPerUnit] (const Gaps& gp) {
+        const auto stride = [pxPerUnit] (double gap) {
+            const double px = gap * pxPerUnit;
+            return px >= kMeshMinGapPx || px <= 0.0 ? 1 : (int) std::ceil (kMeshMinGapPx / px - 1.0e-9);
+        };
+        return Detail { stride (gp.ring), stride (gp.spoke) };
+    };
+    const Detail t = detailFor (topGaps), l = detailFor (lowerGaps);
+    if (t == topDetail && (lower == nullptr || l == lowerDetail))
+        return false;
+    topDetail = t;
+    topMesh = meshFor (*top, t);
+    if (lower != nullptr)
+    {
+        lowerDetail = l;
+        lowerMesh = meshFor (*lower, l);
+        lowerLines.clear();
+        addLines (*lower, lowerMesh, lowerFrame, lowerLines);
+    }
+    return true;
+}
+
+KitCymbalWire::KitCymbalWire (const CymbalPosition& position, int preset, const Camera& camIn) : presetIndex (preset), cam (camIn)
 {
     const auto& shape = *cymbalis::kPresets[(size_t) preset].shape;
     top = cymbalGeometry (shape);
-    topMesh = meshFor (*top, thin);
+    topMesh = meshFor (*top, topDetail);
     if (shape.lower != nullptr)
     {
         lower = cymbalGeometry (*shape.lower);
-        lowerMesh = meshFor (*lower, thin);
+        lowerMesh = meshFor (*lower, lowerDetail);
     }
 
     // its frame: the axis given, X across the view (as near the screen's right as it can be), Y
@@ -176,6 +262,9 @@ KitCymbalWire::KitCymbalWire (const CymbalPosition& position, int preset, const 
     place.ey = cross (place.ex, place.ez);
     depthInOrder = cam.depth (position.centre) + position.depthBias;
     pxPerR = std::abs (cam.project (place.world (1, 0, 0)).x - cam.project (place.world (-1, 0, 0)).x) * 0.5;
+    topGaps = gapsOf (*top);
+    if (lower != nullptr)
+        lowerGaps = gapsOf (*lower);
 
     frame.resize (*top);
     disp.assign ((size_t) top->numVertices(), 0.0f);

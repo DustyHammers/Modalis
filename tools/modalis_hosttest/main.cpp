@@ -1439,6 +1439,34 @@ void kitCymbalChecks()
         h.p->setKitCymbalOn(kHatKit, true);
     }
     {
+        // the level of detail: at each of the editor's sizes from 960 x 640 at 1x to 1536 x 1024 on
+        // Retina, every cymbal's kept rings and spokes about 2 device pixels apart or more, and as
+        // many kept as that allows; the full mesh at 1536 x 1024 on Retina
+        bool spaced = true, full = true;
+        juce::String bad;
+        for (const auto& pos : positions)
+        {
+            wire::KitCymbalWire w(pos, h.p->getKitCymbalPreset(pos.kitCymbal), wire::kitCamera());
+            for (const double px : { 960.0 / 1536.0, 1104.0 / 1536.0, 1.0, 2.0 * 960.0 / 1536.0, 2.0 * 1104.0 / 1536.0, 2.0 })
+            {
+                w.setDetail(px);
+                const auto fits = [&](double gap, int n) {
+                    const bool apart = gap * n * px >= wire::kMeshMinGapPx - 1.0e-9;
+                    const bool fewest = n == 1 || gap * (n - 1) * px < wire::kMeshMinGapPx;
+                    return apart && fewest;
+                };
+                if (! fits(w.ringGap(), w.ringStride()) || ! fits(w.spokeGap(), w.spokeStride()))
+                {
+                    spaced = false;
+                    bad << " " << pos.name << " at " << juce::String(px, 2);
+                }
+                if (px > 1.99 && (w.ringStride() != 1 || w.spokeStride() != 1)) full = false;
+            }
+        }
+        check(spaced, "level of detail: at every size, 960 x 640 at 1x to 1536 x 1024 on Retina, each cymbal's rings and spokes kept about 2 device pixels apart or more, as many as that allows" + bad);
+        check(full, "level of detail: the full mesh at 1536 x 1024 on Retina");
+    }
+    {
         // the moving drums and cymbals drawn at once on the drawing threads: the same frame as drawn
         // one after another on the message thread (every cymbal and four drums moving, at 2x)
         const auto drumOf = [](const char* key) {

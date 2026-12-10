@@ -78,15 +78,17 @@ struct CymbalDrawing
 // One kit cymbal at its position: its preset's geometry and the frames it is evaluated into. The
 // hits are Cymbalis's (makeHit), from the processor's cymbal hit events; the hats' opening is the
 // pedal's smoothed openness.
-// Whether the kit cymbals' meshes are thinned at the kit's size (every other ring and spoke, as the
-// octobans draw; the rim and bell lines kept). Off (Kris, 2026-12-09): the full mesh, as the
-// approved mockups (docs/UI.md, "The KIT page's cymbals").
-constexpr bool kThinKitCymbals = false;
+// The level of detail (docs/UI.md, "The KIT page's cymbals"): the mesh's rings and spokes (its
+// 1-unit lines) drawn every n-th, n the smallest that keeps neighbouring lines about this many
+// device pixels apart or more on average (Cymbalis's own view's density); the rim, the bell ring
+// and the surface lines always. Where they already are, the full mesh.
+constexpr double kMeshMinGapPx = 2.0;
 
 class KitCymbalWire
 {
 public:
-    KitCymbalWire (const CymbalPosition& position, int preset, const Camera& cam, bool thin = kThinKitCymbals);
+    // Drawn with the full mesh until setDetail says otherwise.
+    KitCymbalWire (const CymbalPosition& position, int preset, const Camera& cam);
 
     int preset() const noexcept { return presetIndex; }
     bool hiHat() const noexcept { return lower != nullptr; }
@@ -105,6 +107,18 @@ public:
     // The box (design units) the cymbal can reach while it moves (the wobble, the hats' lift, the
     // flashes and their bloom).
     void reach (float& x0, float& y0, float& x1, float& y1) const noexcept;
+
+    // The mesh for drawing at `pxPerUnit` device pixels per design unit (kMeshMinGapPx); returns
+    // whether it changed. Its rings and spokes kept: every ringStride-th and spokeStride-th (1: all);
+    // the gaps between neighbouring rings and spokes at rest, design units (the median of the
+    // rings' and of the spokes' at the rim; the top cymbal's).
+    bool setDetail (double pxPerUnit);
+    int ringStride() const noexcept { return topDetail.rings; }
+    int spokeStride() const noexcept { return topDetail.spokes; }
+    double ringGap() const noexcept { return topGaps.ring; }
+    double spokeGap() const noexcept { return topGaps.spoke; }
+    // The mesh's lines drawn (the 1-unit and 2-unit lines, both cymbals of the hats), for the tools.
+    size_t meshSegments() const noexcept { return topMesh.segments.size() + lowerMesh.segments.size(); }
 
 private:
     int presetIndex;
@@ -131,8 +145,20 @@ private:
     };
     Mesh topMesh, lowerMesh;
     std::vector<Segment> lowerLines; // the hats' bottom cymbal never moves: its lines once
+    struct Detail
+    {
+        int rings = 1, spokes = 1;
+        bool operator== (const Detail& o) const noexcept { return rings == o.rings && spokes == o.spokes; }
+    };
+    struct Gaps
+    {
+        double ring = 0, spoke = 0; // design units
+    };
+    Detail topDetail, lowerDetail;
+    Gaps topGaps, lowerGaps;
 
-    static Mesh meshFor (const cymbalis::ui::wire::Geometry& g, bool thin);
+    static Mesh meshFor (const cymbalis::ui::wire::Geometry& g, Detail detail);
+    Gaps gapsOf (const cymbalis::ui::wire::Geometry& g) const;
     void addLines (const cymbalis::ui::wire::Geometry& g, const Mesh& mesh, const cymbalis::ui::wire::Frame& f, std::vector<Segment>& out);
     std::vector<Pt> rimOutline (const cymbalis::ui::wire::Geometry& g, const cymbalis::ui::wire::Frame& f) const;
 };

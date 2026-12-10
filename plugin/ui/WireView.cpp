@@ -809,6 +809,9 @@ void WireView::build (float scale)
         // the cymbals at their positions (the kit cymbals with a preset, on), at rest or as the hats
         // stand open; the hi-hat's pedal with a position that plays a hi-hat
         makeCymbalWires();
+        for (auto& slot : cymbalSlots) // their meshes for this size (CymbalWire.h, kMeshMinGapPx)
+            if (slot.wire != nullptr)
+                slot.wire->setDetail (builtScale);
         const auto& positions = wire::cymbalPositions();
         for (size_t p = 0; p < cymbalSlots.size(); ++p)
         {
