@@ -42,13 +42,15 @@ inline std::uint8_t clip8 (float v) noexcept
 
 WireView::WireView (const Assets& a, Mode m) : assets (a), mode (m), designArea (area (m))
 {
-    setOpaque (true);
+    // not opaque: where the drawing is only background, the frame is transparent and the editor's
+    // own background shows (see setPixel in WireView.cpp)
+    setOpaque (false);
     setInterceptsMouseClicks (mode == Mode::kit, false);
 }
 
 WireView::WireView (const Assets& a, juce::Rectangle<int> areaIn) : assets (a), mode (Mode::small), designArea (areaIn), placed (true)
 {
-    setOpaque (true);
+    setOpaque (false);
     setInterceptsMouseClicks (false, false);
 }
 
@@ -973,6 +975,7 @@ void WireView::build (float scale)
                                     juce::AffineTransform::translation ((float) -designArea.getX(), (float) -designArea.getY()).scaled (builtScale));
     }
     base.assign ((size_t) pw * (size_t) ph * 3, 0);
+    bgRGB.assign ((size_t) pw * (size_t) ph * 3, 0);
     {
         const juce::Image::BitmapData src (bg, juce::Image::BitmapData::readOnly);
         // the hats: the kit's lines and the background over their box, apart
@@ -1003,6 +1006,10 @@ void WireView::build (float scale)
                 const auto* b = reinterpret_cast<const juce::PixelARGB*> (src.getPixelPointer (x, y));
                 const float* c = canvas.pixel (x, y);
                 std::uint8_t* s = base.data() + 3 * ((size_t) y * (size_t) pw + (size_t) x);
+                std::uint8_t* bgp = bgRGB.data() + 3 * ((size_t) y * (size_t) pw + (size_t) x);
+                bgp[0] = b->getRed();
+                bgp[1] = b->getGreen();
+                bgp[2] = b->getBlue();
                 s[0] = std::max (b->getRed(), clip8 (c[0]));
                 s[1] = std::max (b->getGreen(), clip8 (c[1]));
                 s[2] = std::max (b->getBlue(), clip8 (c[2]));
@@ -1117,6 +1124,30 @@ void WireView::applySelection()
     stillMs = juce::Time::getMillisecondCounterHiRes() - t0;
 }
 
+// A pixel of `frame`: the view's copy of the editor's background is never shown. Where the drawing
+// there is just that background, the pixel is left transparent and the editor's own background (drawn
+// by the editor, scaled its own way) shows through; elsewhere it is the drawing, opaque. The two
+// backgrounds can differ by a level or two (two resamplings), and an opaque copy showed that as a
+// seam along the view's edges at some editor sizes (Kris, 2026-12-09). With this the copy only ever
+// sits under drawn lines, never along a straight edge.
+static inline void setPixel (std::uint8_t* p, std::uint8_t r, std::uint8_t gr, std::uint8_t b, const std::uint8_t* bg)
+{
+    auto* q = reinterpret_cast<juce::PixelARGB*> (p);
+    if (r == bg[0] && gr == bg[1] && b == bg[2])
+        q->setARGB (0, 0, 0, 0);
+    else
+        q->setARGB (255, r, gr, b);
+}
+
+// The brighter of a frame pixel and a drawn colour; a transparent pixel stands for the background.
+static inline void maxPixel (std::uint8_t* p, std::uint8_t r, std::uint8_t gr, std::uint8_t b, const std::uint8_t* bg)
+{
+    auto* q = reinterpret_cast<juce::PixelARGB*> (p);
+    const bool clear = q->getAlpha() == 0;
+    const std::uint8_t r0 = clear ? bg[0] : q->getRed(), g0 = clear ? bg[1] : q->getGreen(), b0 = clear ? bg[2] : q->getBlue();
+    setPixel (p, std::max (r0, r), std::max (g0, gr), std::max (b0, b), bg);
+}
+
 void WireView::restore (juce::Rectangle<int> b)
 {
     b = b.getIntersection ({ 0, 0, pw, ph });
@@ -1125,10 +1156,12 @@ void WireView::restore (juce::Rectangle<int> b)
     juce::Image::BitmapData dst (frame, b.getX(), b.getY(), b.getWidth(), b.getHeight(), juce::Image::BitmapData::writeOnly);
     for (int y = 0; y < b.getHeight(); ++y)
     {
-        const std::uint8_t* s = still.data() + 3 * ((size_t) (y + b.getY()) * (size_t) pw + (size_t) b.getX());
+        const size_t o0 = 3 * ((size_t) (y + b.getY()) * (size_t) pw + (size_t) b.getX());
+        const std::uint8_t* s = still.data() + o0;
+        const std::uint8_t* g = bgRGB.data() + o0;
         auto* p = dst.getLinePointer (y);
-        for (int x = 0; x < b.getWidth(); ++x, s += 3, p += dst.pixelStride)
-            reinterpret_cast<juce::PixelARGB*> (p)->setARGB (255, s[0], s[1], s[2]);
+        for (int x = 0; x < b.getWidth(); ++x, s += 3, g += 3, p += dst.pixelStride)
+            setPixel (p, s[0], s[1], s[2], g);
     }
 }
 
@@ -1189,20 +1222,20 @@ juce::Rectangle<int> WireView::blendHead (size_t i, const HeadWork& w, bool from
         if (fromStill)
         {
             // the still drawing and the head in one pass (one moving head: the DRUM page)
-            const std::uint8_t* s = still.data() + 3 * ((size_t) (y + b.getY()) * (size_t) pw + (size_t) b.getX());
-            for (int x = 0; x < b.getWidth(); ++x, p += dst.pixelStride, c += 3, s += 3)
-                reinterpret_cast<juce::PixelARGB*> (p)->setARGB (255, std::max (s[0], clip8 (c[0])), std::max (s[1], clip8 (c[1])),
-                                                                 std::max (s[2], clip8 (c[2])));
+            const size_t o0 = 3 * ((size_t) (y + b.getY()) * (size_t) pw + (size_t) b.getX());
+            const std::uint8_t* s = still.data() + o0;
+            const std::uint8_t* g = bgRGB.data() + o0;
+            for (int x = 0; x < b.getWidth(); ++x, p += dst.pixelStride, c += 3, s += 3, g += 3)
+                setPixel (p, std::max (s[0], clip8 (c[0])), std::max (s[1], clip8 (c[1])), std::max (s[2], clip8 (c[2])), g);
             continue;
         }
-        for (int x = 0; x < b.getWidth(); ++x, p += dst.pixelStride, c += 3)
+        const std::uint8_t* g = bgRGB.data() + 3 * ((size_t) (y + b.getY()) * (size_t) pw + (size_t) b.getX());
+        for (int x = 0; x < b.getWidth(); ++x, p += dst.pixelStride, c += 3, g += 3)
         {
             if (c[0] < 0.5f && c[1] < 0.5f && c[2] < 0.5f)
                 continue;
             const float k = keepRow != nullptr ? keepRow[x] : 1.0f;
-            auto* q = reinterpret_cast<juce::PixelARGB*> (p);
-            q->setARGB (255, std::max (q->getRed(), clip8 (c[0] * k)), std::max (q->getGreen(), clip8 (c[1] * k)),
-                        std::max (q->getBlue(), clip8 (c[2] * k)));
+            maxPixel (p, clip8 (c[0] * k), clip8 (c[1] * k), clip8 (c[2] * k), g);
         }
     }
     return b;
@@ -1376,14 +1409,13 @@ void WireView::drawPedal (size_t i, double swing)
         auto* p = dst.getLinePointer (y);
         const float* keepRow = it.pedalKeep.data() + (size_t) y * (size_t) b.getWidth();
         const float* c = canvas.pixel (0, y);
-        for (int x = 0; x < b.getWidth(); ++x, p += dst.pixelStride, c += 3)
+        const std::uint8_t* g = bgRGB.data() + 3 * ((size_t) (y + b.getY()) * (size_t) pw + (size_t) b.getX());
+        for (int x = 0; x < b.getWidth(); ++x, p += dst.pixelStride, c += 3, g += 3)
         {
             if (c[0] < 0.5f && c[1] < 0.5f && c[2] < 0.5f)
                 continue;
-            auto* q = reinterpret_cast<juce::PixelARGB*> (p);
             const float k = keepRow[x];
-            q->setARGB (255, std::max (q->getRed(), clip8 (c[0] * k)), std::max (q->getGreen(), clip8 (c[1] * k)),
-                        std::max (q->getBlue(), clip8 (c[2] * k)));
+            maxPixel (p, clip8 (c[0] * k), clip8 (c[1] * k), clip8 (c[2] * k), g);
         }
     }
     it.pedalDrawn = swing;
