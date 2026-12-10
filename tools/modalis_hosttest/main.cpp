@@ -1260,6 +1260,46 @@ void cymbalTabChecks()
         c.showPage(Content::cymbalPage);
     }
     {
+        // the DRUM box's list (mockup Modalis_DRUM_dropdown_groups, Kris 2026-12-10): the drums by kind,
+        // SNARE DRUMS, BASS DRUMS, TOMS, PERCUSSION; every line choosable, choosing that drum
+        c.showPage(Content::drumPage);
+        c.refresh();
+        const std::vector<std::vector<const char*>> kinds { { "snare1", "snare4" }, { "kick1", "kick2" },
+                                                            { "tom1", "tom2", "tom3", "tom4", "tom5", "tom6" },
+                                                            { "octo1", "octo2", "octo3", "octo4", "gong" } };
+        std::vector<std::pair<int, int>> lines; // drum, ink
+        int y = 0;
+        size_t listed = 0;
+        for (size_t g = 0; g < kinds.size(); ++g)
+        {
+            if (g > 0) y += 19;
+            y += g == 0 ? 17 : 13;
+            y += 28;
+            for (const char* key : kinds[g]) { lines.push_back({ drumIndex(key), y }); y += 32; ++listed; }
+            y -= 32;
+        }
+        const int listH = y + 26;
+        bool shape = true, picks = true;
+        juce::String bad;
+        for (const auto& [d, ink] : lines)
+        {
+            clickAt(c, { 174, 373 }); // the DRUM box
+            auto* list = c.popupForTest();
+            const bool ok = list != nullptr && list->getBounds() == juce::Rectangle<int>(36, 406, 277, listH);
+            if (! ok) { bad << " not open or at " << (list != nullptr ? list->getBounds().toString() : juce::String("-")); shape = false; break; }
+            clickAt(c, { 120, 406 + ink + 5 });
+            c.refresh();
+            const bool chose = h.p->selectedDrum() == d && c.popupForTest() == nullptr;
+            if (! chose) bad << " " << kDrums[(size_t) d].key;
+            picks = picks && chose;
+        }
+        check(listed == kDrums.size() && listH == 603 && shape,
+              "the DRUM box opens the drums by kind below it (36,406, 277 x 603, as the mockup): all " + juce::String((int) kDrums.size()) + bad);
+        check(picks, "each line of the DRUM list selects its drum and closes the list" + bad);
+        c.showPage(Content::cymbalPage);
+        c.refresh();
+    }
+    {
         // the CYMBAL box's list (mockup Modalis_CYMBAL_dropdown_all): every preset under its type's
         // header; the kit cymbal's own type choosable, each line choosing its own; the other types'
         // lines do nothing (like replaces like)
