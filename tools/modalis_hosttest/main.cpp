@@ -287,6 +287,108 @@ juce::MemoryBlock editedSession(TympanisProcessor& p, const std::function<void(j
 // The kit builder's engine (Kit::init with a list of instances): the list 0 .. N-1 is the kit as
 // before, bit for bit; a model listed twice gives two drums of their own (each rings on its own;
 // with different salts their hit variation differs).
+// The kit builder's drum slots (Kris, 2026-12-10): the default kit as today's 15 drums; drums
+// added, duplicated, replaced and removed; their rows, notes and settings; the session.
+void kitSlotChecks()
+{
+    std::cout << "Kit slots\n";
+    Host h(44100, 256);
+    auto& p = *h.p;
+    {
+        bool same = p.drumCount() == 15 && p.rows().size() == kRows.size();
+        for (size_t d = 0; d < kDrums.size() && same; ++d)
+            same = p.drumActive((int) d) && juce::String(p.drumInfo((int) d).key) == kDrums[d].key && juce::String(p.drumInfo((int) d).name) == kDrums[d].name;
+        for (size_t r = 0; r < kRows.size() && same; ++r)
+            same = juce::String(p.rows()[r].id) == kRows[r].id && p.rows()[r].drum == kRows[r].drum && p.rows()[r].art == kRows[r].art
+                   && p.getRowNote((int) r) == kRows[r].defaultNote;
+        check(same && ! p.drumActive(15), "the default kit: today's 15 drums in slots 1-15 under their keys, the rows as kRows with their notes");
+    }
+    // the 8" tom added: slot 16, key drum16, a head and a rim shot on the next free notes (65, 66), its settings
+    const int t8 = p.addDrum("tom8");
+    {
+        int head = -1, rim = -1;
+        for (size_t r = 0; r < p.rows().size(); ++r)
+            if (p.rows()[r].drum == t8) (p.rows()[r].art == tympanis::Art::Head ? head : rim) = (int) r;
+        auto* size = p.parameter("drum16_size");
+        const bool range = size != nullptr && std::abs(size->convertFrom0to1(0.0f) - 5.0f) < 1e-4f && std::abs(size->convertFrom0to1(1.0f) - 7.0f) < 1e-4f
+                           && std::abs(size->convertFrom0to1(size->getDefaultValue()) - 7.0f) < 1e-4f;
+        check(t8 == 15 && juce::String(p.drumInfo(t8).key) == "drum16" && p.drumCount() == 16 && head >= 0 && rim >= 0
+                  && p.getRowNote(head) == 65 && p.getRowNote(rim) == 66 && range && p.parameter("drum16_tune") != nullptr && p.getParameters().size() == 2,
+              "the 8\" tom added: slot 16 (drum16), its head on 65 and rim shot on 66 (free on channel 10), its own settings, Size 5 .. 7 (7\"); still 2 host parameters");
+        const auto y8 = h.play({ { 10, 65, 110 } }, 22050, 256);
+        const auto y10 = h.play({ { 10, 50, 110 } }, 22050, 256);    // Tom 1, the 10" it comes from
+        check(peak(y8) > 0.01 && peak(y10) > 0.01 && y8 != y10, "the 8\" tom plays on its note, not as Tom 1 does");
+    }
+    // a duplicate: a 13" tom of its own, tuned on its own
+    if (auto* t = p.parameter("tom3_tune")) t->setValueNotifyingHost(t->convertTo0to1(1.5f));
+    const int dup = p.duplicateDrum(6);
+    {
+        auto* tu = p.parameter(juce::String(p.drumInfo(dup).key) + "_tune");
+        const bool copied = tu != nullptr && std::abs(tu->convertFrom0to1(tu->getValue()) - 1.5f) < 1e-3f;
+        if (tu != nullptr) tu->setValueNotifyingHost(tu->convertTo0to1(-2.0f));
+        auto* orig = p.parameter("tom3_tune");
+        check(dup == 16 && copied && orig != nullptr && std::abs(orig->convertFrom0to1(orig->getValue()) - 1.5f) < 1e-3f,
+              "Tom 3 duplicated: a second 13\" (slot 17) with Tom 3's settings, then tuned on its own");
+    }
+    // Tom 1 replaced by an 8": its key, name rule and notes kept, its settings its new type's
+    {
+        const int noteBefore = p.getRowNote(8);   // kRows: Tom 1's head
+        const bool ok = p.replaceDrum(4, "tom8");
+        auto* size = p.parameter("tom1_size");
+        int head = -1;
+        for (size_t r = 0; r < p.rows().size(); ++r)
+            if (p.rows()[r].drum == 4 && p.rows()[r].art == tympanis::Art::Head) head = (int) r;
+        check(ok && juce::String(p.drumInfo(4).key) == "tom1" && juce::String(p.drumInfo(4).name) == "Tom 8\"" && head >= 0 && p.getRowNote(head) == noteBefore
+                  && size != nullptr && std::abs(size->convertFrom0to1(1.0f) - 7.0f) < 1e-4f,
+              "Tom 1 replaced by an 8\" tom: its key (tom1) and notes kept, named after its type, its Size 5 .. 7");
+    }
+    // Floor Tom 2 removed: its rows gone, its note silent, its settings gone
+    {
+        p.removeDrum(9);
+        bool rowsGone = true;
+        for (const auto& r : p.rows()) rowsGone = rowsGone && r.drum != 9;
+        const auto y = h.play({ { 10, 41, 120 } }, 8820, 256);
+        check(! p.drumActive(9) && rowsGone && peak(y) < 1e-6 && p.parameter("tom6_tune") == nullptr && p.drumCount() == 16,
+              "Floor Tom 2 removed: its rows gone, its note (41) silent, its settings gone");
+    }
+    // the session keeps the kit
+    {
+        juce::MemoryBlock mb;
+        p.getStateInformation(mb);
+        Host b(44100, 256);
+        b.p->setStateInformation(mb.getData(), (int) mb.getSize());
+        bool same = b.p->drumCount() == p.drumCount() && b.p->rows().size() == p.rows().size();
+        for (int d = 0; d < tympanis::kMaxDrums && same; ++d)
+            same = b.p->drumActive(d) == p.drumActive(d)
+                   && (! p.drumActive(d) || (juce::String(b.p->drumInfo(d).key) == p.drumInfo(d).key && juce::String(b.p->drumInfo(d).type) == p.drumInfo(d).type
+                                              && juce::String(b.p->drumInfo(d).name) == p.drumInfo(d).name));
+        for (size_t r = 0; r < p.rows().size() && same; ++r) same = b.p->getRowNote((int) r) == p.getRowNote((int) r);
+        auto* tu = b.p->parameter(juce::String(p.drumInfo(dup).key) + "_tune");
+        check(same && tu != nullptr && std::abs(tu->convertFrom0to1(tu->getValue()) + 2.0f) < 1e-3f,
+              "the session keeps the kit: every drum's slot, key, type and name, the rows' notes, an added drum's settings");
+        juce::MemoryBlock mb2;
+        b.p->getStateInformation(mb2);
+        check(mb == mb2, "the session saved again is the same");
+    }
+    {
+        // a session from before the kit builder (no Drums part): the default kit
+        juce::MemoryBlock mb;
+        p.getStateInformation(mb);
+        auto xml = juce::AudioProcessor::getXmlFromBinary(mb.getData(), (int) mb.getSize());
+        auto root = juce::ValueTree::fromXml(*xml);
+        root.removeChild(root.getChildWithName("Drums"), nullptr);
+        juce::MemoryBlock old;
+        p.copyXmlToBinary(*root.createXml(), old);
+        Host b(44100, 256);
+        b.p->addDrum("floor12");
+        b.p->setStateInformation(old.getData(), (int) old.getSize());
+        check(b.p->drumCount() == 15 && b.p->rows().size() == kRows.size(), "a session from before the kit builder opens the default kit");
+    }
+    p.resetKit();
+    check(p.drumCount() == 15 && p.rows().size() == kRows.size() && p.parameter("tom6_tune") != nullptr && p.parameter("drum16_tune") == nullptr,
+          "resetKit: the default kit again");
+}
+
 void engineInstanceChecks()
 {
     std::cout << "Engine instances\n";
@@ -3346,6 +3448,7 @@ int runChecks()
         }
     }
     engineInstanceChecks();
+    kitSlotChecks();
     cymbalChecks();
     cymbalHitChecks();
     cymbalMapChecks();

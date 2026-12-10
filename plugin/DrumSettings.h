@@ -9,7 +9,9 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <algorithm>
 #include <atomic>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <vector>
@@ -17,28 +19,49 @@
 namespace tympanis
 {
 
-// A float setting: AudioParameterFloat (its range and text), its value mirrored for the audio thread.
-class SettingFloat final : public juce::AudioParameterFloat
+// A float setting: AudioParameterFloat (its range and text), its value mirrored for the audio
+// thread exactly as AudioProcessorValueTreeState mirrored a host parameter's: from the normalised
+// value each change sends (listeners), denormalised and snapped to the range's steps; at first,
+// its default so. (Mirroring the stored value instead differs by a rounding on a skewed range.)
+class SettingFloat final : public juce::AudioParameterFloat, private juce::AudioProcessorParameter::Listener
 {
 public:
     using juce::AudioParameterFloat::AudioParameterFloat;
+    ~SettingFloat() override { removeListener(this); }
     std::atomic<float> raw { 0.0f };
-    void sync() { raw.store(get()); }
+    void sync()
+    {
+        // as AudioProcessorValueTreeState starts: the normalised default through the range (not
+        // snapped: a skewed range's 1 is 0.99999994, as the drums played as host parameters)
+        raw.store(getNormalisableRange().convertFrom0to1(static_cast<const juce::AudioProcessorParameter&>(*this).getDefaultValue()));
+        addListener(this);
+    }
 
 private:
-    void valueChanged(float v) override { raw.store(v); }
+    // a change as AudioProcessorValueTreeState follows it: the value now, denormalised and snapped
+    void parameterValueChanged(int, float) override { raw.store(convertFrom0to1(static_cast<const juce::AudioProcessorParameter&>(*this).getValue())); }
+    void parameterGestureChanged(int, bool) override {}
 };
 
-// An on/off setting: AudioParameterBool, its value (0 or 1) mirrored for the audio thread.
-class SettingBool final : public juce::AudioParameterBool
+// An on/off setting: AudioParameterBool, its value (0 or 1) mirrored for the audio thread as above.
+class SettingBool final : public juce::AudioParameterBool, private juce::AudioProcessorParameter::Listener
 {
 public:
     using juce::AudioParameterBool::AudioParameterBool;
+    ~SettingBool() override { removeListener(this); }
     std::atomic<float> raw { 0.0f };
-    void sync() { raw.store(get() ? 1.0f : 0.0f); }
+    void sync()
+    {
+        // as AudioProcessorValueTreeState starts: the normalised default through the range (not
+        // snapped: a skewed range's 1 is 0.99999994, as the drums played as host parameters)
+        raw.store(getNormalisableRange().convertFrom0to1(static_cast<const juce::AudioProcessorParameter&>(*this).getDefaultValue()));
+        addListener(this);
+    }
 
 private:
-    void valueChanged(bool v) override { raw.store(v ? 1.0f : 0.0f); }
+    // a change as AudioProcessorValueTreeState follows it: the value now, denormalised and snapped
+    void parameterValueChanged(int, float) override { raw.store(convertFrom0to1(static_cast<const juce::AudioProcessorParameter&>(*this).getValue())); }
+    void parameterGestureChanged(int, bool) override {}
 };
 
 // The drums' settings, found by id. Made on the message thread when the processor is; never
@@ -68,6 +91,15 @@ public:
     }
     // every setting, in the order made (drum by drum)
     const std::vector<juce::RangedAudioParameter*>& all() const noexcept { return order; }
+    // A drum's settings no longer found (its slot deleted, or remade as another type): ids starting
+    // with prefix. The objects stay alive (the audio thread may still hold their atomics until the
+    // kit it plays is swapped), so a removed setting is only forgotten, never freed.
+    void forget(const juce::String& prefix)
+    {
+        for (auto it = byId.begin(); it != byId.end();)
+            it = it->first.startsWith(prefix) ? byId.erase(it) : std::next(it);
+        order.erase(std::remove_if(order.begin(), order.end(), [&](auto* p) { return p->getParameterID().startsWith(prefix); }), order.end());
+    }
 
 private:
     struct Entry

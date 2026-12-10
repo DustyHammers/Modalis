@@ -67,7 +67,24 @@ struct DrumInfo
     // (no Size switch: Size is the shell's depth in inches)
     int enginePic = -1, enginePicOff = -1;
     double depthPicIn = 0;   // the piccolo's shell depth (inches), as drawn
+    // The kit builder (Kris, 2026-12-10). A drum in the kit is a slot holding a drum type: its key is
+    // the slot's own (settings ids, rows), its type the catalog entry it was made from (null: key is
+    // the type, as in the default kit). A type may play its model at another head diameter (playIn >
+    // 0: Drum::setSize, the 18" bass drum's method) with lugs of its own (0: as its model's drum),
+    // and a depth range of its own (below 0: the rule for its kind).
+    const char* type = nullptr;
+    double playIn = 0;
+    int lugs = 0;
+    double depthDownOverride = -1, depthUpOverride = -1;
 };
+
+// A drum's type key (its catalog entry: a kDrums or kExtraDrumTypes key).
+inline std::string_view typeKey(const DrumInfo& d) { return d.type != nullptr ? d.type : d.key; }
+
+// The kit builder's limits (Kris, 2026-12-10): 24 drums and 12 cymbals in one instance.
+constexpr int kMaxDrums = 24;
+// rows per drum: head, rim shot, side stick
+constexpr int kArtsPerDrum = 3;
 
 // The Size parameter is the shell's depth (Kris, 2026-11-25): its default -4 .. +2 inches, in 1" steps.
 // The Snare's Size is its STANDARD / PICCOLO switch instead (Kris, 2026-11-28; enginePic).
@@ -94,10 +111,44 @@ constexpr std::array<DrumInfo, 15> kDrums { {
 // go shallower, 6" (16" to 10").
 inline bool isFloorTom(const DrumInfo& d)
 {
-    return std::string_view(d.key) == "tom5" || std::string_view(d.key) == "tom6";
+    const auto t = typeKey(d);
+    return t == "tom5" || t == "tom6" || t.substr(0, 5) == "floor";
 }
-inline double depthDownIn(const DrumInfo& d) { return isFloorTom(d) ? 8.0 : kDepthDownIn; }
-inline double depthUpIn(const DrumInfo& d) { return isFloorTom(d) ? 0.0 : kDepthUpIn; }
+inline double depthDownIn(const DrumInfo& d) { return d.depthDownOverride >= 0 ? d.depthDownOverride : isFloorTom(d) ? 8.0 : kDepthDownIn; }
+inline double depthUpIn(const DrumInfo& d) { return d.depthUpOverride >= 0 ? d.depthUpOverride : isFloorTom(d) ? 0.0 : kDepthUpIn; }
+
+// The drums the kit builder adds beside the default kit's (Kris, 2026-12-10), each from a recorded
+// model (an engine drum index): the 8" rack tom, Tom 1's 10" model at 8" (8" x 7", 4 lugs, its depth
+// down to 5"; the prototype, render Tom8_*), and the recorded 12", 13" and 14" toms in a floor tom's
+// place (Toms 2-4's models as they are; placed and drawn as the floor toms, only shallower).
+constexpr std::array<DrumInfo, 4> kExtraDrumTypes { {
+    { "tom8", "Tom 8\"", 8, true, 7, true, 6, -1, -1, -1, 0, nullptr, 8.0, 4, 2.0, 0.0 },
+    { "floor12", "Floor Tom 12\"", 12, true, 9, true, 7, -1, -1, -1, 0, nullptr, 0.0, 0, 4.0, 0.0 },
+    { "floor13", "Floor Tom 13\"", 13, true, 10, true, 8, -1, -1, -1, 0, nullptr, 0.0, 0, 4.0, 0.0 },
+    { "floor14", "Floor Tom 14\"", 14, true, 11, true, 9, -1, -1, -1, 0, nullptr, 0.0, 0, 4.0, 0.0 },
+} };
+
+// A drum type by key: a default kit drum's (kDrums) or an added one's (kExtraDrumTypes); null: none.
+inline const DrumInfo* findDrumType(std::string_view key)
+{
+    for (const auto& d : kDrums)
+        if (key == d.key) return &d;
+    for (const auto& d : kExtraDrumTypes)
+        if (key == d.key) return &d;
+    return nullptr;
+}
+
+// The kinds the DRUM list and + ADD group drums by.
+enum class KitKind { bass, snare, rack, floor, percussion };
+inline KitKind drumKind(const DrumInfo& d)
+{
+    const auto t = typeKey(d);
+    if (t.substr(0, 4) == "kick") return KitKind::bass;
+    if (t.substr(0, 5) == "snare") return KitKind::snare;
+    if (isFloorTom(d)) return KitKind::floor;
+    if (t.substr(0, 3) == "tom") return KitKind::rack;
+    return KitKind::percussion;
+}
 
 struct NoteRow
 {
@@ -154,19 +205,22 @@ constexpr std::array<DrumPan, 15> kDefaultPans { {
 
 // The drums with a HOOPS choice of purpleheart wood (Kris, 2026-12-05): the rack and floor toms
 // (not the gong drum or the octobans for now). The Snare's maple wood hoops are its own switch.
-inline bool hasTomWoodHoops(int drum)
+inline bool hasTomWoodHoops(const DrumInfo& d)
 {
-    return std::string_view(kDrums[(size_t) drum].key).substr(0, 3) == "tom";
+    const auto k = drumKind(d);
+    return k == KitKind::rack || k == KitKind::floor;
 }
+inline bool hasTomWoodHoops(int drum) { return hasTomWoodHoops(kDrums[(size_t) drum]); }
 
 // A drum's rim shot row, or -1 (the drums with one: the snares and the toms).
 // Heads (Kris, 2026-12-05): the snares, toms and bass drums choose STANDARD or CALFTONE; the gong drum
 // and the octobans don't.
-inline bool hasHeadChoice(int drum)
+inline bool hasHeadChoice(const DrumInfo& d)
 {
-    const std::string_view key(kDrums[(size_t) drum].key);
-    return key != "gong" && key.substr(0, 4) != "octo";
+    const auto t = typeKey(d);
+    return t != "gong" && t.substr(0, 4) != "octo";
 }
+inline bool hasHeadChoice(int drum) { return hasHeadChoice(kDrums[(size_t) drum]); }
 
 inline int rimRowOf(int drum)
 {

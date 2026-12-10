@@ -32,7 +32,6 @@ double lugShare(const char* key)
 }
 juce::String percentText(float v, int) { return juce::String(juce::roundToInt(v * 100.0f)) + "%"; }
 
-juce::String pid(size_t d, const char* what) { return juce::String(kDrums[d].key) + "_" + what; }
 
 // A MIDI map's format tag and version (docs/PLUGIN.md, "MIDI maps"): 2 since the kit cymbals are in it.
 constexpr const char* kMapFormat = "Modalis MIDI map";
@@ -138,31 +137,30 @@ private:
 
 // Each drum's settings (DrumSettings.h; Kris, 2026-12-10: no longer host parameters), with the ranges,
 // defaults and texts they had as host parameters, under the same ids.
-void TympanisProcessor::makeDrumSettings()
+void TympanisProcessor::makeSlotSettings(size_t d)
 {
     using A = juce::AudioParameterFloatAttributes;
-    for (size_t d = 0; d < kDrums.size(); ++d)
     {
-        const juce::String name(kDrums[d].name);
+        const juce::String name(slots[d].name);
         // Snares On/Off (Kris, 2026-11-26): which of the drum's two models a new hit plays, wires
         // on (default) or off; the Snare and the Popcorn Snare only
-        if (kDrums[d].engineOff >= 0)
+        if (slots[d].engineOff >= 0)
             drumSettings.add(std::make_unique<SettingBool>(juce::ParameterID { pid(d, "snares"), 1 }, name + " Snares", true,
                 juce::AudioParameterBoolAttributes().withStringFromValueFunction([](bool on, int) { return juce::String(on ? "On" : "Off"); })));
         // Snare Wood Hoops (Kris, 2026-11-28, mockups 75-78, render 79 D): die-cast (default) or
         // maple wood hoops; the Snare only, at STANDARD (the piccolo has die-cast hoops). Wood: its
         // cross stick strikes the wood (Drum::setWoodHoops)
-        if (juce::String(kDrums[d].key) == "snare1")
+        if (typeKey(slots[d]) == "snare1")
             drumSettings.add(std::make_unique<SettingBool>(juce::ParameterID { pid(d, "hoops"), 1 }, name + " Wood Hoops", false,
                 juce::AudioParameterBoolAttributes().withStringFromValueFunction([](bool on, int) { return juce::String(on ? "Wood" : "Die-cast"); })));
         // Tom Wood Hoops (Kris, 2026-12-05): die-cast (default) or purpleheart wood hoops on the rack
         // and floor toms; wood: their rim shots strike the wood (Drum::setWoodHoops, kWoodTonePurple)
-        if (hasTomWoodHoops((int) d))
+        if (hasTomWoodHoops(slots[d]))
             drumSettings.add(std::make_unique<SettingBool>(juce::ParameterID { pid(d, "hoops"), 1 }, name + " Wood Hoops", false,
                 juce::AudioParameterBoolAttributes().withStringFromValueFunction([](bool on, int) { return juce::String(on ? "Purpleheart" : "Die-cast"); })));
         // Snare Wire Tension (Kris, 2026-11-26): 0 tight, as recorded (default) .. 1 loose; the
         // wires-on model only
-        if (kDrums[d].engineOff >= 0)
+        if (slots[d].engineOff >= 0)
             drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "wire_tension"), 1 }, name + " Snare Wire Tension",
                 juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.0f));
         drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "tune"), 1 }, name + " Tune",
@@ -173,7 +171,7 @@ void TympanisProcessor::makeDrumSettings()
         decay.setSkewForCentre(1.0f);
         drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "decay"), 1 }, name + " Decay",
             decay, 1.0f, A().withLabel("x")));
-        if (kDrums[d].strikePos)
+        if (slots[d].strikePos)
             drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "strike_pos"), 1 }, name + " Strike Position",
                 juce::NormalisableRange<float>(0.0f, 0.95f, 0.005f), 0.35f));
         else
@@ -183,7 +181,7 @@ void TympanisProcessor::makeDrumSettings()
                 juce::NormalisableRange<float>(-2.0f, 0.0f, 0.25f), 0.0f, A().withLabel("in")));
         // Hit Variation (Kris, 2026-11-29): how far each hit lands from where it is aimed; not on
         // the bass drums (their beater lands in one place). 0.25: as before
-        if (kDrums[d].strikePos)
+        if (slots[d].strikePos)
             drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "hit_variation"), 1 }, name + " Hit Variation",
                 juce::NormalisableRange<float>(0.0f, 1.0f, 0.005f), 0.25f,
                 A().withStringFromValueFunction([](float v, int) { return juce::String(juce::roundToInt(v * 100.0f)) + "%"; })));
@@ -192,17 +190,17 @@ void TympanisProcessor::makeDrumSettings()
         // only (on the other drums it stays, greyed out in the editor, and changes nothing)
         // The Snare's Size is its size switch instead (Kris, 2026-11-28, mockup 91): STANDARD, 14 x 6.5"
         // (the default, as before) or PICCOLO, 14 x 3": which pair of models a new hit plays
-        const float dp = (float) kDrums[d].depthIn;
-        if (kDrums[d].enginePic >= 0)
+        const float dp = (float) slots[d].depthIn;
+        if (slots[d].enginePic >= 0)
             drumSettings.add(std::make_unique<SettingBool>(juce::ParameterID { pid(d, "size"), 1 }, name + " Size", false,
                 juce::AudioParameterBoolAttributes().withStringFromValueFunction([](bool pic, int) { return juce::String(pic ? "Piccolo" : "Standard"); })));
         // the bass drums' Size: the head's diameter, 22" (the default, as recorded) or 18" (Kris, 2026-12-06)
-        else if (! kDrums[d].strikePos)
+        else if (! slots[d].strikePos)
             drumSettings.add(std::make_unique<SettingBool>(juce::ParameterID { pid(d, "size"), 1 }, name + " Size", false,
                 juce::AudioParameterBoolAttributes().withStringFromValueFunction([](bool small, int) { return juce::String(small ? "18\"" : "22\""); })));
         else
             drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "size"), 1 }, name + " Size",
-                juce::NormalisableRange<float>(dp - (float) depthDownIn(kDrums[d]), dp + (float) depthUpIn(kDrums[d]), 1.0f), dp, A().withLabel("in")));
+                juce::NormalisableRange<float>(dp - (float) depthDownIn(slots[d]), dp + (float) depthUpIn(slots[d]), 1.0f), dp, A().withLabel("in")));
         // Shell Resonance (Kris, 2026-11-28; mockup 69): the maple shell ringing in its own modes,
         // 0 off (the default: exactly as before) .. 1 full; 0.5 as heard in render 68
         // (Kit::setShellResonance, Shell.h)
@@ -211,7 +209,7 @@ void TympanisProcessor::makeDrumSettings()
         drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "level"), 1 }, name + " Level",
             levelRange(), 0.0f, A().withLabel("dB").withStringFromValueFunction(dbText)));
         drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "pan"), 1 }, name + " Pan",
-            juce::NormalisableRange<float>(-1.0f, 1.0f, 0.01f), defaultPan(kDrums[d].key)));
+            juce::NormalisableRange<float>(-1.0f, 1.0f, 0.01f), defaultPan(std::string(typeKey(slots[d])).c_str())));
         // (Rim Shots by Velocity, a switch here from 2026-11-29, is the velocity map's rim-shot
         // threshold since 2026-12-06: Kris, the switch removed; a session with it on opens at 120)
         drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "vel_sens"), 1 }, name + " Velocity Sensitivity",
@@ -220,12 +218,12 @@ void TympanisProcessor::makeDrumSettings()
                .withValueFromStringFunction([](const juce::String& s) { return s.retainCharacters("0123456789.-").getFloatValue() / 100.0f; })));
         // Heads (Kris, 2026-12-05): STANDARD, as recorded (the default) or CALFTONE, a calf-style
         // synthetic head (Drum::setCalf); the snares, toms and bass drums (not the gong drum, octobans)
-        if (hasHeadChoice((int) d))
+        if (hasHeadChoice(slots[d]))
             drumSettings.add(std::make_unique<SettingBool>(juce::ParameterID { pid(d, "heads"), 1 }, name + " Heads", false,
             juce::AudioParameterBoolAttributes().withStringFromValueFunction([](bool calf, int) { return juce::String(calf ? "Calftone" : "Standard"); })));
         // Beater (Kris, 2026-12-05): PLASTIC, as recorded (the default) or FELT, a soft fleece
         // beater (Drum::setFeltBeater); the bass drums
-        if (! kDrums[d].strikePos)
+        if (! slots[d].strikePos)
             drumSettings.add(std::make_unique<SettingBool>(juce::ParameterID { pid(d, "beater"), 1 }, name + " Beater", false,
                 juce::AudioParameterBoolAttributes().withStringFromValueFunction([](bool felt, int) { return juce::String(felt ? "Felt" : "Plastic"); })));
     }
@@ -247,32 +245,10 @@ TympanisProcessor::TympanisProcessor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       params(*this, nullptr, "TympanisParams", createLayout())
 {
-    makeDrumSettings();
-    for (size_t d = 0; d < kDrums.size(); ++d)
-    {
-        auto& p = drumParams[d];
-        p.tune = drumSettings.raw(pid(d, "tune"));
-        p.lug = drumSettings.raw(pid(d, "lug_detune"));
-        p.decay = drumSettings.raw(pid(d, "decay"));
-        p.strike = kDrums[d].strikePos ? drumSettings.raw(pid(d, "strike_pos")) : nullptr;
-        p.beater = kDrums[d].strikePos ? nullptr : drumSettings.raw(pid(d, "beater_height"));
-        p.hitVar = kDrums[d].strikePos ? drumSettings.raw(pid(d, "hit_variation")) : nullptr;
-        p.size = drumSettings.raw(pid(d, "size"));
-        p.shell = drumSettings.raw(pid(d, "shell"));
-        p.level = drumSettings.raw(pid(d, "level"));
-        p.pan = drumSettings.raw(pid(d, "pan"));
-        p.velSens = drumSettings.raw(pid(d, "vel_sens"));
-        p.snares = kDrums[d].engineOff >= 0 ? drumSettings.raw(pid(d, "snares")) : nullptr;
-        p.wire = kDrums[d].engineOff >= 0 ? drumSettings.raw(pid(d, "wire_tension")) : nullptr;
-        p.hoops = drumSettings.raw(pid(d, "hoops"));   // null but on the Snare
-        p.heads = hasHeadChoice((int) d) ? drumSettings.raw(pid(d, "heads")) : nullptr;
-        p.beaterType = kDrums[d].strikePos ? nullptr : drumSettings.raw(pid(d, "beater"));
-    }
-    for (size_t d = 0; d < kDrums.size(); ++d)
+    for (size_t d = 0; d < (size_t) kMaxDrums; ++d)
         setVelocityMap((int) d, VelocityMap {});
     buzzParam = params.getRawParameterValue("snare_buzz");
     mainParam = params.getRawParameterValue("main_volume");
-    for (size_t r = 0; r < kRows.size(); ++r) rowNotes[r].store(kRows[r].defaultNote);
     for (auto& c : drumChannels) c.store(kDefaultMidiChannel);
     mapBase = generalMidiJson();
 
@@ -297,96 +273,8 @@ TympanisProcessor::TympanisProcessor()
             if (info.enginePic >= 0 && (info.enginePicOff < 0 || std::abs(kEngineDrums[(size_t) info.enginePic].sizeIn - info.sizeIn) > 1e-9))
                 throw std::runtime_error("KitMap.h: the piccolo's engine drums for " + std::string(info.key));
         }
-        kit.init(kitData.get());
-        kit.setWireTone(true);   // the wires coloured by the drum that rattles them (render 99 E)
-        // the piccolo rings along with the kit at the Standard's level (Kris, 2026-11-29: it was
-        // 4 dB louder, its head and its darker wires)
-        for (const auto& info : kDrums)
-            if (info.enginePic >= 0)
-            {
-                kit.setSymRing(info.enginePic, Kit::kPiccoloSymRing);
-                kit.setSymRing(info.enginePicOff, Kit::kPiccoloSymRing);
-            }
-        // a drum's models ring along with the rest of the kit, not with each other (Kris, 2026-11-30:
-        // the Snare struck alone was ringing along with itself through its wires-off model)
-        for (const auto& info : kDrums)
-        {
-            const int es[] = { info.engine, info.engineOff, info.enginePic, info.enginePicOff };
-            for (const int e : es)
-            {
-                if (e < 0) continue;
-                std::vector<int> twins;
-                for (const int t : es)
-                    if (t >= 0 && t != e) twins.push_back(t);
-                if (! twins.empty()) kit.setSymTwins(e, twins);
-            }
-        }
-        // the snares' wires ring a little longer (Kris, 2026-11-30, render 89 A): the wires-on models
-        // of the Snare (both sizes) and the Popcorn Snare
-        for (const auto& info : kDrums)
-            if (info.engineOff >= 0)
-            {
-                kit.drum(info.engine).setWireSustain(Drum::kWireSustain);
-                if (info.enginePic >= 0) kit.drum(info.enginePic).setWireSustain(Drum::kWireSustain);
-                // Wire Tension's loose end: each snare the same share of the way toward its own
-                // wires-off sound as the Snare at kWireLooseDb (about 62 %; Kris, 2026-11-30: "same
-                // thing" for the piccolo and the Popcorn Snare)
-                if (juce::String (info.key) == "snare4") kit.drum(info.engine).setWireLooseDb(kWireLoosePopcornDb);
-                if (info.enginePic >= 0) kit.drum(info.enginePic).setWireLooseDb(kWireLoosePiccoloDb);
-            }
-        // stray long rings evened out (Kris, 2026-11-30; the models as recorded, the plugin's playing):
-        for (const auto& info : kDrums)
-        {
-            // the Popcorn Snare keeps its 1046 Hz ring as recorded: a 0.35 s cap took something
-            // Kris missed (2026-11-30, back to no cap)
-            // the piccolo's wires-on model (renders 100 A, 101 A1, 102), as its wires-off model:
-            //  - no tension glide (an 11 % bend on the hardest hits, heard once loose wires let the
-            //    fundamental ring) and its fundamental's cluster evened, to 1.10 x f_main (the modes
-            //    just above outlasted it: the pitch rose 1.7 semitones);
-            //  - every hit rings out on its 706-725 Hz mode: the hard heads' 874 / 955 Hz and the rim
-            //    shot's 900-1200 Hz at most 0.35 s, the rim shot's fundamental (which the wires damp
-            //    on a head hit) at most 0.4 s;
-            //  - its second rim shot layer, recorded an octave's tilt brighter than the rest, evened
-            //    to its neighbours' balance (400-800 Hz +7.5 dB, 800-1300 Hz -5 dB; the same level)
-            if (info.enginePic >= 0)
-            {
-                Drum& pd = kit.drum(info.enginePic);
-                pd.setGlideAmt(0.0);
-                pd.setEvenFundamental(true, 1.10);
-                for (const Art a : { Art::Head, Art::Rim })
-                    pd.addRingCap(a, 840.0, 1000.0, 0.35);
-                pd.addRingCap(Art::Rim, 900.0, 1200.0, 0.35);
-                pd.addRingCap(Art::Rim, 200.0, 290.0, 0.4);
-                pd.addLayerGain(Art::Rim, 1, 400.0, 800.0, 7.5);
-                pd.addLayerGain(Art::Rim, 1, 800.0, 1300.0, -5.0);
-            }
-        }
-        for (const auto& info : kDrums)                         // the bass drums: half the air on the wires
-        {
-            const juce::String k(info.key);
-            if (k.startsWith("kick")) kit.setWireAir(info.engine, Kit::kWireAirKick);
-            // the floor toms and the gong drum: a little less (Kris, 2026-11-29: "10-15% less")
-            if (k == "tom5" || k == "tom6" || k == "gong")
-            {
-                kit.setWireAir(info.engine, Kit::kWireAirLow);
-            }
-        }
-        for (int d = 0; d < kit.numDrums(); ++d)
-        {
-            kit.drum(d).setVelRangeDb(kVelRangeDb);
-            kit.drum(d).setLayerBlend(true);    // smooth between velocity layers (Kris, 2026-11-27)
-            kit.drum(d).setRimRing(Drum::kRimRing);   // rim shots drive the drum harder (Kris, 2026-12-05)
-            kit.drum(d).setTunePhysics(true);         // Tune moves the decay and glide too (Kris, 2026-12-06)
-        }
-        applyRowTrims(-1, 0.0);
-        // Snare Wire Tension: the wires' share of each mode's damping, from the snares-off model
-        for (const auto& info : kDrums)
-        {
-            if (info.engineOff >= 0)
-                kit.drum(info.engine).setWireShares(wireShares(kitData->drums[(size_t) info.engine], kitData->drums[(size_t) info.engineOff]));
-            if (info.enginePic >= 0)
-                kit.drum(info.enginePic).setWireShares(wireShares(kitData->drums[(size_t) info.enginePic], kitData->drums[(size_t) info.enginePicOff]));
-        }
+        defaultSlots();
+        rebuildKit();
         kitLoaded = true;
     }
     catch (const std::exception& e)
@@ -417,6 +305,431 @@ TympanisProcessor::~TympanisProcessor()
     if (cymbalLoader != nullptr) cymbalLoader->stopThread(2000);
 }
 
+void TympanisProcessor::bindSlot(size_t d)
+{
+    auto& p = drumParams[d];
+    p.tune = drumSettings.raw(pid(d, "tune"));
+    p.lug = drumSettings.raw(pid(d, "lug_detune"));
+    p.decay = drumSettings.raw(pid(d, "decay"));
+    p.strike = slots[d].strikePos ? drumSettings.raw(pid(d, "strike_pos")) : nullptr;
+    p.beater = slots[d].strikePos ? nullptr : drumSettings.raw(pid(d, "beater_height"));
+    p.hitVar = slots[d].strikePos ? drumSettings.raw(pid(d, "hit_variation")) : nullptr;
+    p.size = drumSettings.raw(pid(d, "size"));
+    p.shell = drumSettings.raw(pid(d, "shell"));
+    p.level = drumSettings.raw(pid(d, "level"));
+    p.pan = drumSettings.raw(pid(d, "pan"));
+    p.velSens = drumSettings.raw(pid(d, "vel_sens"));
+    p.snares = slots[d].engineOff >= 0 ? drumSettings.raw(pid(d, "snares")) : nullptr;
+    p.wire = slots[d].engineOff >= 0 ? drumSettings.raw(pid(d, "wire_tension")) : nullptr;
+    p.hoops = drumSettings.raw(pid(d, "hoops"));   // null but on the Snare
+    p.heads = hasHeadChoice(slots[d]) ? drumSettings.raw(pid(d, "heads")) : nullptr;
+    p.beaterType = slots[d].strikePos ? nullptr : drumSettings.raw(pid(d, "beater"));
+}
+
+// The engine kit's fixed settings for the kit's drums (each drum's engine drums by its info).
+void TympanisProcessor::configureKit(Kit& kk)
+{
+    kk.setWireTone(true);   // the wires coloured by the drum that rattles them (render 99 E)
+    // the piccolo rings along with the kit at the Standard's level (Kris, 2026-11-29: it was
+    // 4 dB louder, its head and its darker wires)
+    for (const auto& info : activeDrums())
+        if (info.enginePic >= 0)
+        {
+            kk.setSymRing(info.enginePic, Kit::kPiccoloSymRing);
+            kk.setSymRing(info.enginePicOff, Kit::kPiccoloSymRing);
+        }
+    // a drum's models ring along with the rest of the kit, not with each other (Kris, 2026-11-30:
+    // the Snare struck alone was ringing along with itself through its wires-off model)
+    for (const auto& info : activeDrums())
+    {
+        const int es[] = { info.engine, info.engineOff, info.enginePic, info.enginePicOff };
+        for (const int e : es)
+        {
+            if (e < 0) continue;
+            std::vector<int> twins;
+            for (const int t : es)
+                if (t >= 0 && t != e) twins.push_back(t);
+            if (! twins.empty()) kk.setSymTwins(e, twins);
+        }
+    }
+    // the snares' wires ring a little longer (Kris, 2026-11-30, render 89 A): the wires-on models
+    // of the Snare (both sizes) and the Popcorn Snare
+    for (const auto& info : activeDrums())
+        if (info.engineOff >= 0)
+        {
+            kk.drum(info.engine).setWireSustain(Drum::kWireSustain);
+            if (info.enginePic >= 0) kk.drum(info.enginePic).setWireSustain(Drum::kWireSustain);
+            // Wire Tension's loose end: each snare the same share of the way toward its own
+            // wires-off sound as the Snare at kWireLooseDb (about 62 %; Kris, 2026-11-30: "same
+            // thing" for the piccolo and the Popcorn Snare)
+            if (typeKey(info) == "snare4") kk.drum(info.engine).setWireLooseDb(kWireLoosePopcornDb);
+            if (info.enginePic >= 0) kk.drum(info.enginePic).setWireLooseDb(kWireLoosePiccoloDb);
+        }
+    // stray long rings evened out (Kris, 2026-11-30; the models as recorded, the plugin's playing):
+    for (const auto& info : activeDrums())
+    {
+        // the Popcorn Snare keeps its 1046 Hz ring as recorded: a 0.35 s cap took something
+        // Kris missed (2026-11-30, back to no cap)
+        // the piccolo's wires-on model (renders 100 A, 101 A1, 102), as its wires-off model:
+        //  - no tension glide (an 11 % bend on the hardest hits, heard once loose wires let the
+        //    fundamental ring) and its fundamental's cluster evened, to 1.10 x f_main (the modes
+        //    just above outlasted it: the pitch rose 1.7 semitones);
+        //  - every hit rings out on its 706-725 Hz mode: the hard heads' 874 / 955 Hz and the rim
+        //    shot's 900-1200 Hz at most 0.35 s, the rim shot's fundamental (which the wires damp
+        //    on a head hit) at most 0.4 s;
+        //  - its second rim shot layer, recorded an octave's tilt brighter than the rest, evened
+        //    to its neighbours' balance (400-800 Hz +7.5 dB, 800-1300 Hz -5 dB; the same level)
+        if (info.enginePic >= 0)
+        {
+            Drum& pd = kk.drum(info.enginePic);
+            pd.setGlideAmt(0.0);
+            pd.setEvenFundamental(true, 1.10);
+            for (const Art a : { Art::Head, Art::Rim })
+                pd.addRingCap(a, 840.0, 1000.0, 0.35);
+            pd.addRingCap(Art::Rim, 900.0, 1200.0, 0.35);
+            pd.addRingCap(Art::Rim, 200.0, 290.0, 0.4);
+            pd.addLayerGain(Art::Rim, 1, 400.0, 800.0, 7.5);
+            pd.addLayerGain(Art::Rim, 1, 800.0, 1300.0, -5.0);
+        }
+    }
+    for (const auto& info : activeDrums())                         // the bass drums: half the air on the wires
+    {
+        const juce::String k(std::string(typeKey(info)));
+        if (k.startsWith("kick")) kk.setWireAir(info.engine, Kit::kWireAirKick);
+        // the floor toms and the gong drum: a little less (Kris, 2026-11-29: "10-15% less")
+        if (k == "tom5" || k == "tom6" || k == "gong")
+        {
+            kk.setWireAir(info.engine, Kit::kWireAirLow);
+        }
+    }
+    for (int d = 0; d < kk.numDrums(); ++d)
+    {
+        kk.drum(d).setVelRangeDb(kVelRangeDb);
+        kk.drum(d).setLayerBlend(true);    // smooth between velocity layers (Kris, 2026-11-27)
+        kk.drum(d).setRimRing(Drum::kRimRing);   // rim shots drive the drum harder (Kris, 2026-12-05)
+        kk.drum(d).setTunePhysics(true);         // Tune moves the decay and glide too (Kris, 2026-12-06)
+    }
+    applyRowTrims(kk, -1, 0.0);
+    // Snare Wire Tension: the wires' share of each mode's damping, from the snares-off model
+    for (const auto& info : activeDrums())
+    {
+        if (info.engineOff >= 0)
+            kk.drum(info.engine).setWireShares(wireShares(kitData->drums[(size_t) kk.modelOf(info.engine)], kitData->drums[(size_t) kk.modelOf(info.engineOff)]));
+        if (info.enginePic >= 0)
+            kk.drum(info.enginePic).setWireShares(wireShares(kitData->drums[(size_t) kk.modelOf(info.enginePic)], kitData->drums[(size_t) kk.modelOf(info.enginePicOff)]));
+    }
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// The kit's drums as slots (the kit builder, Kris 2026-12-10)
+
+int TympanisProcessor::rimRow(int d) const
+{
+    for (size_t r = 0; r < rowsNow.size(); ++r)
+        if (rowsNow[r].drum == d && rowsNow[r].art == Art::Rim) return (int) r;
+    return -1;
+}
+
+std::vector<DrumInfo> TympanisProcessor::activeDrums() const
+{
+    std::vector<DrumInfo> v;
+    for (size_t d = 0; d < (size_t) kMaxDrums; ++d)
+        if (slotActive[d]) v.push_back(slots[d]);
+    return v;
+}
+
+std::vector<int> TympanisProcessor::activeDrumIndices() const
+{
+    std::vector<int> v;
+    for (int d = 0; d < kMaxDrums; ++d)
+        if (slotActive[(size_t) d]) v.push_back(d);
+    return v;
+}
+
+int TympanisProcessor::drumCount() const
+{
+    int n = 0;
+    for (bool a : slotActive) n += a ? 1 : 0;
+    return n;
+}
+
+// Slot d holds a drum of `type` under `key` (its settings' and rows' ids) and `name`; its engine
+// drums are set by rebuildKit. Its settings are made for its type (a slot remade as another type
+// forgets the old ones: a setting's range is fixed when it is made).
+void TympanisProcessor::setSlot(size_t d, const DrumInfo& type, const juce::String& key, const juce::String& name)
+{
+    if (slotActive[d]) drumSettings.forget(juce::String(slots[d].key) + "_");
+    slotKey[d] = key.toStdString();
+    slotName[d] = name.toStdString();
+    slotType[d] = std::string(typeKey(type));
+    slots[d] = type;
+    slots[d].key = slotKey[d].c_str();
+    slots[d].name = slotName[d].c_str();
+    slots[d].type = slotType[d].c_str();
+    slotActive[d] = true;
+    makeSlotSettings(d);
+    bindSlot(d);
+    velMaps[d] = VelocityMap {};
+}
+
+// The default kit: kDrums in slots 0 .. 14, their rows' notes and channels the defaults.
+void TympanisProcessor::defaultSlots()
+{
+    for (size_t d = 0; d < (size_t) kMaxDrums; ++d)
+        if (slotActive[d])
+        {
+            drumSettings.forget(juce::String(slots[d].key) + "_");
+            slotActive[d] = false;
+        }
+    for (size_t d = 0; d < kDrums.size(); ++d)
+        setSlot(d, kDrums[d], kDrums[d].key, kDrums[d].name);
+    for (auto& n : slotNotes) n.store(kNoteNone);
+    slotDefaultNotes.fill(kNoteNone);
+    for (const auto& r : kRows)
+    {
+        slotNotes[(size_t) (r.drum * kArtsPerDrum + (int) r.art)].store(r.defaultNote);
+        slotDefaultNotes[(size_t) (r.drum * kArtsPerDrum + (int) r.art)] = r.defaultNote;
+    }
+    for (auto& c : drumChannels) c.store(kDefaultMidiChannel);
+    for (size_t d = 0; d < (size_t) kMaxDrums; ++d) setVelocityMap((int) d, VelocityMap {});
+}
+
+juce::String TympanisProcessor::freeKey() const
+{
+    for (int n = 16;; ++n)
+    {
+        const juce::String k = "drum" + juce::String(n);
+        bool used = false;
+        for (size_t d = 0; d < (size_t) kMaxDrums; ++d) used = used || (slotActive[d] && slotKey[d] == k.toStdString());
+        if (! used) return k;
+    }
+}
+
+// A note no drum row and no kit cymbal row uses on `channel`: the free notes above the drums' and
+// below the kit cymbals' blocks first (65 .. 71), then below the drums (29 down to 0), then the
+// spare ones between (54, 55, 56, 58, 33, 34, 39); none (-1) when every one is taken.
+int TympanisProcessor::freeNote(int channel) const
+{
+    const auto used = [&](int note) {
+        for (size_t r = 0; r < rowsNow.size(); ++r)
+            if (rowNote(r).load() == note && drumChannels[(size_t) rowsNow[r].drum].load() == channel) return true;
+        for (int k = 0; k < kNumKitCymbals; ++k)
+            if (getKitCymbalChannel(k) == channel)
+                for (int row = 0; row < kCymbalRows; ++row)
+                    if (getKitCymbalNote(k, row) == note) return true;
+        return false;
+    };
+    std::vector<int> order;
+    for (int n = 65; n <= 71; ++n) order.push_back(n);
+    for (int n = 29; n >= 0; --n) order.push_back(n);
+    for (int n : { 54, 55, 56, 58, 33, 34, 39 }) order.push_back(n);
+    for (int n : order)
+        if (! used(n)) return n;
+    return kNoteNone;
+}
+
+// The engine kit for the slots: each active slot's models (one, or the snares' wires-on and -off
+// and the piccolo's pair), listed so that the default kit's are the baked models in their order
+// (instance i = model i: the kit as before, bit for bit); a model a second time is added after, with
+// a salt of its own. Its fixed settings (configureKit), the rows, then the swap: the audio thread
+// takes the new kit, rows and slot infos at the start of a block (structureLock), every setting
+// applied to it anew (the last values forgotten), the gains snapped. What the old kit rang stops.
+void TympanisProcessor::rebuildKit()
+{
+    if (kitData == nullptr) return;
+    struct Use { size_t slot; int which; int model; };
+    std::vector<Use> uses;
+    for (size_t d = 0; d < (size_t) kMaxDrums; ++d)
+        if (slotActive[d])
+        {
+            const DrumInfo* type = findDrumType(typeKey(slots[d]));
+            const DrumInfo& t = type != nullptr ? *type : slots[d];
+            const int ms[4] = { t.engine, t.engineOff, t.enginePic, t.enginePicOff };
+            for (int w = 0; w < 4; ++w)
+                if (ms[w] >= 0) uses.push_back({ d, w, ms[w] });
+        }
+    std::vector<Kit::Instance> instances;
+    std::vector<int> instanceOf(uses.size(), -1);
+    // each model's first use, in model order; then the further uses, in slot order
+    for (int m = 0; m < (int) kitData->drums.size(); ++m)
+        for (size_t u = 0; u < uses.size(); ++u)
+            if (uses[u].model == m)
+            {
+                instanceOf[u] = (int) instances.size();
+                instances.push_back({ m, 0 });
+                break;
+            }
+    std::vector<int> count(kitData->drums.size(), 0);
+    for (size_t u = 0; u < uses.size(); ++u)
+        if (instanceOf[u] < 0)
+        {
+            instanceOf[u] = (int) instances.size();
+            instances.push_back({ uses[u].model, (uint32_t) ++count[(size_t) uses[u].model] * 7919u });
+        }
+    // the slots' infos with their engine drums, and the rows
+    auto newSlots = slots;
+    for (size_t d = 0; d < (size_t) kMaxDrums; ++d)
+        newSlots[d].engine = newSlots[d].engineOff = newSlots[d].enginePic = newSlots[d].enginePicOff = -1;
+    for (size_t u = 0; u < uses.size(); ++u)
+    {
+        auto& info = newSlots[uses[u].slot];
+        (uses[u].which == 0 ? info.engine : uses[u].which == 1 ? info.engineOff : uses[u].which == 2 ? info.enginePic : info.enginePicOff) = instanceOf[u];
+    }
+    std::vector<NoteRow> newRows;
+    std::deque<std::string> newText;
+    static const char* const idSuffix[] = { "", "_rim", "_side" };
+    static const char* const nameSuffix[] = { "", " Rim Shot", " Side Stick" };
+    for (size_t d = 0; d < (size_t) kMaxDrums; ++d)
+        if (slotActive[d])
+        {
+            // its type's rows: a default kit drum's as kRows has them; an added type's head and rim shot
+            bool arts[kArtsPerDrum] = { false, false, false };
+            bool fromTable = false;
+            for (size_t t = 0; t < kDrums.size(); ++t)
+                if (typeKey(slots[d]) == kDrums[t].key)
+                {
+                    fromTable = true;
+                    for (const auto& r : kRows)
+                        if (r.drum == (int) t) arts[(int) r.art] = true;
+                }
+            if (! fromTable) arts[0] = arts[1] = true;
+            for (int a = 0; a < kArtsPerDrum; ++a)
+                if (arts[a])
+                {
+                    newText.push_back(slotKey[d] + idSuffix[a]);
+                    const char* id = newText.back().c_str();
+                    newText.push_back(slotName[d] + nameSuffix[a]);
+                    newRows.push_back({ id, newText.back().c_str(), (int) d, (Art) a, slotDefaultNotes[d * kArtsPerDrum + (size_t) a] });
+                }
+        }
+    // the new engine kit, made and prepared here
+    auto nk = std::make_unique<Kit>();
+    nk->init(kitData.get(), instances);
+    {
+        // configureKit and the row trims read the slots and rows: the new ones, while building
+        const juce::ScopedValueSetter<bool> building(buildingKit, true);
+        std::swap(slots, newSlots);
+        std::swap(rowsNow, newRows);
+        configureKit(*nk);
+        std::swap(slots, newSlots);
+        std::swap(rowsNow, newRows);
+    }
+    if (preparedRate > 0)
+    {
+        nk->prepare(preparedRate);
+        nk->setPool(testThreads > 1 ? &renderPool : nullptr);
+    }
+    std::unique_ptr<Kit> old;
+    {
+        const std::lock_guard<std::mutex> lock(structureLock);
+        old = std::move(kit);
+        kit = std::move(nk);
+        slots = newSlots;
+        rowsNow = std::move(newRows);
+        rowText.swap(newText);
+        for (auto& p : drumParams)
+            for (float& v : p.last) v = std::numeric_limits<float>::quiet_NaN();
+        lastBuzz = -1;
+        if (preparedRate > 0)
+        {
+            applyParameters();
+            kit->snapGains();
+        }
+    }
+    ++kitVersionNow;
+    // the old kit (and the old rows' text) freed here, off the audio thread
+}
+
+int TympanisProcessor::addDrum(const juce::String& type)
+{
+    const DrumInfo* t = findDrumType(type.toStdString());
+    if (t == nullptr || drumCount() >= kMaxDrums) return -1;
+    size_t d = 0;
+    while (d < (size_t) kMaxDrums && slotActive[d]) ++d;
+    if (d >= (size_t) kMaxDrums) return -1;
+    // the default kit's drum under its own key when it isn't in the kit (as it was), else a new key
+    bool keyUsed = false;
+    for (size_t e = 0; e < (size_t) kMaxDrums; ++e) keyUsed = keyUsed || (slotActive[e] && slotKey[e] == t->key);
+    bool isDefault = false;
+    for (const auto& k : kDrums) isDefault = isDefault || std::string_view(k.key) == t->key;
+    const juce::String key = isDefault && ! keyUsed ? juce::String(t->key) : freeKey();
+    drumChannels[d].store(kDefaultMidiChannel);
+    for (int a = 0; a < kArtsPerDrum; ++a)
+    {
+        slotNotes[d * kArtsPerDrum + (size_t) a].store(kNoteNone);
+        slotDefaultNotes[d * kArtsPerDrum + (size_t) a] = kNoteNone;
+    }
+    setSlot(d, *t, key, t->name);
+    // its rows' notes: the default kit's own when its key is the type's, else the next free notes
+    for (const auto& r : kRows)
+        if (key == r.id || (key + "_rim") == r.id || (key + "_side") == r.id)
+        {
+            slotNotes[d * kArtsPerDrum + (size_t) r.art].store(r.defaultNote);
+            slotDefaultNotes[d * kArtsPerDrum + (size_t) r.art] = r.defaultNote;
+        }
+    rebuildKit();
+    for (size_t r = 0; r < rowsNow.size(); ++r)
+        if (rowsNow[r].drum == (int) d && rowNote(r).load() == kNoteNone && key != juce::String(t->key))
+        {
+            const int n = freeNote(drumChannels[d].load());
+            rowNote(r).store(n);
+            slotDefaultNotes[d * kArtsPerDrum + (size_t) rowsNow[r].art] = n;
+            rowsNow[r].defaultNote = n;
+        }
+    for (size_t r = 0; r < rowsNow.size(); ++r)
+        if (rowsNow[r].drum == (int) d) clearClashes((int) r);
+    return (int) d;
+}
+
+bool TympanisProcessor::removeDrum(int d)
+{
+    if (! drumActive(d)) return false;
+    drumSettings.forget(juce::String(slots[(size_t) d].key) + "_");
+    slotActive[(size_t) d] = false;
+    for (int a = 0; a < kArtsPerDrum; ++a) slotNotes[(size_t) (d * kArtsPerDrum + a)].store(kNoteNone);
+    rebuildKit();
+    if (! drumActive(uiDrum.load()))
+        for (int e = 0; e < kMaxDrums; ++e)
+            if (drumActive(e)) { uiDrum.store(e); break; }
+    return true;
+}
+
+bool TympanisProcessor::replaceDrum(int d, const juce::String& type)
+{
+    const DrumInfo* t = findDrumType(type.toStdString());
+    if (! drumActive(d) || t == nullptr) return false;
+    const juce::String key(slots[(size_t) d].key);
+    const juce::String oldName(slots[(size_t) d].name), oldTypeName(findDrumType(typeKey(slots[(size_t) d])) != nullptr ? findDrumType(typeKey(slots[(size_t) d]))->name : "");
+    // its name follows the type unless it was renamed
+    const juce::String name = oldName == oldTypeName ? juce::String(t->name) : oldName;
+    setSlot((size_t) d, *t, key, name);
+    rebuildKit();
+    return true;
+}
+
+int TympanisProcessor::duplicateDrum(int d)
+{
+    if (! drumActive(d)) return -1;
+    const juce::String from(slots[(size_t) d].key);
+    const int n = addDrum(juce::String(std::string(typeKey(slots[(size_t) d]))));
+    if (n < 0) return -1;
+    for (auto* s : drumSettings.all())
+        if (s->getParameterID().startsWith(juce::String(slots[(size_t) n].key) + "_"))
+            if (auto* src = drumSettings.find(from + "_" + s->getParameterID().fromFirstOccurrenceOf(juce::String(slots[(size_t) n].key) + "_", false, false)))
+                s->setValueNotifyingHost(src->getValue());
+    setVelocityMap(n, getVelocityMap(d));
+    drumChannels[(size_t) n].store(drumChannels[(size_t) d].load());
+    return n;
+}
+
+void TympanisProcessor::resetKit()
+{
+    defaultSlots();
+    rebuildKit();
+    uiDrum.store(8);
+}
+
 bool TympanisProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
 {
     const auto out = layouts.getMainOutputChannelSet();
@@ -441,8 +754,10 @@ void TympanisProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     cymbalMainGains.assign(left.size(), 1.0f);
     cymbalMain.reset(sampleRate, 0.02);
     cymbalMain.setCurrentAndTargetValue((float) dbGain(mainParam->load()));
-    if (! kitLoaded) return;
-    kit.prepare(sampleRate);
+    if (! kitLoaded || kit == nullptr) return;
+    preparedRate = sampleRate;
+    preparedBlock = samplesPerBlock;
+    kit->prepare(sampleRate);
     // one thread unless a test asked for more (setRenderThreadsForTesting)
     if (testThreads > 1)
     {
@@ -451,46 +766,49 @@ void TympanisProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
         o.periodMs = 1000.0 * samplesPerBlock / sampleRate;
         o.timingSamples = testTimingSamples;
         renderPool.prepare(o);
-        kit.setPool(&renderPool);
+        kit->setPool(&renderPool);
     }
     else
     {
-        kit.setPool(nullptr);
+        kit->setPool(nullptr);
         renderPool.release();
     }
     lastBuzz = -1;
     for (auto& p : drumParams)
         for (float& v : p.last) v = std::numeric_limits<float>::quiet_NaN();
     applyParameters();
-    kit.snapGains();     // start at the set levels, no ramp from unity
+    kit->snapGains();     // start at the set levels, no ramp from unity
 }
 
 // The rows' level trims (kRowTrims, and kShellTrims at this Shell Resonance), on the strikes
 // that follow: drum d's rows, or every row (d < 0) at shell.
-void TympanisProcessor::applyRowTrims(int d, double shell)
+void TympanisProcessor::applyRowTrims(Kit& kk, int d, double shell)
 {
-    for (const auto& r : kRows)
+    for (const auto& r : rowsNow)
         if (d < 0 || r.drum == d)
         {
-            const auto& info = kDrums[(size_t) r.drum];
-            const double g = std::pow(10.0, rowTrimDb(r.id, shell) / 20.0);
+            const auto& info = slots[(size_t) r.drum];
+            // the trims are its type's (an added drum's rows: its type's rows' trims)
+            static const char* const suffix[] = { "", "_rim", "_side" };
+            const std::string typeRow = std::string(typeKey(info)) + suffix[(int) r.art];
+            const double g = std::pow(10.0, rowTrimDb(typeRow.c_str(), shell) / 20.0);
             for (const int e : { info.engine, info.engineOff, info.enginePic, info.enginePicOff })
-                if (e >= 0) kit.drum(e).setArtTrim(r.art, g);
+                if (e >= 0) kk.drum(e).setArtTrim(r.art, g);
         }
 }
 
 void TympanisProcessor::applyParameters()
 {
     const double main = dbGain(mainParam->load()) * kOutputGain;
-    for (size_t d = 0; d < kDrums.size(); ++d)
+    for (size_t d = 0; d < (size_t) kMaxDrums; ++d) if (slotActive[d])
     {
         auto& p = drumParams[d];
         // the drum's engine drums: one, or the wires-on and wires-off models, which share every
         // setting (Kris, 2026-11-26); the Snare's at both sizes (Kris, 2026-11-28)
-        const int engines[4] = { kDrums[d].engine, kDrums[d].engineOff, kDrums[d].enginePic, kDrums[d].enginePicOff };
+        const int engines[4] = { slots[d].engine, slots[d].engineOff, slots[d].enginePic, slots[d].enginePicOff };
         auto each = [&](auto&& f) {
             for (const int e : engines)
-                if (e >= 0) f(kit.drum(e));
+                if (e >= 0) f(kit->drum(e));
         };
         auto changed = [&](int i, float v) {
             if (juce::exactlyEqual(v, p.last[i])) return false;
@@ -501,7 +819,7 @@ void TympanisProcessor::applyParameters()
         // Lug Detune: the splits and their character together (see kLugDetuneScale)
         if (const float v = p.lug->load(); changed(1, v))
         {
-            const double u = v * lugShare(kDrums[d].key);
+            const double u = v * lugShare(std::string(typeKey(slots[d])).c_str());
             each([&](Drum& dr) {
                 dr.setLugDetune(kLugDetuneScale * u);
                 dr.setLugCharacter(u);
@@ -519,17 +837,17 @@ void TympanisProcessor::applyParameters()
         // (the shell's own modes follow it: Kit::setShellDepth)
         if (const float v = p.size->load(); changed(4, v))
         {
-            if (kDrums[d].enginePic >= 0)
+            if (slots[d].enginePic >= 0)
             {
                 // the Snare's size: new hits play that size's models, and only its models ring along
                 // with the kit (snare buzz); what rings keeps ringing
                 p.piccolo = v > 0.5f;
-                kit.setSymActive(kDrums[d].engine, ! p.piccolo);
-                kit.setSymActive(kDrums[d].engineOff, ! p.piccolo);
-                kit.setSymActive(kDrums[d].enginePic, p.piccolo);
-                kit.setSymActive(kDrums[d].enginePicOff, p.piccolo);
+                kit->setSymActive(slots[d].engine, ! p.piccolo);
+                kit->setSymActive(slots[d].engineOff, ! p.piccolo);
+                kit->setSymActive(slots[d].enginePic, p.piccolo);
+                kit->setSymActive(slots[d].enginePicOff, p.piccolo);
             }
-            else if (! kDrums[d].strikePos)
+            else if (! slots[d].strikePos)
             {
                 // a bass drum at 18" (Kris, 2026-12-06, render kick18_D): the prototype's diameter scale
                 // (every mode x 22/18, the same ring per cycle: a geometrically similar drum), less air
@@ -542,44 +860,63 @@ void TympanisProcessor::applyParameters()
                     each([&](Drum& dr) {
                         dr.setSize(small ? 18.0 : -1.0);
                         dr.setAirLoadingPitch(small ? 1.03 : 1.0);
-                        dr.setDepth(kDrums[d].depthIn, small ? kDrums[d].depthIn * kDrums[d].sizeIn / 18.0 : kDrums[d].depthIn);
+                        dr.setDepth(slots[d].depthIn, small ? slots[d].depthIn * slots[d].sizeIn / 18.0 : slots[d].depthIn);
                     });
                     // its shell's own modes (Shell Resonance) at 18" with 8 lugs (drawn so: Kris, 2026-12-06)
                     for (const int e : engines)
-                        if (e >= 0) kit.setShellSize(e, small ? 18.0 : 0.0, small ? 8 : 0);
+                        if (e >= 0) kit->setShellSize(e, small ? 18.0 : 0.0, small ? 8 : 0);
                 }
             }
-            else if (kDrums[d].depth)
+            else if (slots[d].depth && slots[d].playIn > 0)
             {
-                each([&](Drum& dr) { dr.setDepth(kDrums[d].depthIn, v); });
+                // a type that plays its model at another head diameter (the 8" rack tom: Tom 1's 10"
+                // model at 8"; Kris, 2026-12-10, render Tom8_*), as the 18" bass drum: the prototype's
+                // diameter scale, less air loading on the fundamental's group (x 1.03), the depth set
+                // in the model's terms (v x native / played), the shell's own modes at its size and lugs
+                const auto& model = kEngineDrums[(size_t) kit->modelOf(slots[d].engine)];
+                double recordedDepth = slots[d].depthIn;
+                for (const auto& k : kDrums)
+                    if (std::string_view(k.key) == model.key) recordedDepth = k.depthIn;
+                const double in = slots[d].playIn;
+                each([&](Drum& dr) {
+                    dr.setSize(in);
+                    dr.setAirLoadingPitch(1.03);
+                    dr.setDepth(recordedDepth, v * model.sizeIn / in);
+                });
                 for (const int e : engines)
-                    if (e >= 0) kit.setShellDepth(e, v);
+                    if (e >= 0) kit->setShellSize(e, in, slots[d].lugs > 0 ? slots[d].lugs : 0);
+            }
+            else if (slots[d].depth)
+            {
+                each([&](Drum& dr) { dr.setDepth(slots[d].depthIn, v); });
+                for (const int e : engines)
+                    if (e >= 0) kit->setShellDepth(e, v);
             }
         }
         // Snare Wire Tension: the wires-on models only (the wires-off ones have no wires on them)
         if (p.wire != nullptr)
             if (const float v = p.wire->load(); changed(5, v))
             {
-                kit.drum(kDrums[d].engine).setWireTension(v);
-                if (kDrums[d].enginePic >= 0) kit.drum(kDrums[d].enginePic).setWireTension(v);
+                kit->drum(slots[d].engine).setWireTension(v);
+                if (slots[d].enginePic >= 0) kit->drum(slots[d].enginePic).setWireTension(v);
             }
         // the Snares switch: off, the snare rings along with the kit at kWiresOffSym (its ring and
         // buzz very low; Kris, 2026-11-29), at both sizes
         if (p.snares != nullptr)
             if (const float v = p.snares->load(); changed(8, v))
                 for (const int e : engines)
-                    if (e >= 0) kit.setSymDrive(e, v > 0.5f ? 1.0 : Kit::kWiresOffSym);
+                    if (e >= 0) kit->setSymDrive(e, v > 0.5f ? 1.0 : Kit::kWiresOffSym);
         // Snare Wood Hoops: the Standard's two models (their cross sticks strike the wood from the
         // next hit); the piccolo has die-cast hoops
         if (p.hoops != nullptr)
             if (const float v = p.hoops->load(); changed(7, v))
             {
-                if (hasTomWoodHoops((int) d))
-                    kit.drum(kDrums[d].engine).setWoodHoops(v > 0.5f, Drum::kWoodTonePurple);
+                if (hasTomWoodHoops(slots[d]))
+                    kit->drum(slots[d].engine).setWoodHoops(v > 0.5f, Drum::kWoodTonePurple);
                 else
                 {
-                    kit.drum(kDrums[d].engine).setWoodHoops(v > 0.5f);
-                    kit.drum(kDrums[d].engineOff).setWoodHoops(v > 0.5f);
+                    kit->drum(slots[d].engine).setWoodHoops(v > 0.5f);
+                    kit->drum(slots[d].engineOff).setWoodHoops(v > 0.5f);
                 }
             }
         // Heads: CALFTONE on every model of the drum, modelled physically (Drum::setCalf), from the next hit
@@ -592,36 +929,36 @@ void TympanisProcessor::applyParameters()
         if (const float v = p.shell->load(); changed(6, v))
         {
             for (const int e : engines)
-                if (e >= 0) kit.setShellResonance(e, v);
-            applyRowTrims((int) d, v);
+                if (e >= 0) kit->setShellResonance(e, v);
+            applyRowTrims(*kit, (int) d, v);
         }
         // level, and pan as the player hears it: both channels at any pan, the far one 4 dB down at
         // hard pan, a little later and duller (Kit::setDrumImage; Kris, 2026-11-27, render 59 A)
         const double g = dbGain(p.level->load()) * main;
         for (const int e : engines)
-            if (e >= 0) kit.setDrumImage(e, g, p.pan->load());
+            if (e >= 0) kit->setDrumImage(e, g, p.pan->load());
     }
     const float b = buzzParam->load();
     // Snare Buzz 0 .. 1 drives the engine's 0 .. 1.1: the default 0.5 is the engine's 0.55 (Kris,
     // 2026-11-29, render 102 D: "too much at default", reined in from 2.0, render 99 E)
-    if (! juce::exactlyEqual(b, lastBuzz)) { kit.setSnareBuzz(kBuzzScale * b); lastBuzz = b; }
+    if (! juce::exactlyEqual(b, lastBuzz)) { kit->setSnareBuzz(kBuzzScale * b); lastBuzz = b; }
 }
 
 // A note on a channel belongs to at most one drum row (the kit cymbals' notes are Cymbalis's, apart).
 void TympanisProcessor::clearClashes(int keepRow)
 {
-    const int note = rowNotes[(size_t) keepRow].load();
+    const int note = rowNote((size_t) keepRow).load();
     if (note < 0) return;
-    const int ch = drumChannels[(size_t) kRows[(size_t) keepRow].drum].load();
-    for (size_t r = 0; r < kRows.size(); ++r)
-        if ((int) r != keepRow && rowNotes[r].load() == note && drumChannels[(size_t) kRows[r].drum].load() == ch)
-            rowNotes[r].store(kNoteNone);
+    const int ch = drumChannels[(size_t) rowsNow[(size_t) keepRow].drum].load();
+    for (size_t r = 0; r < rowsNow.size(); ++r)
+        if ((int) r != keepRow && rowNote(r).load() == note && drumChannels[(size_t) rowsNow[r].drum].load() == ch)
+            rowNote(r).store(kNoteNone);
 }
 
 void TympanisProcessor::setRowNote(int row, int note)
 {
-    if (note < 0) { rowNotes[(size_t) row].store(kNoteNone); return; }
-    rowNotes[(size_t) row].store(juce::jlimit(0, 127, note));
+    if (note < 0) { rowNote((size_t) row).store(kNoteNone); return; }
+    rowNote((size_t) row).store(juce::jlimit(0, 127, note));
     clearClashes(row);
 }
 
@@ -630,14 +967,14 @@ void TympanisProcessor::setMidiChannel(int ch)
     ch = juce::jlimit(1, 16, ch);
     midiChannel.store(ch);
     for (auto& c : drumChannels) c.store(ch);                        // the drums only: each kit cymbal has its own (Kris, 2026-12-08)
-    for (size_t r = 0; r < kRows.size(); ++r) clearClashes((int) r); // in row order: the first keeps a note
+    for (size_t r = 0; r < rowsNow.size(); ++r) clearClashes((int) r); // in row order: the first keeps a note
 }
 
 void TympanisProcessor::setDrumChannel(int drum, int ch)
 {
     drumChannels[(size_t) drum].store(juce::jlimit(1, 16, ch));
-    for (size_t r = 0; r < kRows.size(); ++r)
-        if (kRows[r].drum == drum) clearClashes((int) r);              // the drum moved keeps its notes
+    for (size_t r = 0; r < rowsNow.size(); ++r)
+        if (rowsNow[r].drum == drum) clearClashes((int) r);              // the drum moved keeps its notes
 }
 
 // A preset chosen keeps the kit cymbal's note map (its notes, its sticks per preset), its chain
@@ -791,13 +1128,13 @@ juce::String TympanisProcessor::mapToJson() const
     root->setProperty("version", kMapVersion);
     root->setProperty("channel", midiChannel.load());
     auto* chans = new juce::DynamicObject();
-    for (size_t d = 0; d < kDrums.size(); ++d) chans->setProperty(kDrums[d].key, drumChannels[d].load());
+    for (size_t d = 0; d < (size_t) kMaxDrums; ++d) if (slotActive[d]) chans->setProperty(slots[d].key, drumChannels[d].load());
     root->setProperty("drum_channels", juce::var(chans));
     auto* notes = new juce::DynamicObject();
-    for (size_t r = 0; r < kRows.size(); ++r)
+    for (size_t r = 0; r < rowsNow.size(); ++r)
     {
-        const int n = rowNotes[r].load();
-        notes->setProperty(kRows[r].id, n < 0 ? juce::var() : juce::var(n));
+        const int n = rowNote(r).load();
+        notes->setProperty(rowsNow[r].id, n < 0 ? juce::var() : juce::var(n));
     }
     root->setProperty("notes", juce::var(notes));
     root->setProperty("cymbals", kitCymbalsMap());
@@ -824,6 +1161,23 @@ juce::String TympanisProcessor::generalMidiJson()
     return juce::JSON::toString(juce::var(root));
 }
 
+// GENERAL MIDI for the kit as it is: the default kit's (generalMidiJson) with every drum the kit
+// builder added on channel 10 with its rows' default notes.
+juce::String TympanisProcessor::generalMidiJsonNow() const
+{
+    auto v = juce::JSON::parse(generalMidiJson());
+    if (auto* o = v.getDynamicObject())
+    {
+        auto* chans = o->getProperty("drum_channels").getDynamicObject();
+        auto* notes = o->getProperty("notes").getDynamicObject();
+        for (const auto& d : activeDrums())
+            if (chans != nullptr && ! chans->hasProperty(d.key)) chans->setProperty(d.key, kDefaultMidiChannel);
+        for (const auto& r : rowsNow)
+            if (notes != nullptr && ! notes->hasProperty(r.id)) notes->setProperty(r.id, r.defaultNote < 0 ? juce::var() : juce::var(r.defaultNote));
+    }
+    return juce::JSON::toString(v);
+}
+
 bool TympanisProcessor::applyMapJson(const juce::String& json)
 {
     const auto v = juce::JSON::parse(json);
@@ -832,21 +1186,21 @@ bool TympanisProcessor::applyMapJson(const juce::String& json)
     if (! notes.isObject()) return false;
     const int all = juce::jlimit(1, 16, (int) v.getProperty("channel", kDefaultMidiChannel));
     midiChannel.store(all);
-    for (size_t d = 0; d < kDrums.size(); ++d)
-        drumChannels[d].store(juce::jlimit(1, 16, (int) chans.getProperty(kDrums[d].key, all)));
-    for (size_t r = 0; r < kRows.size(); ++r)
+    for (size_t d = 0; d < (size_t) kMaxDrums; ++d) if (slotActive[d])
+        drumChannels[d].store(juce::jlimit(1, 16, (int) chans.getProperty(slots[d].key, all)));
+    for (size_t r = 0; r < rowsNow.size(); ++r)
     {
-        const auto n = notes.getProperty(kRows[r].id, juce::var());
-        rowNotes[r].store(n.isVoid() || (int) n < 0 ? kNoteNone : juce::jlimit(0, 127, (int) n));
+        const auto n = notes.getProperty(rowsNow[r].id, juce::var());
+        rowNote(r).store(n.isVoid() || (int) n < 0 ? kNoteNone : juce::jlimit(0, 127, (int) n));
     }
-    for (size_t r = 0; r < kRows.size(); ++r) clearClashes((int) r);   // the drum rows only: cymbal notes are never cleared
+    for (size_t r = 0; r < rowsNow.size(); ++r) clearClashes((int) r);   // the drum rows only: cymbal notes are never cleared
     applyKitCymbalsMap(v.getProperty("cymbals", juce::var()));
     return true;
 }
 
 void TympanisProcessor::useGeneralMidi()
 {
-    applyMapJson(generalMidiJson());
+    applyMapJson(generalMidiJsonNow());
     mapNameNow = "General MIDI";
     mapFileNow = juce::File();
     mapBase = mapToJson();
@@ -881,7 +1235,10 @@ void TympanisProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     const int n = buffer.getNumSamples();
     buffer.clear();
     if (n == 0) return;
-    if (kitLoaded) renderDrums(buffer, midi);
+    // the kit's drums are being swapped (rebuildKit, between blocks): this block is silent
+    std::unique_lock<std::mutex> lock(structureLock, std::try_to_lock);
+    if (! lock.owns_lock()) return;
+    if (kitLoaded && kit != nullptr) renderDrums(buffer, midi);
     // then the kit cymbals, one after another on this thread, added to the drums
     renderCymbals(buffer, midi, n);
 }
@@ -897,7 +1254,7 @@ void TympanisProcessor::renderDrums(juce::AudioBuffer<float>& buffer, juce::Midi
         while (from < to)
         {
             const int len = std::min(to - from, cap);
-            kit.renderStereo(left.data(), right.data(), len);
+            kit->renderStereo(left.data(), right.data(), len);
             if (nch >= 2)
             {
                 float* l = buffer.getWritePointer(0, from);
@@ -929,24 +1286,24 @@ void TympanisProcessor::renderDrums(juce::AudioBuffer<float>& buffer, juce::Midi
         int learning = learnRow.load();
         if (learning >= 0 && learnRow.compare_exchange_strong(learning, -1))
         {
-            const int drum = kRows[(size_t) learning].drum;
+            const int drum = rowsNow[(size_t) learning].drum;
             if (drumChannels[(size_t) drum].load() != channel)
                 setDrumChannel(drum, channel);
             setRowNote(learning, note);                                       // then it plays
         }
-        for (size_t r = 0; r < kRows.size(); ++r)
-            if (rowNotes[r].load() == note && drumChannels[(size_t) kRows[r].drum].load() == channel)
+        for (size_t r = 0; r < rowsNow.size(); ++r)
+            if (rowNote(r).load() == note && drumChannels[(size_t) rowsNow[r].drum].load() == channel)
             {
-                const auto& dp = drumParams[(size_t) kRows[r].drum];
-                const auto& info = kDrums[(size_t) kRows[r].drum];
+                const auto& dp = drumParams[(size_t) rowsNow[r].drum];
+                const auto& info = slots[(size_t) rowsNow[r].drum];
                 // the velocity map (VelocityMap.h): a head note at its rim-shot threshold and up plays
                 // the rim shot at that velocity; the strength curve, then Velocity Sensitivity, give
                 // the velocity the drum is struck with; the strike curve moves where it lands
-                const auto& vt = velTables[(size_t) kRows[r].drum];
+                const auto& vt = velTables[(size_t) rowsNow[r].drum];
                 const int vin = juce::jlimit(1, 127, (int) msg.getVelocity());
                 if (const int from = vt.rimFrom.load(std::memory_order_relaxed);
-                    from > 0 && kRows[r].art == Art::Head && rimRowOf(kRows[r].drum) >= 0 && vin >= from)
-                    r = (size_t) rimRowOf(kRows[r].drum);
+                    from > 0 && rowsNow[r].art == Art::Head && rimRow(rowsNow[r].drum) >= 0 && vin >= from)
+                    r = (size_t) rimRow(rowsNow[r].drum);
                 const float played = vt.strengthOn.load(std::memory_order_relaxed) ? vt.strength[(size_t) vin].load(std::memory_order_relaxed)
                                                                                    : msg.getFloatVelocity();
                 const float s = dp.velSens->load();
@@ -956,13 +1313,13 @@ void TympanisProcessor::renderDrums(juce::AudioBuffer<float>& buffer, juce::Midi
                 const bool off = dp.snares != nullptr && dp.snares->load() < 0.5f;
                 const int e = dp.piccolo ? (off ? info.enginePicOff : info.enginePic) : (off ? info.engineOff : info.engine);
                 if (dp.strike != nullptr && vt.strikeOn.load(std::memory_order_relaxed))
-                    kit.drum(e).setStrikePos(juce::jlimit(0.0f, VelocityMap::kStrikeMax,
+                    kit->drum(e).setStrikePos(juce::jlimit(0.0f, VelocityMap::kStrikeMax,
                                                           dp.strike->load() + vt.strike[(size_t) vin].load(std::memory_order_relaxed)));
                 else if (dp.strike != nullptr)
-                    kit.drum(e).setStrikePos(dp.strike->load()); // after a curve: back on the knob
-                kit.strike(e, v, kRows[r].art);
+                    kit->drum(e).setStrikePos(dp.strike->load()); // after a curve: back on the knob
+                kit->strike(e, v, rowsNow[r].art);
                 // where it landed, for the editor's drawing (Hit Variation)
-                pushHit((int) r, v, (float) kit.drum(e).lastStrikePos(), (float) kit.drum(e).lastStrikeAngle(), vin);
+                pushHit((int) r, v, (float) kit->drum(e).lastStrikePos(), (float) kit->drum(e).lastStrikeAngle(), vin);
                 break;                                                        // a note on a channel has at most one row
             }
     }
@@ -1187,20 +1544,42 @@ void TympanisProcessor::getStateInformation(juce::MemoryBlock& destData)
     auto state = params.copyState();
     // the drums' settings beside the host parameters, as they were saved when they were host
     // parameters (a PARAM per setting: its id and value), so sessions read the same either way
-    for (auto* s : drumSettings.all())
-    {
-        juce::ValueTree ps("PARAM");
-        ps.setProperty("id", s->getParameterID(), nullptr);
-        ps.setProperty("value", s->convertFrom0to1(s->getValue()), nullptr);
-        state.appendChild(ps, nullptr);
-    }
+    for (size_t d = 0; d < (size_t) kMaxDrums; ++d)   // slot by slot, so a session saved again is the same
+        if (slotActive[d])
+            for (auto* s : drumSettings.all())
+                if (s->getParameterID().startsWith(juce::String(slots[d].key) + "_"))
+                {
+                    juce::ValueTree ps("PARAM");
+                    ps.setProperty("id", s->getParameterID(), nullptr);
+                    ps.setProperty("value", s->convertFrom0to1(s->getValue()), nullptr);
+                    state.appendChild(ps, nullptr);
+                }
     juce::ValueTree root("ModalisState");
     root.setProperty("version", kStateVersion, nullptr);
     root.appendChild(state, nullptr);
+    {
+        // the kit's drums (the kit builder): each slot's index, key, type and name, and its rows'
+        // default notes (head, rim shot, side stick; -1 none)
+        juce::ValueTree drums("Drums");
+        for (size_t d = 0; d < (size_t) kMaxDrums; ++d)
+            if (slotActive[d])
+            {
+                juce::ValueTree t("Drum");
+                t.setProperty("slot", (int) d, nullptr);
+                t.setProperty("key", juce::String(slotKey[d]), nullptr);
+                t.setProperty("type", juce::String(slotType[d]), nullptr);
+                t.setProperty("name", juce::String(slotName[d]), nullptr);
+                juce::StringArray dn;
+                for (int a = 0; a < kArtsPerDrum; ++a) dn.add(juce::String(slotDefaultNotes[d * kArtsPerDrum + (size_t) a]));
+                t.setProperty("default_notes", dn.joinIntoString(" "), nullptr);
+                drums.appendChild(t, nullptr);
+            }
+        root.appendChild(drums, nullptr);
+    }
     juce::ValueTree map("MidiMap");
     map.setProperty("channel", midiChannel.load(), nullptr);
-    for (size_t r = 0; r < kRows.size(); ++r) map.setProperty(kRows[r].id, rowNotes[r].load(), nullptr);
-    for (size_t d = 0; d < kDrums.size(); ++d) map.setProperty(juce::String("ch_") + kDrums[d].key, drumChannels[d].load(), nullptr);
+    for (size_t r = 0; r < rowsNow.size(); ++r) map.setProperty(rowsNow[r].id, rowNote(r).load(), nullptr);
+    for (size_t d = 0; d < (size_t) kMaxDrums; ++d) if (slotActive[d]) map.setProperty(juce::String("ch_") + slots[d].key, drumChannels[d].load(), nullptr);
     map.setProperty("name", mapNameNow, nullptr);
     map.setProperty("file", mapFileNow.getFullPathName(), nullptr);
     map.setProperty("base", mapBase, nullptr);
@@ -1214,11 +1593,11 @@ void TympanisProcessor::getStateInformation(juce::MemoryBlock& destData)
             return a.joinIntoString(" ");
         };
         const juce::ScopedLock sl(velMapLock);
-        for (size_t d = 0; d < kDrums.size(); ++d)
+        for (size_t d = 0; d < (size_t) kMaxDrums; ++d) if (slotActive[d])
             if (! velMaps[d].isStandard())
             {
                 juce::ValueTree m("Drum");
-                m.setProperty("key", kDrums[d].key, nullptr);
+                m.setProperty("key", slots[d].key, nullptr);
                 m.setProperty("strength", text(velMaps[d].strength), nullptr);
                 m.setProperty("strike", text(velMaps[d].strike), nullptr);
                 m.setProperty("rim_from", velMaps[d].rimFrom, nullptr);
@@ -1229,7 +1608,7 @@ void TympanisProcessor::getStateInformation(juce::MemoryBlock& destData)
     writeKitCymbals(root);
     juce::ValueTree ui("Editor");
     ui.setProperty("page", uiPage.load(), nullptr);
-    ui.setProperty("drum", kDrums[(size_t) uiDrum.load()].key, nullptr);
+    ui.setProperty("drum", slots[(size_t) uiDrum.load()].key, nullptr);
     ui.setProperty("cymbal", kKitCymbals[(size_t) uiCymbal.load()].key, nullptr);
     // "natural" is Antique Maple (the name before 2026-11-28); "brown_fade" Brown Fade
     ui.setProperty("finish", uiFinish.load() == 3 ? "violet_shade" : uiFinish.load() == 2 ? "brown_fade" : uiFinish.load() == 1 ? "natural" : "green", nullptr);
@@ -1245,15 +1624,45 @@ void TympanisProcessor::setStateInformation(const void* data, int sizeInBytes)
     if (xml == nullptr) return;
     const auto root = juce::ValueTree::fromXml(*xml);
     if (! root.hasType("ModalisState")) return;
+    // the kit's drums first (their settings, rows and maps are read by their keys): as saved, or the
+    // default kit (a session from before the kit builder)
+    if (const auto drums = root.getChildWithName("Drums"); drums.isValid() && drums.getNumChildren() > 0)
+    {
+        defaultSlots();
+        for (size_t d = 0; d < (size_t) kMaxDrums; ++d)
+            if (slotActive[d])
+            {
+                drumSettings.forget(juce::String(slots[d].key) + "_");
+                slotActive[d] = false;
+            }
+        for (const auto t : drums)
+        {
+            const int d = (int) t.getProperty("slot", -1);
+            const DrumInfo* type = findDrumType(t.getProperty("type").toString().toStdString());
+            if (d < 0 || d >= kMaxDrums || type == nullptr || slotActive[(size_t) d]) continue;
+            const juce::String key = t.getProperty("key", juce::String(type->key)).toString();
+            setSlot((size_t) d, *type, key, t.getProperty("name", juce::String(type->name)).toString());
+            const auto dn = juce::StringArray::fromTokens(t.getProperty("default_notes", "").toString(), " ", "");
+            for (int a = 0; a < kArtsPerDrum; ++a)
+            {
+                const int n = a < dn.size() ? dn[a].getIntValue() : kNoteNone;
+                slotDefaultNotes[(size_t) (d * kArtsPerDrum + a)] = n;
+                slotNotes[(size_t) (d * kArtsPerDrum + a)].store(n);
+            }
+        }
+    }
+    else
+        defaultSlots();
+    rebuildKit();
     auto state = root.getChildWithName(params.state.getType()).createCopy();
     // the velocity maps: standard unless saved; a session from before them with Rim Shots by
     // Velocity on (a parameter until 2026-12-06) opens with the rim shot from 120, as it played
-    std::array<VelocityMap, kDrums.size()> maps {};
+    std::array<VelocityMap, kMaxDrums> maps {};
     if (state.isValid())
-        for (size_t d = 0; d < kDrums.size(); ++d)
+        for (size_t d = 0; d < (size_t) kMaxDrums; ++d) if (slotActive[d])
             if (auto ps = state.getChildWithProperty("id", pid(d, "rim_by_vel")); ps.isValid())
             {
-                if (rimRowOf((int) d) >= 0 && (float) ps.getProperty("value") >= 0.5f) maps[d].rimFrom = kRimFromVelocity;
+                if (rimRow((int) d) >= 0 && (float) ps.getProperty("value") >= 0.5f) maps[d].rimFrom = kRimFromVelocity;
                 state.removeChild(ps, nullptr);
             }
     if (const auto saved = root.getChildWithName("VelocityMaps"); saved.isValid())
@@ -1267,23 +1676,23 @@ void TympanisProcessor::setStateInformation(const void* data, int sizeInBytes)
             return pts;
         };
         for (const auto m : saved)
-            for (size_t d = 0; d < kDrums.size(); ++d)
-                if (m.hasType("Drum") && m.getProperty("key").toString() == kDrums[d].key)
+            for (size_t d = 0; d < (size_t) kMaxDrums; ++d) if (slotActive[d])
+                if (m.hasType("Drum") && m.getProperty("key").toString() == slots[d].key)
                 {
                     maps[d].strength = points(m.getProperty("strength").toString());
                     maps[d].strike = points(m.getProperty("strike").toString());
                     maps[d].rimFrom = (int) m.getProperty("rim_from", 0);
                 }
     }
-    for (size_t d = 0; d < kDrums.size(); ++d)
+    for (size_t d = 0; d < (size_t) kMaxDrums; ++d) if (slotActive[d])
         setVelocityMap((int) d, maps[d]);
     if (state.isValid())
     {
         // a session from before the Snare's Size switch (Kris, 2026-11-28) saved its depth in
         // inches (6.5 .. 8.5 saved > 1): STANDARD, as it sounded; and before the bass drums' (Kris,
         // 2026-12-06) their unused depth (18): 22", as they sounded
-        for (size_t d = 0; d < kDrums.size(); ++d)
-            if (kDrums[d].enginePic >= 0 || ! kDrums[d].strikePos)
+        for (size_t d = 0; d < (size_t) kMaxDrums; ++d) if (slotActive[d])
+            if (slots[d].enginePic >= 0 || ! slots[d].strikePos)
                 if (auto ps = state.getChildWithProperty("id", pid(d, "size")); ps.isValid() && (float) ps.getProperty("value") > 1.0f)
                     ps.setProperty("value", 0.0f, nullptr);
         // the drums' settings (saved as host parameters were): each by its id, its default when the
@@ -1292,7 +1701,9 @@ void TympanisProcessor::setStateInformation(const void* data, int sizeInBytes)
         {
             const auto ps = state.getChildWithProperty("id", st->getParameterID());
             const float v = ps.isValid() ? (float) ps.getProperty("value") : st->convertFrom0to1(st->getDefaultValue());
-            st->setValueNotifyingHost(st->convertTo0to1(v));
+            // as AudioProcessorValueTreeState restored a host parameter: only a value that differs
+            if (auto* raw = drumSettings.raw(st->getParameterID()); raw == nullptr || ! juce::approximatelyEqual(v, raw->load()))
+                st->setValueNotifyingHost(st->convertTo0to1(v));
         }
         // the host's state holds its own two only (so a session saved again has each setting once)
         for (int i = state.getNumChildren(); --i >= 0;)
@@ -1306,15 +1717,15 @@ void TympanisProcessor::setStateInformation(const void* data, int sizeInBytes)
         // a session from before the drums' own channels: every drum on the saved channel
         const int all = juce::jlimit(1, 16, (int) map.getProperty("channel", kDefaultMidiChannel));
         midiChannel.store(all);
-        for (size_t d = 0; d < kDrums.size(); ++d)
-            drumChannels[d].store(juce::jlimit(1, 16, (int) map.getProperty(juce::String("ch_") + kDrums[d].key, all)));
-        for (size_t r = 0; r < kRows.size(); ++r)
+        for (size_t d = 0; d < (size_t) kMaxDrums; ++d) if (slotActive[d])
+            drumChannels[d].store(juce::jlimit(1, 16, (int) map.getProperty(juce::String("ch_") + slots[d].key, all)));
+        for (size_t r = 0; r < rowsNow.size(); ++r)
         {
-            const int note = (int) map.getProperty(kRows[r].id, kRows[r].defaultNote);
-            rowNotes[r].store(note < 0 ? kNoteNone : juce::jlimit(0, 127, note));
+            const int note = (int) map.getProperty(rowsNow[r].id, rowsNow[r].defaultNote);
+            rowNote(r).store(note < 0 ? kNoteNone : juce::jlimit(0, 127, note));
         }
         // the first row (in row order) keeps a note that several saved rows share on a channel
-        for (size_t r = 0; r < kRows.size(); ++r) clearClashes((int) r);
+        for (size_t r = 0; r < rowsNow.size(); ++r) clearClashes((int) r);
         mapNameNow = map.getProperty("name", "General MIDI").toString();
         const juce::String path = map.getProperty("file", "").toString();
         mapFileNow = path.isNotEmpty() && juce::File::isAbsolutePath(path) ? juce::File(path) : juce::File();
@@ -1323,7 +1734,7 @@ void TympanisProcessor::setStateInformation(const void* data, int sizeInBytes)
     // the kit cymbals (a session from before them: the default kit cymbals), then the note rule over
     // the drum rows
     readKitCymbals(root);
-    for (size_t r = 0; r < kRows.size(); ++r) clearClashes((int) r);
+    for (size_t r = 0; r < rowsNow.size(); ++r) clearClashes((int) r);
     // a session from before the kit cymbals were in the maps: the map as loaded or saved gets the
     // kit cymbals' MIDI as they open
     mapBase = upgradedMapBase(mapBase);
@@ -1334,8 +1745,8 @@ void TympanisProcessor::setStateInformation(const void* data, int sizeInBytes)
     {
         setEditorPage((int) ui.getProperty("page", 1));    // a session without one opens on KIT
         const juce::String key = ui.getProperty("drum", "").toString();
-        for (size_t d = 0; d < kDrums.size(); ++d)
-            if (key == kDrums[d].key) setSelectedDrum((int) d);
+        for (size_t d = 0; d < (size_t) kMaxDrums; ++d) if (slotActive[d])
+            if (key == slots[d].key) setSelectedDrum((int) d);
         const juce::String cymbalKey = ui.getProperty("cymbal", "").toString();
         for (size_t k = 0; k < kKitCymbals.size(); ++k)
             if (cymbalKey == kKitCymbals[k].key) uiCymbal.store((int) k);
@@ -1421,16 +1832,16 @@ void TympanisProcessor::readKitCymbals(const juce::ValueTree& root)
 VelocityMap TympanisProcessor::getVelocityMap(int drum) const
 {
     const juce::ScopedLock sl(velMapLock);
-    return velMaps[(size_t) juce::jlimit(0, (int) kDrums.size() - 1, drum)];
+    return velMaps[(size_t) juce::jlimit(0, kMaxDrums - 1, drum)];
 }
 
 void TympanisProcessor::setVelocityMap(int drum, VelocityMap m)
 {
-    if (drum < 0 || drum >= (int) kDrums.size()) return;
+    if (drum < 0 || drum >= kMaxDrums) return;
     const auto d = (size_t) drum;
     m.sanitise();
-    if (! kDrums[d].strikePos) m.strike = VelocityMap {}.strike;   // the bass drums: no Strike Position
-    if (rimRowOf(drum) < 0) m.rimFrom = 0;                          // no rim shot to play
+    if (! slots[d].strikePos) m.strike = VelocityMap {}.strike;   // the bass drums: no Strike Position
+    if (rimRow(drum) < 0) m.rimFrom = 0;                          // no rim shot to play
     auto& t = velTables[d];
     for (int v = 1; v <= 127; ++v)
     {
