@@ -1202,6 +1202,35 @@ void cymbalTabChecks()
         h.p->setKitCymbalPreset(kSwish, kSwish);
         check(moved && h.p->selectedKitCymbal() == kSwish, "its preset taken away, the first kit cymbal with a preset is selected");
     }
+    {
+        // Cymbalis #114 (pin 2857609): the editor opened on the KIT page builds no cymbal for the hidden
+        // CYMBAL tab, not even with kit cymbals played there; shown, it builds the selected one's; each
+        // preset's cymbal built once, however often it is shown again
+        Host k(44100, 256);
+        k.p->setEditorPage(Content::kitPage);
+        std::unique_ptr<TympanisEditor> e(dynamic_cast<TympanisEditor*>(k.p->createEditor()));
+        auto& kc = e->content();
+        kc.refresh();
+        auto& view = kc.cymbalTabForTest().page().cymbal();
+        for (int kk : { kHatKit, kAzCrash, kStine, kNova })
+        {
+            k.playMidi({ { 10, noteOn(k.p->getKitCymbalChannel(kk), k.p->getKitCymbalNote(kk, kBow), 100) } }, 512, 256);
+            kc.refresh();
+        }
+        const bool none = view.presetsBuilt() == 0 && k.p->selectedKitCymbal() == kNova;
+        kc.showPage(Content::cymbalPage);
+        kc.refresh();
+        const bool one = view.presetsBuilt() == 1;
+        for (int round = 0; round < 2; ++round)
+            for (int kk : { kHatKit, kAzCrash, kStine, kNova })
+            {
+                kc.selectKitCymbal(kk);
+                kc.refresh();
+            }
+        check(none && one && view.presetsBuilt() == 4,
+              "the editor opened on the KIT page: the hidden CYMBAL tab builds no cymbal, kit cymbals played or not; shown, the selected one's; "
+              "each preset's cymbal built once (" + juce::String(view.presetsBuilt()) + " for 4 presets shown twice)");
+    }
     Host h(44100, 256);
     h.p->setEditorPage(Content::cymbalPage);
     std::unique_ptr<TympanisEditor> ed(dynamic_cast<TympanisEditor*>(h.p->createEditor()));
