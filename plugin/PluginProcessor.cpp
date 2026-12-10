@@ -136,56 +136,55 @@ private:
     TympanisProcessor& owner;
 };
 
-juce::AudioProcessorValueTreeState::ParameterLayout TympanisProcessor::createLayout()
+// Each drum's settings (DrumSettings.h; Kris, 2026-12-10: no longer host parameters), with the ranges,
+// defaults and texts they had as host parameters, under the same ids.
+void TympanisProcessor::makeDrumSettings()
 {
-    using P = juce::AudioParameterFloat;
     using A = juce::AudioParameterFloatAttributes;
-    juce::AudioProcessorValueTreeState::ParameterLayout layout;
     for (size_t d = 0; d < kDrums.size(); ++d)
     {
         const juce::String name(kDrums[d].name);
-        auto group = std::make_unique<juce::AudioProcessorParameterGroup>(kDrums[d].key, name, " | ");
         // Snares On/Off (Kris, 2026-11-26): which of the drum's two models a new hit plays, wires
         // on (default) or off; the Snare and the Popcorn Snare only
         if (kDrums[d].engineOff >= 0)
-            group->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { pid(d, "snares"), 1 }, name + " Snares", true,
+            drumSettings.add(std::make_unique<SettingBool>(juce::ParameterID { pid(d, "snares"), 1 }, name + " Snares", true,
                 juce::AudioParameterBoolAttributes().withStringFromValueFunction([](bool on, int) { return juce::String(on ? "On" : "Off"); })));
         // Snare Wood Hoops (Kris, 2026-11-28, mockups 75-78, render 79 D): die-cast (default) or
         // maple wood hoops; the Snare only, at STANDARD (the piccolo has die-cast hoops). Wood: its
         // cross stick strikes the wood (Drum::setWoodHoops)
         if (juce::String(kDrums[d].key) == "snare1")
-            group->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { pid(d, "hoops"), 1 }, name + " Wood Hoops", false,
+            drumSettings.add(std::make_unique<SettingBool>(juce::ParameterID { pid(d, "hoops"), 1 }, name + " Wood Hoops", false,
                 juce::AudioParameterBoolAttributes().withStringFromValueFunction([](bool on, int) { return juce::String(on ? "Wood" : "Die-cast"); })));
         // Tom Wood Hoops (Kris, 2026-12-05): die-cast (default) or purpleheart wood hoops on the rack
         // and floor toms; wood: their rim shots strike the wood (Drum::setWoodHoops, kWoodTonePurple)
         if (hasTomWoodHoops((int) d))
-            group->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { pid(d, "hoops"), 1 }, name + " Wood Hoops", false,
+            drumSettings.add(std::make_unique<SettingBool>(juce::ParameterID { pid(d, "hoops"), 1 }, name + " Wood Hoops", false,
                 juce::AudioParameterBoolAttributes().withStringFromValueFunction([](bool on, int) { return juce::String(on ? "Purpleheart" : "Die-cast"); })));
         // Snare Wire Tension (Kris, 2026-11-26): 0 tight, as recorded (default) .. 1 loose; the
         // wires-on model only
         if (kDrums[d].engineOff >= 0)
-            group->addChild(std::make_unique<P>(juce::ParameterID { pid(d, "wire_tension"), 1 }, name + " Snare Wire Tension",
+            drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "wire_tension"), 1 }, name + " Snare Wire Tension",
                 juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.0f));
-        group->addChild(std::make_unique<P>(juce::ParameterID { pid(d, "tune"), 1 }, name + " Tune",
+        drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "tune"), 1 }, name + " Tune",
             juce::NormalisableRange<float>(-4.0f, 4.0f, 0.01f), 0.0f, A().withLabel("st")));
-        group->addChild(std::make_unique<P>(juce::ParameterID { pid(d, "lug_detune"), 1 }, name + " Lug Detune",
+        drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "lug_detune"), 1 }, name + " Lug Detune",
             juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.0f));
         juce::NormalisableRange<float> decay(0.25f, 4.0f, 0.01f);
         decay.setSkewForCentre(1.0f);
-        group->addChild(std::make_unique<P>(juce::ParameterID { pid(d, "decay"), 1 }, name + " Decay",
+        drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "decay"), 1 }, name + " Decay",
             decay, 1.0f, A().withLabel("x")));
         if (kDrums[d].strikePos)
-            group->addChild(std::make_unique<P>(juce::ParameterID { pid(d, "strike_pos"), 1 }, name + " Strike Position",
+            drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "strike_pos"), 1 }, name + " Strike Position",
                 juce::NormalisableRange<float>(0.0f, 0.95f, 0.005f), 0.35f));
         else
             // the bass drums: Beater Height (Kris, 2026-11-29), the beater lowered 0 .. 2" from
             // where it is (the default); it lands straight above the head's centre
-            group->addChild(std::make_unique<P>(juce::ParameterID { pid(d, "beater_height"), 1 }, name + " Beater Height",
+            drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "beater_height"), 1 }, name + " Beater Height",
                 juce::NormalisableRange<float>(-2.0f, 0.0f, 0.25f), 0.0f, A().withLabel("in")));
         // Hit Variation (Kris, 2026-11-29): how far each hit lands from where it is aimed; not on
         // the bass drums (their beater lands in one place). 0.25: as before
         if (kDrums[d].strikePos)
-            group->addChild(std::make_unique<P>(juce::ParameterID { pid(d, "hit_variation"), 1 }, name + " Hit Variation",
+            drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "hit_variation"), 1 }, name + " Hit Variation",
                 juce::NormalisableRange<float>(0.0f, 1.0f, 0.005f), 0.25f,
                 A().withStringFromValueFunction([](float v, int) { return juce::String(juce::roundToInt(v * 100.0f)) + "%"; })));
         // Size: the shell's depth (Kris, 2026-11-25), -4 .. +2" in 1" steps (the floor toms -6 .. 0,
@@ -195,42 +194,48 @@ juce::AudioProcessorValueTreeState::ParameterLayout TympanisProcessor::createLay
         // (the default, as before) or PICCOLO, 14 x 3": which pair of models a new hit plays
         const float dp = (float) kDrums[d].depthIn;
         if (kDrums[d].enginePic >= 0)
-            group->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { pid(d, "size"), 1 }, name + " Size", false,
+            drumSettings.add(std::make_unique<SettingBool>(juce::ParameterID { pid(d, "size"), 1 }, name + " Size", false,
                 juce::AudioParameterBoolAttributes().withStringFromValueFunction([](bool pic, int) { return juce::String(pic ? "Piccolo" : "Standard"); })));
         // the bass drums' Size: the head's diameter, 22" (the default, as recorded) or 18" (Kris, 2026-12-06)
         else if (! kDrums[d].strikePos)
-            group->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { pid(d, "size"), 1 }, name + " Size", false,
+            drumSettings.add(std::make_unique<SettingBool>(juce::ParameterID { pid(d, "size"), 1 }, name + " Size", false,
                 juce::AudioParameterBoolAttributes().withStringFromValueFunction([](bool small, int) { return juce::String(small ? "18\"" : "22\""); })));
         else
-            group->addChild(std::make_unique<P>(juce::ParameterID { pid(d, "size"), 1 }, name + " Size",
+            drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "size"), 1 }, name + " Size",
                 juce::NormalisableRange<float>(dp - (float) depthDownIn(kDrums[d]), dp + (float) depthUpIn(kDrums[d]), 1.0f), dp, A().withLabel("in")));
         // Shell Resonance (Kris, 2026-11-28; mockup 69): the maple shell ringing in its own modes,
         // 0 off (the default: exactly as before) .. 1 full; 0.5 as heard in render 68
         // (Kit::setShellResonance, Shell.h)
-        group->addChild(std::make_unique<P>(juce::ParameterID { pid(d, "shell"), 1 }, name + " Shell Resonance",
+        drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "shell"), 1 }, name + " Shell Resonance",
             juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.0f));
-        group->addChild(std::make_unique<P>(juce::ParameterID { pid(d, "level"), 1 }, name + " Level",
+        drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "level"), 1 }, name + " Level",
             levelRange(), 0.0f, A().withLabel("dB").withStringFromValueFunction(dbText)));
-        group->addChild(std::make_unique<P>(juce::ParameterID { pid(d, "pan"), 1 }, name + " Pan",
+        drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "pan"), 1 }, name + " Pan",
             juce::NormalisableRange<float>(-1.0f, 1.0f, 0.01f), defaultPan(kDrums[d].key)));
         // (Rim Shots by Velocity, a switch here from 2026-11-29, is the velocity map's rim-shot
         // threshold since 2026-12-06: Kris, the switch removed; a session with it on opens at 120)
-        group->addChild(std::make_unique<P>(juce::ParameterID { pid(d, "vel_sens"), 1 }, name + " Velocity Sensitivity",
+        drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "vel_sens"), 1 }, name + " Velocity Sensitivity",
             juce::NormalisableRange<float>(0.0f, 1.0f, 0.01f), 1.0f,
             A().withStringFromValueFunction(percentText)
                .withValueFromStringFunction([](const juce::String& s) { return s.retainCharacters("0123456789.-").getFloatValue() / 100.0f; })));
         // Heads (Kris, 2026-12-05): STANDARD, as recorded (the default) or CALFTONE, a calf-style
         // synthetic head (Drum::setCalf); the snares, toms and bass drums (not the gong drum, octobans)
         if (hasHeadChoice((int) d))
-            group->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { pid(d, "heads"), 1 }, name + " Heads", false,
+            drumSettings.add(std::make_unique<SettingBool>(juce::ParameterID { pid(d, "heads"), 1 }, name + " Heads", false,
             juce::AudioParameterBoolAttributes().withStringFromValueFunction([](bool calf, int) { return juce::String(calf ? "Calftone" : "Standard"); })));
         // Beater (Kris, 2026-12-05): PLASTIC, as recorded (the default) or FELT, a soft fleece
         // beater (Drum::setFeltBeater); the bass drums
         if (! kDrums[d].strikePos)
-            group->addChild(std::make_unique<juce::AudioParameterBool>(juce::ParameterID { pid(d, "beater"), 1 }, name + " Beater", false,
+            drumSettings.add(std::make_unique<SettingBool>(juce::ParameterID { pid(d, "beater"), 1 }, name + " Beater", false,
                 juce::AudioParameterBoolAttributes().withStringFromValueFunction([](bool felt, int) { return juce::String(felt ? "Felt" : "Plastic"); })));
-        layout.add(std::move(group));
     }
+}
+
+juce::AudioProcessorValueTreeState::ParameterLayout TympanisProcessor::createLayout()
+{
+    using P = juce::AudioParameterFloat;
+    using A = juce::AudioParameterFloatAttributes;
+    juce::AudioProcessorValueTreeState::ParameterLayout layout;
     layout.add(std::make_unique<P>(juce::ParameterID { "snare_buzz", 1 }, "Snare Buzz",
         juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.5f));
     layout.add(std::make_unique<P>(juce::ParameterID { "main_volume", 1 }, "Main Volume",
@@ -242,25 +247,26 @@ TympanisProcessor::TympanisProcessor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       params(*this, nullptr, "TympanisParams", createLayout())
 {
+    makeDrumSettings();
     for (size_t d = 0; d < kDrums.size(); ++d)
     {
         auto& p = drumParams[d];
-        p.tune = params.getRawParameterValue(pid(d, "tune"));
-        p.lug = params.getRawParameterValue(pid(d, "lug_detune"));
-        p.decay = params.getRawParameterValue(pid(d, "decay"));
-        p.strike = kDrums[d].strikePos ? params.getRawParameterValue(pid(d, "strike_pos")) : nullptr;
-        p.beater = kDrums[d].strikePos ? nullptr : params.getRawParameterValue(pid(d, "beater_height"));
-        p.hitVar = kDrums[d].strikePos ? params.getRawParameterValue(pid(d, "hit_variation")) : nullptr;
-        p.size = params.getRawParameterValue(pid(d, "size"));
-        p.shell = params.getRawParameterValue(pid(d, "shell"));
-        p.level = params.getRawParameterValue(pid(d, "level"));
-        p.pan = params.getRawParameterValue(pid(d, "pan"));
-        p.velSens = params.getRawParameterValue(pid(d, "vel_sens"));
-        p.snares = kDrums[d].engineOff >= 0 ? params.getRawParameterValue(pid(d, "snares")) : nullptr;
-        p.wire = kDrums[d].engineOff >= 0 ? params.getRawParameterValue(pid(d, "wire_tension")) : nullptr;
-        p.hoops = params.getRawParameterValue(pid(d, "hoops"));   // null but on the Snare
-        p.heads = hasHeadChoice((int) d) ? params.getRawParameterValue(pid(d, "heads")) : nullptr;
-        p.beaterType = kDrums[d].strikePos ? nullptr : params.getRawParameterValue(pid(d, "beater"));
+        p.tune = drumSettings.raw(pid(d, "tune"));
+        p.lug = drumSettings.raw(pid(d, "lug_detune"));
+        p.decay = drumSettings.raw(pid(d, "decay"));
+        p.strike = kDrums[d].strikePos ? drumSettings.raw(pid(d, "strike_pos")) : nullptr;
+        p.beater = kDrums[d].strikePos ? nullptr : drumSettings.raw(pid(d, "beater_height"));
+        p.hitVar = kDrums[d].strikePos ? drumSettings.raw(pid(d, "hit_variation")) : nullptr;
+        p.size = drumSettings.raw(pid(d, "size"));
+        p.shell = drumSettings.raw(pid(d, "shell"));
+        p.level = drumSettings.raw(pid(d, "level"));
+        p.pan = drumSettings.raw(pid(d, "pan"));
+        p.velSens = drumSettings.raw(pid(d, "vel_sens"));
+        p.snares = kDrums[d].engineOff >= 0 ? drumSettings.raw(pid(d, "snares")) : nullptr;
+        p.wire = kDrums[d].engineOff >= 0 ? drumSettings.raw(pid(d, "wire_tension")) : nullptr;
+        p.hoops = drumSettings.raw(pid(d, "hoops"));   // null but on the Snare
+        p.heads = hasHeadChoice((int) d) ? drumSettings.raw(pid(d, "heads")) : nullptr;
+        p.beaterType = kDrums[d].strikePos ? nullptr : drumSettings.raw(pid(d, "beater"));
     }
     for (size_t d = 0; d < kDrums.size(); ++d)
         setVelocityMap((int) d, VelocityMap {});
@@ -1164,9 +1170,30 @@ juce::AudioProcessorEditor* TympanisProcessor::createEditor()
     return new TympanisEditor(*this);
 }
 
+juce::RangedAudioParameter* TympanisProcessor::parameter(const juce::String& id) const
+{
+    if (auto* p = drumSettings.find(id)) return p;
+    return params.getParameter(id);
+}
+
+std::atomic<float>* TympanisProcessor::parameterRaw(const juce::String& id) const
+{
+    if (auto* r = drumSettings.raw(id)) return r;
+    return params.getRawParameterValue(id);
+}
+
 void TympanisProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
     auto state = params.copyState();
+    // the drums' settings beside the host parameters, as they were saved when they were host
+    // parameters (a PARAM per setting: its id and value), so sessions read the same either way
+    for (auto* s : drumSettings.all())
+    {
+        juce::ValueTree ps("PARAM");
+        ps.setProperty("id", s->getParameterID(), nullptr);
+        ps.setProperty("value", s->convertFrom0to1(s->getValue()), nullptr);
+        state.appendChild(ps, nullptr);
+    }
     juce::ValueTree root("ModalisState");
     root.setProperty("version", kStateVersion, nullptr);
     root.appendChild(state, nullptr);
@@ -1259,6 +1286,18 @@ void TympanisProcessor::setStateInformation(const void* data, int sizeInBytes)
             if (kDrums[d].enginePic >= 0 || ! kDrums[d].strikePos)
                 if (auto ps = state.getChildWithProperty("id", pid(d, "size")); ps.isValid() && (float) ps.getProperty("value") > 1.0f)
                     ps.setProperty("value", 0.0f, nullptr);
+        // the drums' settings (saved as host parameters were): each by its id, its default when the
+        // session has none
+        for (auto* st : drumSettings.all())
+        {
+            const auto ps = state.getChildWithProperty("id", st->getParameterID());
+            const float v = ps.isValid() ? (float) ps.getProperty("value") : st->convertFrom0to1(st->getDefaultValue());
+            st->setValueNotifyingHost(st->convertTo0to1(v));
+        }
+        // the host's state holds its own two only (so a session saved again has each setting once)
+        for (int i = state.getNumChildren(); --i >= 0;)
+            if (drumSettings.find(state.getChild(i).getProperty("id").toString()) != nullptr)
+                state.removeChild(i, nullptr);
         params.replaceState(state);
     }
     const auto map = root.getChildWithName("MidiMap");

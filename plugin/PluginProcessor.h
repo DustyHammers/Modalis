@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CymbalOutput.h"
+#include "DrumSettings.h"
 #include "KitCymbals.h"
 #include "KitMap.h"
 #include "VelocityMap.h"
@@ -191,7 +192,14 @@ public:
     bool isKitLoaded() const { return kitLoaded; }
     const juce::String& getLoadError() const { return loadError; }
 
+    // The host parameters: Main Volume and Snare Buzz only (Kris, 2026-12-10).
     juce::AudioProcessorValueTreeState params;
+    // A setting by id: a host parameter (main_volume, snare_buzz) or a drum's (`<drum key>_<setting>`,
+    // DrumSettings.h; not the host's). parameterRaw: its value as the audio thread reads it. Null: none.
+    juce::RangedAudioParameter* parameter(const juce::String& id) const;
+    std::atomic<float>* parameterRaw(const juce::String& id) const;
+    // every drum setting, drum by drum (sessions, the editor's resets)
+    const std::vector<juce::RangedAudioParameter*>& drumSettingList() const noexcept { return drumSettings.all(); }
 
     // Fixed output gain under the Main Volume parameter: 0.4 (Kris, 2026-11-24: about Cymbalis's
     // loudness; was 0.2). Full-velocity head hits peak near 1.0 in engine units, about -8 dBFS out
@@ -225,6 +233,8 @@ public:
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    tympanis::DrumSettings drumSettings;
+    void makeDrumSettings();
     void applyParameters();
 
     std::unique_ptr<tympanis::KitData> kitData;

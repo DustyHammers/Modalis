@@ -11,7 +11,11 @@ Fifteen drums: Kick 1 and 2, the **Snare**, the **Popcorn Snare**, Toms 1-6, the
 - The switch picks the model a new hit plays; a hit that is ringing keeps ringing as it is. Every other setting (tune, lug detune, decay, strike position, size, level, pan, velocity sensitivity) is shared by the two models.
 - **The Snare's Size** is its size (Kris, 2026-11-28, mockup 91): **STANDARD**, 14 x 6.5" (the models above; the default) or **PICCOLO**, 14 x 3": Snare 3's model (wires on) and a wires-off model derived from it (`tools/snares_off.py`, with no glide and its fundamental's cluster evened; Kris approved its sound, render 89 C). The plugin plays the wires-on model the same way, and with its stray long rings shortened so every hit rings out on one note (Kris, 2026-11-30, renders 100-102: `docs/ENGINE.md`, "Stray rings"). One main snare or the other, never both: the switch picks the pair a new hit plays, a ringing hit rings on, and only the chosen size rings along with the kit (snare buzz). The Snares switch, Wire Tension and every other setting are shared by the two sizes; Wood Hoops is the Standard's only (the piccolo has die-cast hoops: left out of the TUNING page at PICCOLO, and it changes nothing there). The Popcorn Snare plays whichever size is chosen (`docs/ENGINE.md`, "Snares on and off").
 
-## Host parameters (173)
+## Host parameters (2) and the drums' settings (171)
+
+**Since 2026-12-10 (Kris, the kit builder): the host sees two parameters, Main Volume and Snare Buzz.** The 171 per-drum settings in the table below are no longer host parameters (not automatable): each is a parameter object of the drum's own (`plugin/DrumSettings.h`), with the same id, range, default, steps and text, which the editor's controls attach to as before and the audio thread reads through an atomic. `TympanisProcessor::parameter (id)` finds any of them, or a host parameter. The session saves them beside the host's state as the host parameters were saved (a PARAM per setting: id and value), so a session saved before reopens with every value, and a setting a session lacks takes its default. The kit builder makes the drums' set grow and shrink with the kit (`claude/modalis-kit-builder-design.md` in the project).
+
+### The settings (the host parameters until 2026-12-10)
 
 Per drum (`<drum>` = `kick1 kick2 snare1 snare4 tom1..tom6 gong octo1..octo4`; `snare1` is the Snare, `snare4` the Popcorn Snare):
 

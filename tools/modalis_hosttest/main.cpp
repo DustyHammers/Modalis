@@ -91,7 +91,7 @@ struct Host
     std::array<std::vector<cymbalis::HitEvent>, kNumKitCymbals> cymbalHitsPending;
     void set(const char* id, float v)
     {
-        auto* prm = p->params.getParameter(id);
+        auto* prm = p->parameter(id);
         if (prm == nullptr) { std::cout << "  FAIL  no parameter " << id << "\n"; ++failures; return; }
         prm->setValueNotifyingHost(prm->convertTo0to1(v));
     }
@@ -377,7 +377,7 @@ void cymbalChecks()
         for (int k = 0; k < kNumKitCymbals; ++k)
             if (h.p->getKitCymbalPresetError(k).isNotEmpty()) errors << " kit cymbal " << k << ": " << h.p->getKitCymbalPresetError(k);
         check(errors.isEmpty(), "all 9 presets load from the plugin's binary data; no kit cymbal reports a preset error" + errors);
-        check(h.p->getParameters().size() == 173, "the kit cymbals add no host parameters (173)");
+        check(h.p->getParameters().size() == 2, "the kit cymbals add no host parameters (2)");
     }
     gCymbalisLayout = true; // the checks below: how kit cymbals play (useCymbalisLayout)
     {
@@ -446,7 +446,7 @@ void cymbalChecks()
         }
         // Main Volume's default as the host reads it (0 dB, through the parameter's normalised range,
         // which on some platforms lands a hair off 0 dB): the cymbal goes out x its gain, as the drums do
-        const float mainDb = h.p->params.getRawParameterValue("main_volume")->load();
+        const float mainDb = h.p->parameterRaw("main_volume")->load();
         const float mainGain = (float) std::pow(10.0, mainDb / 20.0);
         bool same = peak(y) > 0.01;
         size_t first = SIZE_MAX;
@@ -1455,7 +1455,7 @@ void cymbalTabChecks()
         c.refresh();
         check(shows1 && std::abs(vol.convertFrom0to1(vol.getValue()) - volK) < 1e-3f && std::abs(volK) > 0.1f,
               "the knobs show the selected kit cymbal's values, and follow a new selection");
-        check(h.p->getParameters().size() == 173, "the CYMBAL tab adds no host parameters (173)");
+        check(h.p->getParameters().size() == 2, "the CYMBAL tab adds no host parameters (2)");
     }
     {
         // hits: the selected kit cymbal's to its page; on the KIT page a kit cymbal played is selected, never a drum
@@ -1720,7 +1720,7 @@ void kitCymbalChecks()
               "every cymbal and four drums moving, at 2x: the frame drawn on the drawing threads is the one drawn on one thread ("
                   + juce::String(differ) + " pixels differ)");
     }
-    check(h.p->getParameters().size() == 173, "the KIT page's cymbals add no host parameters (173)");
+    check(h.p->getParameters().size() == 2, "the KIT page's cymbals add no host parameters (2)");
 }
 
 int runChecks()
@@ -1729,17 +1729,17 @@ int runChecks()
     {
         Host h(44100, 256);
         check(h.p->isKitLoaded(), "baked kit loads" + (h.p->isKitLoaded() ? juce::String() : ": " + h.p->getLoadError()));
-        check(h.p->getParameters().size() == 173,
-              "173 host parameters (15 x tune, lug detune, decay, size (the Snare's Standard / Piccolo), shell resonance, level, pan, velocity sensitivity; 13 x strike position, hit variation; 10 x heads; 2 x beater height, beater; "
-              "2 x snares on/off, wire tension; 7 x wood hoops (the Snare, the toms); snare buzz; main volume): "
-                  + juce::String(h.p->getParameters().size()));
-        check(h.p->params.getParameter("kick1_strike_pos") == nullptr && h.p->params.getParameter("tom1_strike_pos") != nullptr,
+        check(h.p->getParameters().size() == 2 && h.p->drumSettingList().size() == 171,
+              "2 host parameters (snare buzz, main volume); 171 drum settings, not the host's (15 x tune, lug detune, decay, size (the Snare's Standard / Piccolo), shell resonance, level, pan, velocity sensitivity; 13 x strike position, hit variation; 10 x heads; 2 x beater height, beater; "
+              "2 x snares on/off, wire tension; 7 x wood hoops (the Snare, the toms)): "
+                  + juce::String(h.p->getParameters().size()) + ", " + juce::String((int) h.p->drumSettingList().size()));
+        check(h.p->parameter("kick1_strike_pos") == nullptr && h.p->parameter("tom1_strike_pos") != nullptr,
               "no strike position on the bass drums");
         {
             // Beater Height (Kris, 2026-11-29): the bass drums only, -2 .. 0" (today's height, the
             // default); lowered, the beater lands nearer the centre: the kick's tone changes subtly
-            auto* bh = h.p->params.getParameter("kick1_beater_height");
-            check(bh != nullptr && h.p->params.getParameter("kick2_beater_height") != nullptr && h.p->params.getParameter("tom1_beater_height") == nullptr
+            auto* bh = h.p->parameter("kick1_beater_height");
+            check(bh != nullptr && h.p->parameter("kick2_beater_height") != nullptr && h.p->parameter("tom1_beater_height") == nullptr
                       && std::abs(bh->convertFrom0to1(bh->getDefaultValue())) < 1e-6f && std::abs(bh->convertFrom0to1(0.0f) + 2.0f) < 1e-6f,
                   "Beater Height on the bass drums only: -2 .. 0\" (default 0)");
             auto kickAt = [](float height) {
@@ -1765,9 +1765,9 @@ int runChecks()
             // Strike Position toward the centre or rim, and round the head from the lugs
             int with = 0;
             for (const auto& d : kDrums)
-                if (h.p->params.getParameter(juce::String(d.key) + "_hit_variation") != nullptr) ++with;
-            auto* hv = h.p->params.getParameter("tom3_hit_variation");
-            check(with == 13 && h.p->params.getParameter("kick1_hit_variation") == nullptr && h.p->params.getParameter("kick2_hit_variation") == nullptr
+                if (h.p->parameter(juce::String(d.key) + "_hit_variation") != nullptr) ++with;
+            auto* hv = h.p->parameter("tom3_hit_variation");
+            check(with == 13 && h.p->parameter("kick1_hit_variation") == nullptr && h.p->parameter("kick2_hit_variation") == nullptr
                       && hv != nullptr && std::abs(hv->convertFrom0to1(hv->getDefaultValue()) - 0.25f) < 1e-6f,
                   "Hit Variation on the 13 snares and toms, not the bass drums (default 25%)");
             // where 40 Tom 3 hits land (the editor's hit events carry it), Strike Position 0.35
@@ -1810,7 +1810,7 @@ int runChecks()
             // no parameters; Rim Shots by Velocity's switch removed, its threshold in the map
             bool none = true;
             for (const auto& d : kDrums)
-                none = none && h.p->params.getParameter(juce::String(d.key) + "_rim_by_vel") == nullptr;
+                none = none && h.p->parameter(juce::String(d.key) + "_rim_by_vel") == nullptr;
             bool standard = true;
             for (size_t d = 0; d < kDrums.size(); ++d)
                 standard = standard && h.p->getVelocityMap((int) d).isStandard();
@@ -2016,19 +2016,19 @@ int runChecks()
                 juce::MemoryBlock resaved;
                 sd.p->getStateInformation(resaved);
                 check(sd.p->getVelocityMap(snDrum).rimFrom == 120 && sd.p->getVelocityMap(rowDrum("tom3")).rimFrom == 0
-                          && ! resaved.toString().contains("rim_by_vel") && sd.p->getParameters().size() == 173,
+                          && ! resaved.toString().contains("rim_by_vel") && sd.p->getParameters().size() == 2,
                       "velocity map: a session saved with Rim Shots by Velocity on opens with the rim shot from 120 (off: off); the old setting is not saved again");
             }
         }
         check(h.p->getMidiChannel() == kDefaultMidiChannel, "default MIDI channel " + juce::String(kDefaultMidiChannel));
         {
             // Size is the shell's depth: -4 .. +2" in 1" steps (Kris, 2026-11-25)
-            auto* t3 = h.p->params.getParameter("tom3_size");
+            auto* t3 = h.p->parameter("tom3_size");
             const auto r = t3->getNormalisableRange();
             check(std::abs(t3->convertFrom0to1(t3->getDefaultValue()) - 10.0f) < 1e-3f && std::abs(r.start - 6.0f) < 1e-3f
                       && std::abs(r.end - 12.0f) < 1e-3f && std::abs(r.interval - 1.0f) < 1e-3f,
                   "Tom 3 Size is its shell depth: 10\" (6\" .. 12\", 1\" steps)");
-            auto* t1 = h.p->params.getParameter("tom1_size");
+            auto* t1 = h.p->parameter("tom1_size");
             const auto r1 = t1->getNormalisableRange();
             check(std::abs(t1->convertFrom0to1(t1->getDefaultValue()) - 10.0f) < 1e-3f && std::abs(r1.start - 6.0f) < 1e-3f
                       && std::abs(r1.end - 12.0f) < 1e-3f,
@@ -2036,7 +2036,7 @@ int runChecks()
             // the floor toms only go shallower (Kris, 2026-11-28): 16" down to 8" (Kris, 2026-12-06; 10" before)
             for (const char* ft : { "tom5_size", "tom6_size" })
             {
-                auto* f = h.p->params.getParameter(ft);
+                auto* f = h.p->parameter(ft);
                 const auto r = dynamic_cast<juce::RangedAudioParameter*>(f)->getNormalisableRange();
                 check(std::abs(f->convertFrom0to1(f->getDefaultValue()) - 16.0f) < 1e-3f && juce::exactlyEqual(r.start, 8.0f) && juce::exactlyEqual(r.end, 16.0f),
                       juce::String(ft) + ": 16\" deep, 8\" .. 16\" (shallower only)");
@@ -2058,7 +2058,7 @@ int runChecks()
                 bool ok = true;
                 for (const char* k : { "kick1_size", "kick2_size" })
                 {
-                    auto* p = h.p->params.getParameter(k);
+                    auto* p = h.p->parameter(k);
                     ok = ok && dynamic_cast<juce::AudioParameterBool*>(p) != nullptr && p->getDefaultValue() < 0.5f
                          && p->getText(0.0f, 16) == "22\"" && p->getText(1.0f, 16) == "18\"";
                 }
@@ -2102,11 +2102,11 @@ int runChecks()
                 Host sn(48000, 256);
                 sn.set("kick1_size", 1.0f);
                 sn.p->setStateInformation(old.getData(), (int) old.getSize());
-                check(sn.p->params.getParameter("kick1_size")->getValue() < 0.5f, "state: a bass drum's old Size (18, its depth) opens at 22\"");
+                check(sn.p->parameter("kick1_size")->getValue() < 0.5f, "state: a bass drum's old Size (18, its depth) opens at 22\"");
             }
-            auto* o4 = h.p->params.getParameter("octo4_size");
+            auto* o4 = h.p->parameter("octo4_size");
             check(std::abs(o4->convertFrom0to1(o4->getDefaultValue()) - 23.5f) < 1e-3f, "Octoban 4 Size: its 23.5\" length");
-            auto* s4 = h.p->params.getParameter("snare4_size");
+            auto* s4 = h.p->parameter("snare4_size");
             check(std::abs(s4->convertFrom0to1(s4->getDefaultValue()) - 5.0f) < 1e-3f, "Popcorn Snare Size: its 5\" depth");
         }
         {
@@ -2114,26 +2114,26 @@ int runChecks()
             // Snare 2 and Snare 3 are no longer drums of the plugin
             int switches = 0;
             for (const auto& d : kDrums)
-                switches += h.p->params.getParameter(juce::String(d.key) + "_snares") != nullptr ? 1 : 0;
-            auto* sn = h.p->params.getParameter("snare1_snares");
-            auto* pc = h.p->params.getParameter("snare4_snares");
+                switches += h.p->parameter(juce::String(d.key) + "_snares") != nullptr ? 1 : 0;
+            auto* sn = h.p->parameter("snare1_snares");
+            auto* pc = h.p->parameter("snare4_snares");
             check(switches == 2 && sn != nullptr && pc != nullptr && sn->getDefaultValue() > 0.5f && pc->getDefaultValue() > 0.5f
                       && sn->getName(64) == "Snare Snares" && pc->getName(64) == "Popcorn Snare Snares",
                   "Snares On/Off on the Snare and the Popcorn Snare only, default on");
-            check(h.p->params.getParameter("snare2_tune") == nullptr && h.p->params.getParameter("snare3_tune") == nullptr,
+            check(h.p->parameter("snare2_tune") == nullptr && h.p->parameter("snare3_tune") == nullptr,
                   "no Snare 2 or Snare 3 parameters");
             {
                 // Snare Wood Hoops (Kris, 2026-11-28): the Snare only, die-cast by default
-                auto* wh = h.p->params.getParameter("snare1_hoops");
+                auto* wh = h.p->parameter("snare1_hoops");
                 check(wh != nullptr && wh->getDefaultValue() < 0.5f && wh->getName(64) == "Snare Wood Hoops"
-                          && h.p->params.getParameter("snare4_hoops") == nullptr,
+                          && h.p->parameter("snare4_hoops") == nullptr,
                       "Snare Wood Hoops on the Snare (not the Popcorn Snare), die-cast by default");
                 // the toms' Wood Hoops (Kris, 2026-12-05): purpleheart, the rack and floor toms only, die-cast by default
                 int toms = 0;
                 bool tomsOk = true;
                 for (const auto& d : kDrums)
                 {
-                    auto* th = h.p->params.getParameter(juce::String(d.key) + "_hoops");
+                    auto* th = h.p->parameter(juce::String(d.key) + "_hoops");
                     if (juce::String(d.key).startsWith("tom"))
                     {
                         toms += th != nullptr ? 1 : 0;
@@ -2148,9 +2148,9 @@ int runChecks()
             // Snare Wire Tension (Kris, 2026-11-26): the same two drums, 0 tight (as recorded, default) .. 1 loose
             int wires = 0;
             for (const auto& d : kDrums)
-                wires += h.p->params.getParameter(juce::String(d.key) + "_wire_tension") != nullptr ? 1 : 0;
-            auto* wn = h.p->params.getParameter("snare1_wire_tension");
-            auto* wp = h.p->params.getParameter("snare4_wire_tension");
+                wires += h.p->parameter(juce::String(d.key) + "_wire_tension") != nullptr ? 1 : 0;
+            auto* wn = h.p->parameter("snare1_wire_tension");
+            auto* wp = h.p->parameter("snare4_wire_tension");
             check(wires == 2 && wn != nullptr && wp != nullptr && wn->getDefaultValue() == 0.0f && wp->getDefaultValue() == 0.0f
                       && wn->getName(64) == "Snare Snare Wire Tension" && wp->getName(64) == "Popcorn Snare Snare Wire Tension",
                   "Snare Wire Tension on the Snare and the Popcorn Snare only, default tight (0)");
@@ -2249,7 +2249,7 @@ int runChecks()
         // The Snare's Size (Kris, 2026-11-28): STANDARD (default, as before) or PICCOLO, Snare 3 and its
         // derived wires-off model; one main snare or the other, never both
         Host hs(44100, 256);
-        auto* sz = hs.p->params.getParameter("snare1_size");
+        auto* sz = hs.p->parameter("snare1_size");
         check(sz != nullptr && dynamic_cast<juce::AudioParameterBool*>(sz) != nullptr && sz->getDefaultValue() < 0.5f
                   && sz->getName(64) == "Snare Size" && sz->getText(0.0f, 64) == "Standard" && sz->getText(1.0f, 64) == "Piccolo",
               "the Snare's Size: Standard (default) / Piccolo");
@@ -2457,7 +2457,7 @@ int runChecks()
         Host sn2(44100, 256);
         sn2.set("snare1_size", 1.0f);
         sn2.p->setStateInformation(old.getData(), (int) old.getSize());
-        check(edited && sn2.p->params.getParameter("snare1_size")->getValue() < 0.5f, "state: a Snare depth saved in inches opens at Standard");
+        check(edited && sn2.p->parameter("snare1_size")->getValue() < 0.5f, "state: a Snare depth saved in inches opens at Standard");
     }
     {
         // Heads and Beater (Kris, 2026-12-05): STANDARD and PLASTIC by default; CALFTONE darkens the
@@ -2466,8 +2466,8 @@ int runChecks()
         for (size_t d = 0; d < kDrums.size(); ++d)
         {
             Host hh(44100, 256);
-            auto* hp = hh.p->params.getParameter(juce::String(kDrums[d].key) + "_heads");
-            auto* bp = hh.p->params.getParameter(juce::String(kDrums[d].key) + "_beater");
+            auto* hp = hh.p->parameter(juce::String(kDrums[d].key) + "_heads");
+            auto* bp = hh.p->parameter(juce::String(kDrums[d].key) + "_beater");
             names = names && (hasHeadChoice((int) d) ? (hp != nullptr && hp->getDefaultValue() < 0.5f && hp->getName(64) == juce::String(kDrums[d].name) + " Heads")
                                                      : hp == nullptr)
                     && (kDrums[d].strikePos ? bp == nullptr : (bp != nullptr && bp->getDefaultValue() < 0.5f));
@@ -2652,7 +2652,7 @@ int runChecks()
         // Tune +/-4 (Kris, 2026-12-06): the range, and a retuned head's decay and glide following its
         // tension: tighter rings shorter, slacker longer (the tail 0.5-1.0 s against the first 0.1 s)
         Host h0(44100, 256);
-        const auto* rp = dynamic_cast<juce::RangedAudioParameter*>(h0.p->params.getParameter("tom3_tune"));
+        const auto* rp = dynamic_cast<juce::RangedAudioParameter*>(h0.p->parameter("tom3_tune"));
         check(rp != nullptr && rp->getNormalisableRange().start == -4.0f && rp->getNormalisableRange().end == 4.0f,
               "Tune: -4 .. +4 semitones");
         auto tail = [](float semi) {
@@ -2690,7 +2690,7 @@ int runChecks()
         bool all = true;
         for (const auto& info : kDrums)
         {
-            auto* prm = h.p->params.getParameter(juce::String(info.key) + "_shell");
+            auto* prm = h.p->parameter(juce::String(info.key) + "_shell");
             all = all && prm != nullptr && std::abs(prm->getNormalisableRange().start) < 1e-6f
                   && std::abs(prm->getNormalisableRange().end - 1.0f) < 1e-6f
                   && std::abs(prm->convertFrom0to1(prm->getDefaultValue())) < 1e-6f;
@@ -2937,18 +2937,18 @@ int runChecks()
         a.p->setMidiChannel(3);
         a.p->setRowNote(0, 70);
         a.p->setRowNote(5, kNoteNone);
-        if (auto* prm = a.p->params.getParameter("tom2_tune")) prm->setValueNotifyingHost(prm->convertTo0to1(-1.25f));
-        if (auto* prm = a.p->params.getParameter("snare1_lug_detune")) prm->setValueNotifyingHost(0.75f);
-        if (auto* prm = a.p->params.getParameter("snare_buzz")) prm->setValueNotifyingHost(0.2f);
+        if (auto* prm = a.p->parameter("tom2_tune")) prm->setValueNotifyingHost(prm->convertTo0to1(-1.25f));
+        if (auto* prm = a.p->parameter("snare1_lug_detune")) prm->setValueNotifyingHost(0.75f);
+        if (auto* prm = a.p->parameter("snare_buzz")) prm->setValueNotifyingHost(0.2f);
         juce::MemoryBlock mb;
         a.p->getStateInformation(mb);
         Host b(44100, 256);
         b.p->setStateInformation(mb.getData(), (int) mb.getSize());
         check(b.p->getMidiChannel() == 3, "state: MIDI channel restored");
         check(b.p->getRowNote(0) == 70 && b.p->getRowNote(5) == kNoteNone && b.p->getRowNote(2) == kRows[2].defaultNote, "state: notes restored (incl. NONE)");
-        check(std::abs(b.p->params.getRawParameterValue("tom2_tune")->load() + 1.25f) < 1e-3f, "state: tom 2 tune restored");
-        check(std::abs(b.p->params.getRawParameterValue("snare1_lug_detune")->load() - 0.75f) < 1e-3f, "state: the Snare's lug detune restored");
-        check(std::abs(b.p->params.getRawParameterValue("snare_buzz")->load() - 0.2f) < 1e-3f, "state: snare buzz restored");
+        check(std::abs(b.p->parameterRaw("tom2_tune")->load() + 1.25f) < 1e-3f, "state: tom 2 tune restored");
+        check(std::abs(b.p->parameterRaw("snare1_lug_detune")->load() - 0.75f) < 1e-3f, "state: the Snare's lug detune restored");
+        check(std::abs(b.p->parameterRaw("snare_buzz")->load() - 0.2f) < 1e-3f, "state: snare buzz restored");
         const auto y = b.play({ { 10, 70, 127 } }, 4410, 256, 3);
         check(peak(y) > 0.01, "state: kick 1 plays on its new note and channel");
         Host c(44100, 256);
@@ -2987,7 +2987,7 @@ int runChecks()
             return h.play({ { 10, note, vel } }, 22050, 256);
         };
         Host d(44100, 256);
-        auto* vs = d.p->params.getParameter("snare1_vel_sens");
+        auto* vs = d.p->parameter("snare1_vel_sens");
         check(vs != nullptr && std::abs(vs->getDefaultValue() - 1.0f) < 1e-6f && vs->getText(vs->getDefaultValue(), 8) == "100%",
               "velocity sensitivity per drum, default 100%");
         const double full127 = peak(hit(1.0f, 127)), full40 = peak(hit(1.0f, 40));
@@ -3057,7 +3057,7 @@ int runChecks()
             Host dflt(44100, 256);
             bool all = true;
             for (const auto& dp : kDefaultPans)
-                if (auto* prm = dflt.p->params.getParameter(juce::String(dp.drum) + "_pan"))
+                if (auto* prm = dflt.p->parameter(juce::String(dp.drum) + "_pan"))
                     all = all && std::abs(prm->convertFrom0to1(prm->getDefaultValue()) - dp.pan) < 1e-4f
                               && std::abs(prm->convertFrom0to1(prm->getValue()) - dp.pan) < 1e-4f;
                 else
@@ -3298,7 +3298,7 @@ int runChecks()
                   "a new editor opens at most 1104 x 736, at 3:2: " + juce::String(fe ? fe->getWidth() : 0) + " x " + juce::String(fe ? fe->getHeight() : 0));
         }
         ed.reset();
-        check(b.p->getParameters().size() == 173, "the editor adds no parameters (173)");
+        check(b.p->getParameters().size() == 2, "the editor adds no parameters (2)");
     }
     {
         // The drums through a pool (test-only thread count): the same bits as one thread, over a busy
@@ -3616,7 +3616,7 @@ int runRender(const std::string& seqPath, const std::string& outPath, const std:
     }
     if (const auto* ps = seq.find("params"))
         for (const auto& [id, v] : ps->object())
-            if (auto* prm = h.p->params.getParameter(id)) prm->setValueNotifyingHost(prm->convertTo0to1((float) v.number()));
+            if (auto* prm = h.p->parameter(id)) prm->setValueNotifyingHost(prm->convertTo0to1((float) v.number()));
     if (const auto* vm = seq.find("velocity_maps"))
         for (const auto& [key, m] : vm->object())
             for (size_t d = 0; d < kDrums.size(); ++d)
@@ -3692,7 +3692,7 @@ int runRender(const std::string& seqPath, const std::string& outPath, const std:
     const auto y = h.playMidi(ev, n, blk, [&](int64_t s) {
         while (ai < au.size() && std::get<0>(au[ai]) < s + blk)
         {
-            if (auto* prm = h.p->params.getParameter(std::get<1>(au[ai])))
+            if (auto* prm = h.p->parameter(std::get<1>(au[ai])))
                 prm->setValueNotifyingHost(prm->convertTo0to1((float) std::get<2>(au[ai])));
             else
                 std::cerr << "unknown parameter " << std::get<1>(au[ai]) << "\n";

@@ -7,6 +7,19 @@
 namespace tympanis::ui
 {
 
+// A setting by id (TympanisProcessor::parameter: Main Volume, Snare Buzz, or a drum's own setting,
+// no longer a host parameter: Kris, 2026-12-10), and a slider attached to it.
+juce::RangedAudioParameter* findSetting (const juce::AudioProcessorValueTreeState& st, const juce::String& id)
+{
+    return static_cast<const TympanisProcessor&> (st.processor).parameter (id);
+}
+std::unique_ptr<juce::SliderParameterAttachment> makeSettingAttachment (const juce::AudioProcessorValueTreeState& st, const juce::String& id,
+                                                                         juce::Slider& slider)
+{
+    auto* p = findSetting (st, id);
+    return p != nullptr ? std::make_unique<juce::SliderParameterAttachment> (*p, slider) : nullptr;
+}
+
 namespace
 {
 // Font sizes and letter spacing (Cymbalis's).
@@ -1144,8 +1157,8 @@ public:
         slider.setTitle (id);
         slider.onValueChange = [this] { repaint(); };
         addAndMakeVisible (slider);
-        attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (st, id, slider);
-        if (auto* p = st.getParameter (id))
+        attachment = makeSettingAttachment (st, id, slider);
+        if (auto* p = findSetting (st, id))
             slider.setDoubleClickReturnValue (true, p->convertFrom0to1 (p->getDefaultValue()));
     }
     ~GridSlider() override { slider.setLookAndFeel (nullptr); }
@@ -1174,7 +1187,7 @@ private:
     } look;
     const Assets& assets;
     juce::Slider slider;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
+    std::unique_ptr<juce::SliderParameterAttachment> attachment;
 };
 
 // =====================================================================================
@@ -1229,14 +1242,14 @@ public:
         setBounds (440, top - 6, 1060, 46);
         slider.setBounds (juce::roundToInt (kSliderX0 - kThumbRadius) - getX(), top + 1 - getY(), juce::roundToInt (x1() - kSliderX0 + 2 * kThumbRadius), 16);
         attachment.reset();
-        attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (state, paramId, slider);
+        attachment = makeSettingAttachment (state, paramId, slider);
         if (auto* p = param())
             slider.setDoubleClickReturnValue (true, p->convertFrom0to1 (p->getDefaultValue()));
         cancelEdit();
         repaint();
     }
 
-    juce::RangedAudioParameter* param() const { return state.getParameter (paramId); }
+    juce::RangedAudioParameter* param() const { return findSetting (state, paramId); }
     float x1() const { return spec.format == Format::onOff ? kSliderX0 + spec.switchWidth : kSliderX1; }
 
     // Greyed out: shown, not editable (Size on the drums whose depth does not play).
@@ -1435,7 +1448,7 @@ private:
     const Spec spec;
     Look look;
     juce::Slider slider;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
+    std::unique_ptr<juce::SliderParameterAttachment> attachment;
     std::unique_ptr<juce::TextEditor> editor;
     juce::String paramId;
     juce::String ends[2];
@@ -1711,12 +1724,12 @@ private:
 
     float sens() const
     {
-        const auto* v = processor.params.getRawParameterValue (juce::String (kDrums[(size_t) drum].key) + "_vel_sens");
+        const auto* v = processor.parameterRaw (juce::String (kDrums[(size_t) drum].key) + "_vel_sens");
         return v != nullptr ? v->load() : 1.0f;
     }
     float knob() const
     {
-        const auto* v = hasStrike() ? processor.params.getRawParameterValue (juce::String (kDrums[(size_t) drum].key) + "_strike_pos") : nullptr;
+        const auto* v = hasStrike() ? processor.parameterRaw (juce::String (kDrums[(size_t) drum].key) + "_strike_pos") : nullptr;
         return v != nullptr ? v->load() : 0.0f;
     }
     // as played: the strength curve's velocity through VELOCITY SENSITIVITY (the processor's
@@ -2333,8 +2346,8 @@ void Content::attachDrum()
         if (spec.perDrum && juce::String (spec.suffix) == "beater_height" && kDrums[(size_t) drum].strikePos)
             continue; // the bass drums only
         const juce::String id = spec.perDrum ? paramId (spec.suffix) : juce::String (spec.suffix);
-        knobAttachments[i] = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (processor.params, id, *knobs[i]);
-        if (auto* prm = processor.params.getParameter (id))
+        knobAttachments[i] = makeSettingAttachment (processor.params, id, *knobs[i]);
+        if (auto* prm = processor.parameter (id))
             knobs[i]->setDoubleClickReturnValue (true, prm->convertFrom0to1 (prm->getDefaultValue()));
     }
 }
@@ -2401,7 +2414,7 @@ bool Content::piccoloChosen (int d) const
 {
     if (kDrums[(size_t) d].enginePic < 0)
         return false;
-    auto* v = processor.params.getRawParameterValue (juce::String (kDrums[(size_t) d].key) + "_size");
+    auto* v = processor.parameterRaw (juce::String (kDrums[(size_t) d].key) + "_size");
     return v != nullptr && v->load() > 0.5f;
 }
 
@@ -2438,6 +2451,8 @@ void Content::resetParams (bool wholeKit)
                 rp->setValueNotifyingHost (rp->getDefaultValue());
                 rp->endChangeGesture();
             }
+        for (auto* rp : processor.drumSettingList())
+            rp->setValueNotifyingHost (rp->getDefaultValue());
         return;
     }
     const bool sizeSwitch = kDrums[(size_t) drum].enginePic >= 0;
@@ -2482,10 +2497,10 @@ void Content::showHit (int row, float velocity, double ageSeconds, float landedR
         {
             if (landedR >= 0.0f)
                 rpos = landedR;   // where it landed (Hit Variation: Kris, 2026-11-29)
-            else if (auto* s = processor.params.getRawParameterValue (juce::String (kDrums[(size_t) nr.drum].key) + "_strike_pos"))
+            else if (auto* s = processor.parameterRaw (juce::String (kDrums[(size_t) nr.drum].key) + "_strike_pos"))
                 rpos = s->load();
         }
-        else if (auto* b = processor.params.getRawParameterValue (juce::String (kDrums[(size_t) nr.drum].key) + "_beater_height"))
+        else if (auto* b = processor.parameterRaw (juce::String (kDrums[(size_t) nr.drum].key) + "_beater_height"))
         {
             const bool small = wire::kickSmall (nr.drum);   // the 18" bass drum, raised 2"
             rpos = wire::beaterRadius (small ? 18.0 : kDrums[(size_t) nr.drum].sizeIn, -b->load(), small ? 2.0 : 0.0);
@@ -2587,7 +2602,7 @@ void Content::refresh()
     std::array<double, kDrums.size()> depthOff {};
     for (size_t d = 0; d < kDrums.size(); ++d)
         if (kDrums[d].depth)
-            if (auto* v = processor.params.getRawParameterValue (juce::String (kDrums[d].key) + "_size"))
+            if (auto* v = processor.parameterRaw (juce::String (kDrums[d].key) + "_size"))
                 depthOff[d] = (double) v->load() - kDrums[d].depthIn;
     // the Snare at PICCOLO: its 3" shell (Kris, 2026-11-28), drawn with its own lugs (DrumModel.cpp)
     for (size_t d = 0; d < kDrums.size(); ++d)
@@ -2605,7 +2620,7 @@ void Content::refresh()
     std::array<bool, kDrums.size()> snaresOff {};
     for (size_t d = 0; d < kDrums.size(); ++d)
         if (kDrums[d].engineOff >= 0)
-            if (auto* v = processor.params.getRawParameterValue (juce::String (kDrums[d].key) + "_snares"))
+            if (auto* v = processor.parameterRaw (juce::String (kDrums[d].key) + "_snares"))
                 snaresOff[d] = v->load() < 0.5f;
     if (snaresOff != shownSnaresOff)
     {
@@ -2617,7 +2632,7 @@ void Content::refresh()
     // HOOPS: the Snare's (maple) and the toms' (purpleheart) drawn wood or die-cast on every page; the piccolo's die-cast
     std::array<bool, kDrums.size()> wood {};
     for (size_t d = 0; d < kDrums.size(); ++d)
-        if (auto* v = processor.params.getRawParameterValue (juce::String (kDrums[d].key) + "_hoops"))
+        if (auto* v = processor.parameterRaw (juce::String (kDrums[d].key) + "_hoops"))
             wood[d] = v->load() > 0.5f && ! piccoloChosen ((int) d);
     // the Snare's size switched: HOOPS comes and goes (the piccolo has die-cast hoops only)
     if (page == tuningPage && kDrums[(size_t) drum].enginePic >= 0 && piccoloChosen (drum) != tuningPiccolo)
@@ -2629,7 +2644,7 @@ void Content::refresh()
     {
         std::array<bool, 2> small {};
         for (int d = 0; d < 2; ++d)
-            if (auto* v = processor.params.getRawParameterValue (juce::String (kDrums[(size_t) d].key) + "_size"))
+            if (auto* v = processor.parameterRaw (juce::String (kDrums[(size_t) d].key) + "_size"))
                 small[(size_t) d] = v->load() > 0.5f;
         if (small != shownKickSmall)
         {
@@ -2653,9 +2668,9 @@ void Content::refresh()
     std::array<bool, kDrums.size()> calf {}, felt {};
     for (size_t d = 0; d < kDrums.size(); ++d)
     {
-        if (auto* v = processor.params.getRawParameterValue (juce::String (kDrums[d].key) + "_heads"))
+        if (auto* v = processor.parameterRaw (juce::String (kDrums[d].key) + "_heads"))
             calf[d] = v->load() > 0.5f;
-        if (auto* v = processor.params.getRawParameterValue (juce::String (kDrums[d].key) + "_beater"))
+        if (auto* v = processor.parameterRaw (juce::String (kDrums[d].key) + "_beater"))
             felt[d] = v->load() > 0.5f;
     }
     if (calf != shownCalf || felt != shownFelt)
@@ -2670,7 +2685,7 @@ void Content::refresh()
         // the bass drums' Beater Height: the KIT page's pedals follow it
         std::array<double, kDrums.size()> drops {};
         for (size_t d = 0; d < kDrums.size(); ++d)
-            if (auto* b = processor.params.getRawParameterValue (juce::String (kDrums[d].key) + "_beater_height"))
+            if (auto* b = processor.parameterRaw (juce::String (kDrums[d].key) + "_beater_height"))
                 drops[d] = -b->load();
         kitView->setBeaterDrops (drops);
         drumView->setBeaterDrops (drops);
@@ -3366,7 +3381,7 @@ void Content::paintDrumPage (juce::Graphics& g)
         if ((int) i == draggingKnob)
         {
             const juce::String id = spec.perDrum ? paramId (spec.suffix) : juce::String (spec.suffix);
-            if (auto* prm = processor.params.getParameter (id))
+            if (auto* prm = processor.parameter (id))
             {
                 text = prm->getCurrentValueAsText();
                 if (juce::String (spec.suffix) == "level" || juce::String (spec.suffix) == "main_volume")
