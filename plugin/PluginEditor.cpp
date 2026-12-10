@@ -28,8 +28,8 @@ constexpr float kRowSize = 15.6f;
 // SETTINGS (Kris, 2026-11-30, mockup 2): the VELOCITY section under MIDI MAP, a row per drum 30 apart
 // (VELOCITY SENSITIVITY; RIM SHOT AT 120+ until 2026-12-06); the page scrolls under the header, from y kSettingsTop,
 // its content kSettingsHeight tall
-constexpr int kVelBandY = 974, kVelRowY = 1066, kVelSliderX = 700, kVelSliderW = 380;
-constexpr int kSettingsTop = 84, kSettingsHeight = 1546, kSettingsLeft = 430;
+constexpr int kVelSliderX = 700, kVelSliderW = 380;   // VELOCITY's band: velBandY (974 with the default kit)
+constexpr int kSettingsTop = 84, kSettingsLeft = 430;   // the page's height: settingsHeight (1546 with the default kit)
 constexpr float kScrollBarX = 1516.0f, kScrollBarTop = 100.0f, kScrollBarBottom = 1186.0f;
 constexpr float kBoxValueSpacing = 3.2f;
 constexpr float kBoxValueLeft = 12.0f;
@@ -130,9 +130,9 @@ juce::String sizeText (double inches)
     return juce::String (inches, std::abs (inches - std::round (inches)) < 1e-6 ? 0 : 1) + "\"";
 }
 
-juce::String drumTitle (int d)
+juce::String drumTitle (const TympanisProcessor& processor, int d)
 {
-    return juce::String (kDrums[(size_t) d].name).toUpperCase() + "  " + kDot + "  " + sizeText (wire::drumLook (d).diameter);
+    return juce::String (processor.drumInfo (d).name).toUpperCase() + "  " + kDot + "  " + sizeText (wire::drumLook (d).diameter);
 }
 
 // depthIn: the shell's depth played (Size on Toms 1-4 and the floor toms), < 0: as drawn by default.
@@ -226,7 +226,7 @@ private:
 
         constexpr size_t last = std::size (kKnobRimStops) - 1;
         static_assert (std::size (kKnobRimStops) == std::size (palette::knobRim));
-        static_assert (wire::kDrumCount == (int) kDrums.size(), "plugin/ui/DrumModel.h kDrumCount must match KitMap.h");
+        static_assert (wire::kDefaultDrumCount == (int) kDrums.size() && wire::kDrumCount == kMaxDrums, "plugin/ui/DrumModel.h kDefaultDrumCount and kDrumCount must match KitMap.h");
         juce::ColourGradient rim (palette::knobRim[0], light, palette::knobRim[last], dark, false);
         for (size_t i = 1; i < last; ++i)
             rim.addColour (kKnobRimStops[i], palette::knobRim[i]);
@@ -999,22 +999,32 @@ std::vector<GroupedList::Group> cymbalListGroups (int allowedType)
     return groups;
 }
 
-// The DRUM list (Kris, 2026-12-10): the drums by kind, every one choosable, in the box's width (277).
-std::vector<GroupedList::Group> drumListGroups()
+// The DRUM list (Kris, 2026-12-10): the drums by kind, every one choosable, in the box's width (277):
+// the default kit's in its order, then the others by slot.
+std::vector<GroupedList::Group> drumListGroups (const TympanisProcessor& processor)
 {
-    struct G { const char* header; std::vector<const char*> keys; };
-    const G kinds[] { { "SNARE DRUMS", { "snare1", "snare4" } },
-                      { "BASS DRUMS", { "kick1", "kick2" } },
-                      { "TOMS", { "tom1", "tom2", "tom3", "tom4", "tom5", "tom6" } },
-                      { "PERCUSSION", { "octo1", "octo2", "octo3", "octo4", "gong" } } };
+    struct G { const char* header; std::vector<KitKind> kinds; std::vector<const char*> keys; };
+    const G kinds[] { { "SNARE DRUMS", { KitKind::snare }, { "snare1", "snare4" } },
+                      { "BASS DRUMS", { KitKind::bass }, { "kick1", "kick2" } },
+                      { "TOMS", { KitKind::rack, KitKind::floor }, { "tom1", "tom2", "tom3", "tom4", "tom5", "tom6" } },
+                      { "PERCUSSION", { KitKind::percussion }, { "octo1", "octo2", "octo3", "octo4", "gong" } } };
     std::vector<GroupedList::Group> groups;
     for (const auto& k : kinds)
     {
         GroupedList::Group g { k.header, {}, true };
-        for (const char* key : k.keys)
-            for (size_t d = 0; d < kDrums.size(); ++d)
-                if (juce::String (kDrums[d].key) == key)
-                    g.items.push_back ({ (int) d, juce::String (kDrums[d].name).toUpperCase() });
+        std::vector<std::pair<int, int>> order; // (rank, slot)
+        for (int d = 0; d < kMaxDrums; ++d)
+            if (processor.drumActive (d) && std::find (k.kinds.begin(), k.kinds.end(), drumKind (processor.drumInfo (d))) != k.kinds.end())
+            {
+                int rank = 100 + d;
+                for (size_t i = 0; i < k.keys.size(); ++i)
+                    if (juce::String (processor.drumInfo (d).key) == k.keys[i])
+                        rank = (int) i;
+                order.push_back ({ rank, d });
+            }
+        std::sort (order.begin(), order.end());
+        for (const auto& [rank, d] : order)
+            g.items.push_back ({ d, juce::String (processor.drumInfo (d).name).toUpperCase() });
         groups.push_back (std::move (g));
     }
     return groups;
@@ -1540,7 +1550,7 @@ public:
         g.fillRect (b);
         drawBoxOutline (g, b, palette::boxOutline, 1);
         drawInkText (g, assets.font (kHeaderSize, 3.3f), "VELOCITY MAP", { 34.0f, 30.0f }, palette::label);
-        drawInkText (g, assets.font (kRowSize, 2.4f), drumTitle (drum), { 238.0f, 31.0f }, palette::secondary);
+        drawInkText (g, assets.font (kRowSize, 2.4f), drumTitle (processor, drum), { 238.0f, 31.0f }, palette::secondary);
         {
             const auto c = closeArea().toFloat().getCentre();
             g.setColour (closeOver ? palette::openOutline : palette::label);
@@ -1706,7 +1716,7 @@ private:
     std::vector<LitHit> lit;
     bool closeOver = false, resetOver = false, resetDown = false;
 
-    bool hasStrike() const { return kDrums[(size_t) drum].strikePos; }
+    bool hasStrike() const { return processor.drumInfo (drum).strikePos; }
     bool hasRim() const { return rimRowOf (drum) >= 0; }
     int lanes() const { return hasStrike() ? 2 : 1; }
     // the lanes: HIT STRENGTH, then STRIKE POSITION; a bass drum's HIT STRENGTH has both lanes' room
@@ -1724,12 +1734,12 @@ private:
 
     float sens() const
     {
-        const auto* v = processor.parameterRaw (juce::String (kDrums[(size_t) drum].key) + "_vel_sens");
+        const auto* v = processor.parameterRaw (juce::String (processor.drumInfo (drum).key) + "_vel_sens");
         return v != nullptr ? v->load() : 1.0f;
     }
     float knob() const
     {
-        const auto* v = hasStrike() ? processor.parameterRaw (juce::String (kDrums[(size_t) drum].key) + "_strike_pos") : nullptr;
+        const auto* v = hasStrike() ? processor.parameterRaw (juce::String (processor.drumInfo (drum).key) + "_strike_pos") : nullptr;
         return v != nullptr ? v->load() : 0.0f;
     }
     // as played: the strength curve's velocity through VELOCITY SENSITIVITY (the processor's
@@ -1925,6 +1935,7 @@ Content::Content (TympanisProcessor& p)
     setSize (kDesignWidth, kDesignHeight);
     setOpaque (true);
     processor.clearHits(); // hits from before the editor opened are not shown
+    pushKit();
 
     drumView = std::make_unique<WireView> (assets, WireView::Mode::drum);
     kitView = std::make_unique<WireView> (assets, WireView::Mode::kit);
@@ -1961,10 +1972,7 @@ Content::Content (TympanisProcessor& p)
 
     // SETTINGS: the finishes, Tom 3 in each (Kris, 2026-11-28: the names, Brown Fade, Violet Shade)
     const char* finishNames[] = { "BRITISH RACING GREEN", "ANTIQUE MAPLE", "BROWN FADE", "VIOLET SHADE" };
-    int tom3 = 0;
-    for (int d = 0; d < (int) kDrums.size(); ++d)
-        if (juce::String (kDrums[(size_t) d].key) == "tom3")
-            tom3 = d;
+    const int tom3 = 6;   // the default kit's Tom 3 (its drawing: the type's, whatever the kit)
     // four boxes 240 wide, 20 apart, across the band (Kris, 2026-11-28, mockup 101: Violet Shade;
     // three were 250 wide, 270 apart)
     for (int i = 0; i < 4; ++i)
@@ -1979,31 +1987,15 @@ Content::Content (TympanisProcessor& p)
         addSettingsItem (*finishViews[(size_t) i], fa);
     }
 
-    // SETTINGS: the MIDI MAP grid, the PRESET box and SAVE AS...
-    for (size_t r = 0; r < kRows.size(); ++r)
-    {
-        auto box = std::make_unique<NoteBox> (assets);
-        box->onClick = [this, r] { openGridMenu ((int) r); };
-        addSettingsItem (*box, gridCell ((int) r));
-        gridBoxes.push_back (std::move (box));
-    }
-    shownGridNotes.assign (kRows.size(), -2);
+    // SETTINGS: the MIDI MAP grid (buildKitItems), the PRESET box and SAVE AS...
     presetBox = std::make_unique<PresetBox> (assets);
     presetBox->onClick = [this] { openPresetMenu(); };
     addSettingsItem (*presetBox, { 1124, 396, 224, 26 });
     saveAsButton = std::make_unique<FooterButton> (assets, "SAVE AS...");
     saveAsButton->onClick = [this] { saveMapAs(); };
     addSettingsItem (*saveAsButton, { 1358, 396, 132, 26 });
-    // SETTINGS: VELOCITY, a row per drum: its VELOCITY SENSITIVITY (Kris, 2026-12-06: RIM SHOT AT 120+
-    // removed, the velocity map's rim-shot threshold in its place)
-    for (size_t d = 0; d < kDrums.size(); ++d)
-    {
-        const juce::String key (kDrums[d].key);
-        const int y = kVelRowY + (int) d * 30;
-        auto v = std::make_unique<GridSlider> (assets, processor.params, key + "_vel_sens");
-        addSettingsItem (*v, { kVelSliderX, y + 1, kVelSliderW, 26 });
-        gridVel.push_back (std::move (v));
-    }
+    buildKitItems();
+    shownKitVersion = processor.kitVersion();
 
     // the tabs, 30 units apart, KIT first (Kris, 2026-11-27); tabs[] stays indexed by page
     const char* tabNames[] = { "DRUM", "KIT", "TUNING", "SETTINGS", "CYMBAL" };
@@ -2162,7 +2154,7 @@ Content::~Content()
 
 juce::String Content::paramId (const char* suffix) const
 {
-    return juce::String (kDrums[(size_t) drum].key) + "_" + suffix;
+    return juce::String (processor.drumInfo (drum).key) + "_" + suffix;
 }
 
 WireView* Content::wireView (int pg) const
@@ -2208,20 +2200,20 @@ void Content::showPage (int pg, bool repaintAll)
     {
         const juce::String sfx (knobSpecs[i].suffix);
         const bool kickOnly = sfx == "beater_height", notKick = sfx == "strike_pos" || sfx == "hit_variation";
-        knobs[i]->setVisible (drumP && (! notKick || kDrums[(size_t) drum].strikePos) && (! kickOnly || ! kDrums[(size_t) drum].strikePos));
+        knobs[i]->setVisible (drumP && (! notKick || processor.drumInfo (drum).strikePos) && (! kickOnly || ! processor.drumInfo (drum).strikePos));
     }
     for (size_t b = 0; b < noteBoxes.size(); ++b)
         noteBoxes[b]->setVisible (drumP && b < drumRows.size());
     for (size_t i = 0; i < drumTuneRows.size(); ++i)
         drumTuneRows[i]->setVisible (tuneP && drumRowShown[i]);
-    snaresRow->setVisible (tuneP && kDrums[(size_t) drum].engineOff >= 0);
-    wireRow->setVisible (tuneP && kDrums[(size_t) drum].engineOff >= 0);
+    snaresRow->setVisible (tuneP && processor.drumInfo (drum).engineOff >= 0);
+    wireRow->setVisible (tuneP && processor.drumInfo (drum).engineOff >= 0);
     hoopsRow->setVisible (tuneP && hoopsShown);
     headsRow->setVisible (tuneP && headsShown);
     tomHoopsRow->setVisible (tuneP && tomHoopsShown);
-    beaterRow->setVisible (tuneP && ! kDrums[(size_t) drum].strikePos);
-    sizeSwitchRow->setVisible (tuneP && kDrums[(size_t) drum].enginePic >= 0);
-    kickSizeRow->setVisible (tuneP && ! kDrums[(size_t) drum].strikePos);
+    beaterRow->setVisible (tuneP && ! processor.drumInfo (drum).strikePos);
+    sizeSwitchRow->setVisible (tuneP && processor.drumInfo (drum).enginePic >= 0);
+    kickSizeRow->setVisible (tuneP && ! processor.drumInfo (drum).strikePos);
     for (auto& r : kitTuneRows)
         r->setVisible (tuneP);
     resetDrumButton->setVisible (tuneP);
@@ -2298,7 +2290,9 @@ void Content::setKitShown (int k)
 
 void Content::selectDrum (int d, bool fromPlay)
 {
-    d = juce::jlimit (0, (int) kDrums.size() - 1, d);
+    d = juce::jlimit (0, kMaxDrums - 1, d);
+    if (! processor.drumActive (d))
+        return;
     // SELECTED on the KIT page shows the drum again, and no cymbal is highlighted there
     kitView->setCymbal (-1, false);
     setKitShown (-1);
@@ -2315,10 +2309,10 @@ void Content::selectDrum (int d, bool fromPlay)
     // drums lit up as they were played); its head lights on the hit as before
     kitView->setDrum (d, ! fromPlay);
     smallView->setDrum (d);
-    drumBox->setText (drumTitle (d));
+    drumBox->setText (drumTitle (processor, d));
     drumRows.clear();
-    for (size_t r = 0; r < kRows.size(); ++r)
-        if (kRows[r].drum == d)
+    for (size_t r = 0; r < processor.rows().size(); ++r)
+        if (processor.rows()[r].drum == d)
             drumRows.push_back ((int) r);
     shownNotes.fill (-2);
     attachDrum();
@@ -2341,9 +2335,9 @@ void Content::attachDrum()
     {
         knobAttachments[i].reset();
         const auto& spec = knobSpecs[i];
-        if (spec.perDrum && (juce::String (spec.suffix) == "strike_pos" || juce::String (spec.suffix) == "hit_variation") && ! kDrums[(size_t) drum].strikePos)
+        if (spec.perDrum && (juce::String (spec.suffix) == "strike_pos" || juce::String (spec.suffix) == "hit_variation") && ! processor.drumInfo (drum).strikePos)
             continue; // the bass drums have none
-        if (spec.perDrum && juce::String (spec.suffix) == "beater_height" && kDrums[(size_t) drum].strikePos)
+        if (spec.perDrum && juce::String (spec.suffix) == "beater_height" && processor.drumInfo (drum).strikePos)
             continue; // the bass drums only
         const juce::String id = spec.perDrum ? paramId (spec.suffix) : juce::String (spec.suffix);
         knobAttachments[i] = makeSettingAttachment (processor.params, id, *knobs[i]);
@@ -2356,7 +2350,7 @@ void Content::attachDrum()
 // that does nothing on a drum is left out, not greyed out; the rows below move up).
 void Content::layoutTuningRows()
 {
-    const auto& info = kDrums[(size_t) drum];
+    const auto& info = processor.drumInfo (drum);
     const juce::String key (info.key);
     tuningPiccolo = piccoloChosen (drum);
     // which rows the drum has (Kris, 2026-12-05: a row that does nothing on a drum is left out)
@@ -2412,24 +2406,24 @@ void Content::layoutTuningRows()
 
 bool Content::piccoloChosen (int d) const
 {
-    if (kDrums[(size_t) d].enginePic < 0)
+    if (processor.drumInfo (d).enginePic < 0)
         return false;
-    auto* v = processor.parameterRaw (juce::String (kDrums[(size_t) d].key) + "_size");
+    auto* v = processor.parameterRaw (juce::String (processor.drumInfo (d).key) + "_size");
     return v != nullptr && v->load() > 0.5f;
 }
 
 bool Content::drumModified() const
 {
-    if (kDrums[(size_t) drum].engineOff >= 0 && (snaresRow->changed() || wireRow->changed()))
+    if (processor.drumInfo (drum).engineOff >= 0 && (snaresRow->changed() || wireRow->changed()))
         return true;
     if ((hoopsShown && hoopsRow->changed()) || (tomHoopsShown && tomHoopsRow->changed()))
         return true;
-    if ((headsShown && headsRow->changed()) || (! kDrums[(size_t) drum].strikePos && beaterRow->changed()))
+    if ((headsShown && headsRow->changed()) || (! processor.drumInfo (drum).strikePos && beaterRow->changed()))
         return true;
-    const bool sizeSwitch = kDrums[(size_t) drum].enginePic >= 0;
+    const bool sizeSwitch = processor.drumInfo (drum).enginePic >= 0;
     if (sizeSwitch && sizeSwitchRow->changed())
         return true;
-    if (! kDrums[(size_t) drum].strikePos && kickSizeRow->changed())
+    if (! processor.drumInfo (drum).strikePos && kickSizeRow->changed())
         return true;
     for (size_t i = 0; i < drumTuneRows.size(); ++i)
         if (drumRowShown[i] && drumTuneRows[i]->changed())
@@ -2455,34 +2449,34 @@ void Content::resetParams (bool wholeKit)
             rp->setValueNotifyingHost (rp->getDefaultValue());
         return;
     }
-    const bool sizeSwitch = kDrums[(size_t) drum].enginePic >= 0;
+    const bool sizeSwitch = processor.drumInfo (drum).enginePic >= 0;
     // the rows shown only: a row left out may still hold the drum chosen before
     for (size_t i = 0; i < drumTuneRows.size(); ++i)
         if (drumRowShown[i])
             drumTuneRows[i]->reset();
     if (sizeSwitch)
         sizeSwitchRow->reset();
-    if (! kDrums[(size_t) drum].strikePos)
+    if (! processor.drumInfo (drum).strikePos)
         kickSizeRow->reset();
-    if (kDrums[(size_t) drum].engineOff >= 0)
+    if (processor.drumInfo (drum).engineOff >= 0)
     {
         snaresRow->reset();
         wireRow->reset();
     }
-    if (juce::String (kDrums[(size_t) drum].key) == "snare1")
+    if (juce::String (processor.drumInfo (drum).key) == "snare1")
         hoopsRow->reset();
     if (tomHoopsShown)
         tomHoopsRow->reset();
     if (headsShown)
         headsRow->reset();
-    if (! kDrums[(size_t) drum].strikePos)
+    if (! processor.drumInfo (drum).strikePos)
         beaterRow->reset();
 }
 
 // ---------------------------------------------------------------------------------------------
 void Content::showHit (int row, float velocity, double ageSeconds, float landedR, float landedAngle)
 {
-    const auto& nr = kRows[(size_t) row];
+    const auto& nr = processor.rows()[(size_t) row];
     const double now = juce::Time::getMillisecondCounterHiRes();
     litUntilMs[(size_t) row] = now + 250.0 + 250.0 * velocity - ageSeconds * 1000.0;
     // where the stick lands: the head at its Strike Position, a bass drum's beater where it is
@@ -2493,17 +2487,17 @@ void Content::showHit (int row, float velocity, double ageSeconds, float landedR
     bool beater = false;
     if (nr.art == Art::Head)
     {
-        if (kDrums[(size_t) nr.drum].strikePos)
+        if (processor.drumInfo (nr.drum).strikePos)
         {
             if (landedR >= 0.0f)
                 rpos = landedR;   // where it landed (Hit Variation: Kris, 2026-11-29)
-            else if (auto* s = processor.parameterRaw (juce::String (kDrums[(size_t) nr.drum].key) + "_strike_pos"))
+            else if (auto* s = processor.parameterRaw (juce::String (processor.drumInfo (nr.drum).key) + "_strike_pos"))
                 rpos = s->load();
         }
-        else if (auto* b = processor.parameterRaw (juce::String (kDrums[(size_t) nr.drum].key) + "_beater_height"))
+        else if (auto* b = processor.parameterRaw (juce::String (processor.drumInfo (nr.drum).key) + "_beater_height"))
         {
             const bool small = wire::kickSmall (nr.drum);   // the 18" bass drum, raised 2"
-            rpos = wire::beaterRadius (small ? 18.0 : kDrums[(size_t) nr.drum].sizeIn, -b->load(), small ? 2.0 : 0.0);
+            rpos = wire::beaterRadius (small ? 18.0 : processor.drumInfo (nr.drum).sizeIn, -b->load(), small ? 2.0 : 0.0);
             beater = true;
         }
     }
@@ -2525,18 +2519,82 @@ void Content::showHit (int row, float velocity, double ageSeconds, float landedR
     }
 }
 
+void Content::pushKit()
+{
+    std::vector<wire::KitSlot> ks ((size_t) kMaxDrums);
+    for (int d = 0; d < kMaxDrums; ++d)
+        if (processor.drumActive (d))
+        {
+            auto& s = ks[(size_t) d];
+            s.active = true;
+            s.type = std::string (typeKey (processor.drumInfo (d)));
+            s.key = processor.drumInfo (d).key;
+            const auto p = processor.drumPose (d);
+            s.placed = p.placed;
+            s.pose = { p.x, p.y, p.z, p.forward, p.sideways, p.turn };
+        }
+    wire::setKit (ks);
+    std::vector<wire::KitCymbalPlace> cs ((size_t) kNumKitCymbals);
+    for (int k = 0; k < kNumKitCymbals; ++k)
+    {
+        const auto p = processor.kitCymbalPose (k);
+        cs[(size_t) k].placed = p.placed;
+        cs[(size_t) k].pose = { p.x, p.y, p.z, p.forward, p.sideways, p.turn };
+    }
+    wire::setKitCymbalPlaces (cs);
+    wireOwner = this;
+}
+
+const void* Content::wireOwner = nullptr;
+
+// The processor's kit changed (a drum added, removed, replaced or moved; a session or kit file): the
+// drawings, the DRUM list's drum, the SETTINGS rows follow.
+void Content::kitChanged()
+{
+    shownKitVersion = processor.kitVersion();
+    pushKit();
+    for (auto* v : { drumView.get(), kitView.get(), smallView.get() })
+        v->kickSizesChanged();
+    kitView->setKitCymbals ({});   // their places again
+    buildKitItems();
+    layoutSettings();
+    setSettingsScroll (settingsScroll);
+    shownKickSmall.fill (false);
+    for (int d = 0; d < kMaxDrums; ++d)
+        wire::setKickSmall (d, false);
+    // the drum shown: its settings may be new objects (another type), its rows others
+    int d = processor.drumActive (drum) ? drum : processor.selectedDrum();
+    if (! processor.drumActive (d))
+        for (int e = 0; e < kMaxDrums; ++e)
+            if (processor.drumActive (e)) { d = e; break; }
+    drum = -1;
+    selectDrum (d, false);
+    repaint();
+}
+
 void Content::refresh()
 {
+    // the kit drawn is this editor's (another instance's editor may have drawn its own)
+    if (processor.kitVersion() != shownKitVersion)
+        kitChanged();
+    else if (wireOwner != this)
+    {
+        pushKit();
+        for (auto* v : { drumView.get(), kitView.get(), smallView.get() })
+            v->kickSizesChanged();
+        kitView->setKitCymbals ({});
+        shownKickSmall.fill (false);
+    }
     TympanisProcessor::HitEvent e;
     kitHitDrum = -1;
     while (processor.popHit (e))
-        if (e.row >= 0 && (size_t) e.row < kRows.size())
+        if (e.row >= 0 && (size_t) e.row < processor.rows().size())
         {
             showHit (e.row, e.velocity, 0.0, e.rpos, e.angle);
             // the VELOCITY MAP window lights the hits on its drum (no strike position for a side stick)
-            const auto& row = kRows[(size_t) e.row];
+            const auto& row = processor.rows()[(size_t) e.row];
             if (velMapOpen && row.drum == drum && e.velocityIn > 0)
-                velMapWindow->showHit (e.velocityIn, e.velocity, e.rpos, kDrums[(size_t) drum].strikePos && row.art != Art::Side && e.rpos >= 0.0f);
+                velMapWindow->showHit (e.velocityIn, e.velocity, e.rpos, processor.drumInfo (drum).strikePos && row.art != Art::Side && e.rpos >= 0.0f);
         }
     // the KIT page: a drum played becomes the selected drum (the last one this tick), so the DRUM
     // page shows it; not while a menu is open (selecting closes it)
@@ -2599,15 +2657,17 @@ void Content::refresh()
     }
 
     // Size (the shell's depth) on Toms 1-4 and the floor toms: the drawings follow it
-    std::array<double, kDrums.size()> depthOff {};
-    for (size_t d = 0; d < kDrums.size(); ++d)
-        if (kDrums[d].depth)
-            if (auto* v = processor.parameterRaw (juce::String (kDrums[d].key) + "_size"))
-                depthOff[d] = (double) v->load() - kDrums[d].depthIn;
+    std::array<double, kMaxDrums> depthOff {};
+    for (size_t d = 0; d < (size_t) kMaxDrums; ++d)
+        if (processor.drumActive ((int) d))
+        if (processor.drumInfo ((int) d).depth)
+            if (auto* v = processor.parameterRaw (juce::String (processor.drumInfo ((int) d).key) + "_size"))
+                depthOff[d] = (double) v->load() - processor.drumInfo ((int) d).depthIn;
     // the Snare at PICCOLO: its 3" shell (Kris, 2026-11-28), drawn with its own lugs (DrumModel.cpp)
-    for (size_t d = 0; d < kDrums.size(); ++d)
+    for (size_t d = 0; d < (size_t) kMaxDrums; ++d)
+        if (processor.drumActive ((int) d))
         if (piccoloChosen ((int) d))
-            depthOff[d] = kDrums[d].depthPicIn - kDrums[d].depthIn;
+            depthOff[d] = processor.drumInfo ((int) d).depthPicIn - processor.drumInfo ((int) d).depthIn;
     if (depthOff != shownDepthOff)
     {
         shownDepthOff = depthOff;
@@ -2617,10 +2677,11 @@ void Content::refresh()
         repaint (juce::Rectangle<int> (0, (int) kSpecLineY - 22, 400, 60)); // the spec line (two lines on the gong drum)
     }
     // the SNARES switches: the throw-offs' levers follow
-    std::array<bool, kDrums.size()> snaresOff {};
-    for (size_t d = 0; d < kDrums.size(); ++d)
-        if (kDrums[d].engineOff >= 0)
-            if (auto* v = processor.parameterRaw (juce::String (kDrums[d].key) + "_snares"))
+    std::array<bool, kMaxDrums> snaresOff {};
+    for (size_t d = 0; d < (size_t) kMaxDrums; ++d)
+        if (processor.drumActive ((int) d))
+        if (processor.drumInfo ((int) d).engineOff >= 0)
+            if (auto* v = processor.parameterRaw (juce::String (processor.drumInfo ((int) d).key) + "_snares"))
                 snaresOff[d] = v->load() < 0.5f;
     if (snaresOff != shownSnaresOff)
     {
@@ -2630,30 +2691,32 @@ void Content::refresh()
         smallView->setSnaresOff (snaresOff);
     }
     // HOOPS: the Snare's (maple) and the toms' (purpleheart) drawn wood or die-cast on every page; the piccolo's die-cast
-    std::array<bool, kDrums.size()> wood {};
-    for (size_t d = 0; d < kDrums.size(); ++d)
-        if (auto* v = processor.parameterRaw (juce::String (kDrums[d].key) + "_hoops"))
+    std::array<bool, kMaxDrums> wood {};
+    for (size_t d = 0; d < (size_t) kMaxDrums; ++d)
+        if (processor.drumActive ((int) d))
+        if (auto* v = processor.parameterRaw (juce::String (processor.drumInfo ((int) d).key) + "_hoops"))
             wood[d] = v->load() > 0.5f && ! piccoloChosen ((int) d);
     // the Snare's size switched: HOOPS comes and goes (the piccolo has die-cast hoops only)
-    if (page == tuningPage && kDrums[(size_t) drum].enginePic >= 0 && piccoloChosen (drum) != tuningPiccolo)
+    if (page == tuningPage && processor.drumInfo (drum).enginePic >= 0 && piccoloChosen (drum) != tuningPiccolo)
     {
         layoutTuningRows();
         showPage (page);
     }
     // the bass drums' SIZE: 18" drawn on every page, the title and spec line following
     {
-        std::array<bool, 2> small {};
-        for (int d = 0; d < 2; ++d)
-            if (auto* v = processor.parameterRaw (juce::String (kDrums[(size_t) d].key) + "_size"))
-                small[(size_t) d] = v->load() > 0.5f;
+        std::array<bool, kMaxDrums> small {};
+        for (int d = 0; d < kMaxDrums; ++d)
+            if (processor.drumActive (d) && ! processor.drumInfo (d).strikePos)
+                if (auto* v = processor.parameterRaw (juce::String (processor.drumInfo (d).key) + "_size"))
+                    small[(size_t) d] = v->load() > 0.5f;
         if (small != shownKickSmall)
         {
             shownKickSmall = small;
-            for (int d = 0; d < 2; ++d)
+            for (int d = 0; d < kMaxDrums; ++d)
                 wire::setKickSmall (d, small[(size_t) d]);
             for (auto* v : { drumView.get(), kitView.get(), smallView.get() })
                 v->kickSizesChanged();
-            drumBox->setText (drumTitle (drum));
+            drumBox->setText (drumTitle (processor, drum));
             repaint();
         }
     }
@@ -2665,12 +2728,13 @@ void Content::refresh()
         smallView->setWoodHoops (wood);
     }
     // HEADS and BEATER: calftone heads and the felt beater drawn on every page
-    std::array<bool, kDrums.size()> calf {}, felt {};
-    for (size_t d = 0; d < kDrums.size(); ++d)
+    std::array<bool, kMaxDrums> calf {}, felt {};
+    for (size_t d = 0; d < (size_t) kMaxDrums; ++d)
+    if (processor.drumActive ((int) d))
     {
-        if (auto* v = processor.parameterRaw (juce::String (kDrums[d].key) + "_heads"))
+        if (auto* v = processor.parameterRaw (juce::String (processor.drumInfo ((int) d).key) + "_heads"))
             calf[d] = v->load() > 0.5f;
-        if (auto* v = processor.parameterRaw (juce::String (kDrums[d].key) + "_beater"))
+        if (auto* v = processor.parameterRaw (juce::String (processor.drumInfo ((int) d).key) + "_beater"))
             felt[d] = v->load() > 0.5f;
     }
     if (calf != shownCalf || felt != shownFelt)
@@ -2683,9 +2747,10 @@ void Content::refresh()
     }
     {
         // the bass drums' Beater Height: the KIT page's pedals follow it
-        std::array<double, kDrums.size()> drops {};
-        for (size_t d = 0; d < kDrums.size(); ++d)
-            if (auto* b = processor.parameterRaw (juce::String (kDrums[d].key) + "_beater_height"))
+        std::array<double, kMaxDrums> drops {};
+        for (size_t d = 0; d < (size_t) kMaxDrums; ++d)
+            if (processor.drumActive ((int) d))
+            if (auto* b = processor.parameterRaw (juce::String (processor.drumInfo ((int) d).key) + "_beater_height"))
                 drops[d] = -b->load();
         kitView->setBeaterDrops (drops);
         drumView->setBeaterDrops (drops);
@@ -2855,7 +2920,7 @@ void Content::closePopup()
 // The drums by kind (SNARE DRUMS, BASS DRUMS, TOMS, PERCUSSION) below the DRUM box, in its width.
 void Content::openDrumMenu()
 {
-    auto list = std::make_unique<GroupedList> (assets, drumListGroups(), drum, kDrumBox.getWidth());
+    auto list = std::make_unique<GroupedList> (assets, drumListGroups (processor), drum, kDrumBox.getWidth());
     list->onChoose = [this] (int i) {
         closePopup();
         selectDrum (i);
@@ -2922,7 +2987,7 @@ void Content::openNoteMenu (int b)
         else
         {
             processor.cancelMidiLearn();
-            processor.setRowNote (row, action == NoteMenu::resetDefault ? kRows[(size_t) row].defaultNote : kNoteNone);
+            processor.setRowNote (row, action == NoteMenu::resetDefault ? processor.rows()[(size_t) row].defaultNote : kNoteNone);
         }
         refresh();
     };
@@ -3078,12 +3143,12 @@ void Content::paintSettingsPage (juce::Graphics& g)
 juce::Rectangle<float> Content::scrollThumb() const
 {
     const float len = kScrollBarBottom - kScrollBarTop;
-    const float thumb = len * (float) (kDesignHeight - kSettingsTop) / (float) (kSettingsHeight - kSettingsTop);
+    const float thumb = len * (float) (kDesignHeight - kSettingsTop) / (float) (settingsHeight() - kSettingsTop);
     const float at = kScrollBarTop + (len - thumb) * (float) settingsScroll / (float) juce::jmax (1, settingsScrollMax());
     return { kScrollBarX - 1.0f, at, 6.0f, thumb };
 }
 
-int Content::settingsScrollMax() const { return kSettingsHeight - kDesignHeight; }
+int Content::settingsScrollMax() const { return juce::jmax (0, settingsHeight() - kDesignHeight); }
 
 void Content::setSettingsScroll (int y)
 {
@@ -3152,18 +3217,19 @@ void Content::paintSettingsContent (juce::Graphics& g)
     band (100, "DRUM FINISH", {});   // no note under DRUM FINISH (Kris, 2026-11-28)
     band (392, "MIDI MAP", ownChannelsText());
     // VELOCITY: a row per drum, as the MIDI MAP's: VELOCITY SENSITIVITY
-    band (kVelBandY, "VELOCITY", {});
+    band (velBandY(), "VELOCITY", {});
     {
         const auto hf = assets.font (kRowSize, 3.0f);
-        drawAt (g, hf, "DRUM", 460.0f, (float) kVelBandY + 64.0f, palette::label);
-        drawAt (g, hf, "VELOCITY SENSITIVITY", (float) (kVelSliderX + (kVelSliderW - 60) / 2), (float) kVelBandY + 64.0f, palette::label, Anchor::centre);
+        drawAt (g, hf, "DRUM", 460.0f, (float) velBandY() + 64.0f, palette::label);
+        drawAt (g, hf, "VELOCITY SENSITIVITY", (float) (kVelSliderX + (kVelSliderW - 60) / 2), (float) velBandY() + 64.0f, palette::label, Anchor::centre);
         g.setColour (palette::divider);
-        g.fillRect (452, kVelBandY + 90, 1036, 1);
-        for (size_t d = 0; d < kDrums.size(); ++d)
+        g.fillRect (452, velBandY() + 90, 1036, 1);
+        for (size_t d = 0; d < (size_t) kMaxDrums; ++d)
+        if (processor.drumActive ((int) d))
         {
-            const int y = kVelRowY + (int) d * 30;
-            drawAt (g, assets.font (kRowSize, 2.6f), juce::String (kDrums[d].name).toUpperCase(), 460.0f, (float) y + 8.0f, palette::secondary);
-            if (d + 1 < kDrums.size())
+            const int y = velRowY() + drumRank ((int) d) * 30;
+            drawAt (g, assets.font (kRowSize, 2.6f), juce::String (processor.drumInfo ((int) d).name).toUpperCase(), 460.0f, (float) y + 8.0f, palette::secondary);
+            if (drumRank ((int) d) + 1 < processor.drumCount())
             {
                 g.setColour (palette::divider.withAlpha (0.5f));
                 g.fillRect (452, y + 29, 1036, 1);
@@ -3178,19 +3244,20 @@ void Content::paintSettingsContent (juce::Graphics& g)
         drawAt (g, hf, cols[c], (float) gridCellX (c) + 100.0f, 456.0f, palette::label, Anchor::centre);
     g.setColour (palette::divider);
     g.fillRect (452, 482, 1036, 1);
-    for (size_t d = 0; d < kDrums.size(); ++d)
+    for (size_t d = 0; d < (size_t) kMaxDrums; ++d)
+    if (processor.drumActive ((int) d))
     {
         const int y = gridRowY ((int) d);
-        drawAt (g, assets.font (kRowSize, 2.6f), juce::String (kDrums[d].name).toUpperCase(), 460.0f, (float) y + 8.0f, palette::secondary);
+        drawAt (g, assets.font (kRowSize, 2.6f), juce::String (processor.drumInfo ((int) d).name).toUpperCase(), 460.0f, (float) y + 8.0f, palette::secondary);
         for (int c = 0; c < 3; ++c)
         {
             bool has = false;
-            for (const auto& r : kRows)
+            for (const auto& r : processor.rows())
                 has = has || (r.drum == (int) d && (int) r.art == c);
             if (! has)
                 drawAt (g, hf, kEmDash, (float) gridCellX (c) + 100.0f, (float) y + 13.0f, palette::secondary.withAlpha (0.4f), Anchor::centre);
         }
-        if (d + 1 < kDrums.size())
+        if (drumRank ((int) d) + 1 < processor.drumCount())
         {
             g.setColour (palette::divider.withAlpha (0.5f));
             g.fillRect (452, y + 29, 1036, 1);
@@ -3200,19 +3267,62 @@ void Content::paintSettingsContent (juce::Graphics& g)
 
 // The MIDI MAP grid: a row per drum from y 492, 30 apart; HEAD, RIM SHOT, SIDE STICK columns
 // 240 apart from x 790 (200 wide), a 96 x 25 note box in the middle of each.
-int Content::gridRowY (int d) { return 492 + d * 30; }
-int Content::gridCellX (int c) { return 790 + c * 240; }
-juce::Rectangle<int> Content::gridCell (int row)
+int Content::drumRank (int d) const
 {
-    return { gridCellX ((int) kRows[(size_t) row].art) + 52, gridRowY (kRows[(size_t) row].drum) + 1, 96, 25 };
+    int n = 0;
+    for (int e = 0; e < d; ++e)
+        n += processor.drumActive (e) ? 1 : 0;
+    return n;
+}
+int Content::velBandY() const { return 492 + processor.drumCount() * 30 + 32; }
+int Content::velRowY() const { return velBandY() + 92; }
+int Content::settingsHeight() const { return velRowY() + processor.drumCount() * 30 + 30; }
+int Content::gridRowY (int d) const { return 492 + drumRank (d) * 30; }
+
+void Content::buildKitItems()
+{
+    const auto gone = [this] (juce::Component* c) {
+        settingsPane->removeChildComponent (c);
+        settingsItems.erase (std::remove_if (settingsItems.begin(), settingsItems.end(), [c] (const auto& it) { return it.first == c; }), settingsItems.end());
+    };
+    for (auto& b : gridBoxes) gone (b.get());
+    for (auto& v : gridVel) gone (v.get());
+    gridBoxes.clear();
+    gridVel.clear();
+    for (size_t r = 0; r < processor.rows().size(); ++r)
+    {
+        auto box = std::make_unique<NoteBox> (assets);
+        box->onClick = [this, r] { openGridMenu ((int) r); };
+        addSettingsItem (*box, gridCell ((int) r));
+        gridBoxes.push_back (std::move (box));
+    }
+    shownGridNotes.assign (processor.rows().size(), -2);
+    // SETTINGS: VELOCITY, a row per drum: its VELOCITY SENSITIVITY (Kris, 2026-12-06: RIM SHOT AT 120+
+    // removed, the velocity map's rim-shot threshold in its place)
+    for (size_t d = 0; d < (size_t) kMaxDrums; ++d)
+    if (processor.drumActive ((int) d))
+    {
+        const juce::String key (processor.drumInfo ((int) d).key);
+        const int y = velRowY() + drumRank ((int) d) * 30;
+        auto v = std::make_unique<GridSlider> (assets, processor.params, key + "_vel_sens");
+        addSettingsItem (*v, { kVelSliderX, y + 1, kVelSliderW, 26 });
+        gridVel.push_back (std::move (v));
+    }
+
+}
+int Content::gridCellX (int c) { return 790 + c * 240; }
+juce::Rectangle<int> Content::gridCell (int row) const
+{
+    return { gridCellX ((int) processor.rows()[(size_t) row].art) + 52, gridRowY (processor.rows()[(size_t) row].drum) + 1, 96, 25 };
 }
 
 juce::String Content::ownChannelsText() const
 {
     juce::StringArray own;
-    for (size_t d = 0; d < kDrums.size(); ++d)
+    for (size_t d = 0; d < (size_t) kMaxDrums; ++d)
+        if (processor.drumActive ((int) d))
         if (processor.getDrumChannel ((int) d) != processor.getMidiChannel())
-            own.add (juce::String (kDrums[d].name) + " " + juce::String (processor.getDrumChannel ((int) d)));
+            own.add (juce::String (processor.drumInfo ((int) d).name) + " " + juce::String (processor.getDrumChannel ((int) d)));
     if (own.isEmpty())
         return {};   // every drum on the set channel: no note (Kris, 2026-11-28)
     return juce::String (own.size()) + (own.size() == 1 ? " drum on its own channel: " : " drums on their own channels: ") + own.joinIntoString (", ");
@@ -3226,7 +3336,7 @@ void Content::openGridMenu (int row)
         if (action == NoteMenu::learn)
             processor.startMidiLearn (row);
         else
-            processor.setRowNote (row, action == NoteMenu::resetDefault ? kRows[(size_t) row].defaultNote : kNoteNone);
+            processor.setRowNote (row, action == NoteMenu::resetDefault ? processor.rows()[(size_t) row].defaultNote : kNoteNone);
         refresh();
     };
     menu->onNote = [this, row] (int note) {
@@ -3326,7 +3436,7 @@ void Content::paintCommon (juce::Graphics& g)
         // a line wider than the drum box (the gong drum's) on two lines, its lugs under the rest
         // (Kris, 2026-12-06), centred as the one-line ones; the buttons stay where they are
         const auto specFont = assets.font (kRowSize, 2.4f);
-        const auto spec = drumSpecLine (drum, kDrums[(size_t) drum].depth || piccoloChosen (drum) ? kDrums[(size_t) drum].depthIn + shownDepthOff[(size_t) drum] : -1.0);
+        const auto spec = drumSpecLine (drum, processor.drumInfo (drum).depth || piccoloChosen (drum) ? processor.drumInfo (drum).depthIn + shownDepthOff[(size_t) drum] : -1.0);
         const juce::String sep = "  " + kDot + "  ";
         if (inkBounds (specFont, spec).getWidth() > (float) kDrumBox.getWidth() && spec.contains (sep))
         {
@@ -3363,7 +3473,7 @@ void Content::paintDrumPage (juce::Graphics& g)
     for (size_t b = 0; b < drumRows.size() && b < (size_t) kMaxRows; ++b)
     {
         const int row = drumRows[b];
-        drawInkText (g, assets.font (kRowSize, 3.0f), artLabel (kRows[(size_t) row].art), { 1201.0f, (float) kRowTop[b] + 8.0f },
+        drawInkText (g, assets.font (kRowSize, 3.0f), artLabel (processor.rows()[(size_t) row].art), { 1201.0f, (float) kRowTop[b] + 8.0f },
                      lit[(size_t) row] ? palette::openOutline : palette::secondary);
     }
 
@@ -3411,7 +3521,7 @@ void Content::paintKitPage (juce::Graphics& g)
 {
     // the last drum or kit cymbal played or clicked there (a kit cymbal: its preset's name)
     const int pr = kitShownCymbal >= 0 ? processor.getKitCymbalPreset (kitShownCymbal) : -1;
-    const juce::String title = pr >= 0 ? juce::String (cymbalis::kPresets[(size_t) pr].name) : drumTitle (drum);
+    const juce::String title = pr >= 0 ? juce::String (cymbalis::kPresets[(size_t) pr].name) : drumTitle (processor, drum);
     drawAt (g, assets.font (kRowSize, 3.0f), "SELECTED", 1514.0f, 104.0f, palette::secondary, Anchor::right);
     drawAt (g, assets.font (kHeaderSize, 3.2f), title, 1514.0f, 128.0f, palette::label, Anchor::right);
 }
@@ -3439,7 +3549,7 @@ void Content::paintTuningPage (juce::Graphics& g)
         g.fillRect (440, y + 33, 1060, 2);
         drawAt (g, assets.font (kHeaderSize, 3.3f), title, 458.0f, (float) y + 10.0f, palette::label);
     };
-    band (100, juce::String (kDrums[(size_t) drum].name).toUpperCase());
+    band (100, juce::String (processor.drumInfo (drum).name).toUpperCase());
     band (kKitBandTop, "WHOLE KIT");
     if (shownModified)
         drawAt (g, assets.font (kRowSize, 2.6f), "MODIFIED", 460.0f, 841.0f, palette::bronze);

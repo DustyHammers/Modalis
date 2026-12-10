@@ -1,4 +1,5 @@
 #include "DrumModel.h"
+#include "../KitMap.h"
 
 #include <memory>
 #include <mutex>
@@ -2146,13 +2147,15 @@ void HeadMesh::draw (const Hit* hits, int numHits, std::vector<Segment>& out, st
 }
 
 // =====================================================================================
-const DrumLook& drumLook (int drum)
+namespace
+{
+const DrumLook& defaultLook (int drum)
 {
     // KitMap.h order. The kit as Kris described it (2026-11-24): the Popcorn Snare is a 10" snare;
     // Floor Tom 1 (tom5) a 16" floor tom; the gong drum TAMA's 22" head on a 20" x 14" shell. Tom 1 is 10" x 10"
     // and the octobans 17.5", 18.5", 21" and 23.5" long (Kris, 2026-11-25). The other depths as
     // drawn in the approved mockup.
-    static const std::array<DrumLook, kDrumCount> table { {
+    static const std::array<DrumLook, kDefaultDrumCount> table { {
         { Kind::kick, 22, 18, 10 },  { Kind::kick, 22, 18, 10 },
         { Kind::snare, 14, 6.5, 8 }, { Kind::snare, 10, 5, 8 },   // the Snare 8 lugs (Kris, 2026-11-28; 10 before)
         { Kind::tom, 10, 10, 6 },    { Kind::tom, 12, 9, 6 },      { Kind::tom, 13, 10, 6 },     { Kind::tom, 14, 11, 6 },
@@ -2160,32 +2163,100 @@ const DrumLook& drumLook (int drum)
         { Kind::gong, 22, 14, 8, 20 },   // 8 lugs (Kris, 2026-12-02 / 2026-12-06; 10 before)
         { Kind::octo, 6, 17.5, 4 },  { Kind::octo, 6, 18.5, 4 },   { Kind::octo, 6, 21, 4 },     { Kind::octo, 6, 23.5, 4 },
     } };
-    static const std::array<DrumLook, 2> small { { { Kind::kick, 18, 18, 8 }, { Kind::kick, 18, 18, 8 } } };
-    const int d = std::clamp (drum, 0, kDrumCount - 1);
-    return d < 2 && kickSmall (d) ? small[(size_t) d] : table[(size_t) d];
+    return table[(size_t) std::clamp (drum, 0, kDefaultDrumCount - 1)];
 }
 
-namespace
+// The default kit's drum (KitMap.h index) a type or key is, or -1.
+int defaultIndex (const std::string& key)
 {
-std::array<bool, 2> smallKicks {};
+    for (size_t i = 0; i < kDrums.size(); ++i)
+        if (key == kDrums[i].key)
+            return (int) i;
+    return -1;
 }
+
+// A type's look: the default kit's drums as above; the kit builder's (KitMap.h kExtraDrumTypes): the
+// 8" tom 8" x 7" with 4 lugs, the 12", 13" and 14" toms in a floor position as the floor toms are drawn
+// (their own depths, 6 lugs a head as on the rack).
+DrumLook typeLook (const std::string& type)
+{
+    if (const int i = defaultIndex (type); i >= 0)
+        return defaultLook (i);
+    if (type == "tom8") return { Kind::tom, 8, 7, 4 };
+    if (type == "floor12") return { Kind::floor, 12, 9, 6 };
+    if (type == "floor13") return { Kind::floor, 13, 10, 6 };
+    if (type == "floor14") return { Kind::floor, 14, 11, 6 };
+    return defaultLook (4);
+}
+
+struct KitNow
+{
+    bool set = false;
+    std::vector<KitSlot> slots;
+    std::array<DrumLook, kDrumCount> looks {};
+    std::vector<KitItem> items;
+};
+KitNow& kitNow()
+{
+    static KitNow k;
+    return k;
+}
+std::array<bool, kDrumCount> smallKicks {};
+std::vector<KitItem> buildLayout();
+} // namespace
+
+const DrumLook& drumLook (int drum)
+{
+    static const DrumLook small { Kind::kick, 18, 18, 8 };
+    const auto& k = kitNow();
+    const int d = std::clamp (drum, 0, kDrumCount - 1);
+    const DrumLook& look = k.set ? k.looks[(size_t) d] : defaultLook (d);
+    return look.kind == Kind::kick && kickSmall (d) ? small : look;
+}
+
 void setKickSmall (int drum, bool s)
 {
-    if (drum >= 0 && drum < 2)
+    if (drum >= 0 && drum < kDrumCount)
         smallKicks[(size_t) drum] = s;
 }
 bool kickSmall (int drum)
 {
-    return drum >= 0 && drum < 2 && smallKicks[(size_t) drum];
+    return drum >= 0 && drum < kDrumCount && smallKicks[(size_t) drum];
+}
+
+void setKit (const std::vector<KitSlot>& slots)
+{
+    auto& k = kitNow();
+    k.set = true;
+    k.slots = slots;
+    k.slots.resize ((size_t) kDrumCount);
+    for (size_t d = 0; d < (size_t) kDrumCount; ++d)
+        k.looks[d] = k.slots[d].active ? typeLook (k.slots[d].type) : defaultLook (4);
+    k.items = buildLayout();
+}
+
+bool slotActive (int drum)
+{
+    const auto& k = kitNow();
+    if (! k.set)
+        return drum >= 0 && drum < kDefaultDrumCount;
+    return drum >= 0 && drum < kDrumCount && k.slots[(size_t) drum].active;
 }
 
 namespace
 {
+// A bass drum's side of the kit: shows its shell to the left on the left of the snare (Kick 1), else to
+// the right.
+double kickSide (int drum)
+{
+    const int k = kitItemForDrum (drum);
+    return k >= 0 ? (kitLayout()[(size_t) k].spec.C.x < 0 ? -1.0 : 1.0) : (drum == 0 ? -1.0 : 1.0);
+}
+
 // A drum of the plugin at the origin and the DRUM page's camera, at F = 1000 and not yet centred.
 // The camera aims at the middle of the drum as drawn by default (depthOffIn 0).
-void pageDrum (int drum, DrumSpec& spec, Camera& cam, double depthOffIn)
+void pageLook (const DrumLook& look, double side, bool small, DrumSpec& spec, Camera& cam, double depthOffIn)
 {
-    const auto& look = drumLook (drum);
     spec.kind = look.kind;
     spec.C = { 0, 0, 0 };
     // a bass drum lies on its side, its batter head toward the drummer, turned to show its
@@ -2193,13 +2264,12 @@ void pageDrum (int drum, DrumSpec& spec, Camera& cam, double depthOffIn)
     // in Kris's photo (mirrored, his choice 2026-11-25)
     // each bass drum turned as it sits in the kit's V (Kris, 2026-11-27): Kick 1, on the left, shows its
     // shell to the left; Kick 2, on the right, to the right (the view drawn for both until then)
-    const double side = drum == 0 ? -1.0 : 1.0;
     spec.axis = look.kind == Kind::kick ? V3 { -0.5 * side, -0.866, 0 } : look.kind == Kind::gong ? V3 { -0.8, -0.75, 1 } : V3 { 0, 0, 1 };
     spec.r = (look.shellDiameter > 0 ? look.shellDiameter : look.diameter) / 2;
     spec.headR = look.shellDiameter > 0 ? look.diameter / 2 : 0.0;
     spec.d = look.depth + depthOffIn;
     spec.lugs = look.lugs;
-    spec.riser = look.kind == Kind::kick && kickSmall (drum) ? 2.0 : 0.0;   // the 18" bass drum, raised
+    spec.riser = look.kind == Kind::kick && small ? 2.0 : 0.0;   // the 18" bass drum, raised
     V3 a, u, v;
     basis (spec.axis, a, u, v);
     const V3 target = spec.C - (0.5 * look.depth) * a;
@@ -2207,10 +2277,27 @@ void pageDrum (int drum, DrumSpec& spec, Camera& cam, double depthOffIn)
     cam = Camera::orbit (target, look.kind == Kind::kick ? 14 : look.kind == Kind::gong ? 10 : 34, 70, 1000, 0, 0, look.kind == Kind::kick ? -8 * side : -8);
 }
 
-// The deepest a drum's shell is drawn (Size: Toms 1-4 up to +2"), inches more than by default.
+void pageDrum (int drum, DrumSpec& spec, Camera& cam, double depthOffIn)
+{
+    const auto& look = drumLook (drum);
+    pageLook (look, look.kind == Kind::kick ? kickSide (drum) : 1.0, kickSmall (drum), spec, cam, depthOffIn);
+}
+
+// The deepest a drum's shell is drawn (Size: up to +2"), inches more than by default.
 double deepestOffIn (int drum)
 {
-    return drum >= 6 && drum <= 9 ? 2.0 : 0.0; // KitMap.h kDepthUpIn on the drums whose depth plays
+    const auto& k = kitNow();
+    const std::string type = k.set ? k.slots[(size_t) std::clamp (drum, 0, kDrumCount - 1)].type : std::string (kDrums[(size_t) std::clamp (drum, 0, kDefaultDrumCount - 1)].key);
+    if (const int i = defaultIndex (type); i >= 0)
+        return i >= 6 && i <= 9 ? 2.0 : 0.0; // as the default kit's drums have been drawn
+    const auto* info = findDrumType (type);
+    return info != nullptr && info->depth ? depthUpIn (*info) : 0.0;
+}
+
+double fitLook (const DrumSpec& s, const Camera& c, double maxW, double maxH)
+{
+    const DrumDrawing p = drawOutline (s, c);
+    return std::min (maxW / std::max (1.0, (double) (p.x1 - p.x0)), maxH / std::max (1.0, (double) (p.y1 - p.y0)));
 }
 
 // The scale (F = 1000 x k) that fits a drum at its deepest into maxW x maxH.
@@ -2219,8 +2306,7 @@ double fitScale (int drum, double maxW, double maxH)
     DrumSpec s;
     Camera c;
     pageDrum (drum, s, c, deepestOffIn (drum));
-    const DrumDrawing p = drawOutline (s, c);
-    return std::min (maxW / std::max (1.0, (double) (p.x1 - p.x0)), maxH / std::max (1.0, (double) (p.y1 - p.y0)));
+    return fitLook (s, c, maxW, maxH);
 }
 } // namespace
 
@@ -2256,8 +2342,13 @@ Framed frameDrum (int drum, Pt centre, double maxW, double maxH, double depthOff
         if (k <= 0)
         {
             k = 1e9;
-            for (int d = 0; d < kDrumCount; ++d)
-                k = std::min (k, fitScale (d, maxW, maxH));
+            for (int d = 0; d < kDefaultDrumCount; ++d)
+            {
+                DrumSpec s;
+                Camera c;
+                pageLook (defaultLook (d), d == 0 ? -1.0 : 1.0, false, s, c, d >= 6 && d <= 9 ? 2.0 : 0.0);
+                k = std::min (k, fitLook (s, c, maxW, maxH));
+            }
             known.push_back ({ maxW, maxH, k });
         }
     }
@@ -2270,7 +2361,10 @@ Framed frameDrum (int drum, Pt centre, double maxW, double maxH, double depthOff
     return fr;
 }
 
-const std::vector<KitItem>& kitLayout()
+namespace
+{
+// The default kit's layout, KitMap.h order.
+const std::vector<KitItem>& defaultLayout()
 {
     static const std::vector<KitItem> items = [] {
         std::vector<KitItem> it;
@@ -2310,13 +2404,105 @@ const std::vector<KitItem>& kitLayout()
             const double sx[4] = { 1, -1, 1, -1 }, sy[4] = { 1, 1, -1, -1 };   // +w is to the left on screen
             for (int k = 0; k < 4; ++k)
             {
-                const auto& look = drumLook (11 + k);
+                const auto& look = defaultLook (11 + k);
                 it.push_back ({ 11 + k, { Kind::octo, c0 + (sx[k] * h) * w + (sy[k] * h) * sl, ax, look.diameter / 2, look.depth, look.lugs }, 0 });
             }
         }
         return it;
     }();
     return items;
+}
+
+std::vector<KitItem> buildLayout()
+{
+    const auto& k = kitNow();
+    std::vector<KitItem> out;
+    int kicks = 0;
+    for (const auto& s : k.slots)
+        kicks += s.active && typeLook (s.type).kind == Kind::kick ? 1 : 0;
+    int spare = 0;
+    for (int d = 0; d < kDrumCount; ++d)
+    {
+        const auto& slot = k.slots[(size_t) d];
+        if (! slot.active)
+            continue;
+        const DrumLook look = typeLook (slot.type);
+        KitItem item { d, {}, 0 };
+        const auto shape = [&look] (DrumSpec& s) {
+            s.kind = look.kind;
+            s.r = (look.shellDiameter > 0 ? look.shellDiameter : look.diameter) / 2;
+            s.headR = look.shellDiameter > 0 ? look.diameter / 2 : 0.0;
+            s.d = look.depth;
+            s.lugs = look.lugs;
+        };
+        const int di = defaultIndex (slot.key);
+        if (slot.placed)
+        {
+            item.spec.C = { slot.pose.x, slot.pose.y, slot.pose.z };
+            item.spec.axis = poseAxis (slot.pose);
+            shape (item.spec);
+            item.depthBias = look.kind == Kind::tom ? -25 : 0;
+        }
+        else if (look.kind == Kind::kick && kicks == 1)
+        {
+            // a lone bass drum straight ahead, right of the snare (the Kit 2 renders; Kris, 2026-12-10)
+            item.spec.C = { 9, 7, 11.5 };
+            item.spec.axis = { 0, -1, 0 };
+            shape (item.spec);
+        }
+        else if (di >= 0)
+        {
+            // the default kit's place for its key: as drawn there, or another size of its kind in it
+            for (const auto& it : defaultLayout())
+                if (it.drum == di)
+                    item = it;
+            item.drum = d;
+            if (slot.type != slot.key)
+                shape (item.spec);
+        }
+        else
+        {
+            // not placed yet: a spot in front of the kit
+            item.spec.C = { -30.0 + 12.0 * spare++, -42, look.kind == Kind::kick ? 11.0 : 26.0 };
+            item.spec.axis = look.kind == Kind::kick ? V3 { 0, -1, 0 } : V3 { 0, 0, 1 };
+            shape (item.spec);
+            item.depthBias = look.kind == Kind::tom ? -25 : 0;
+        }
+        out.push_back (item);
+    }
+    return out;
+}
+} // namespace
+
+const std::vector<KitItem>& kitLayout()
+{
+    const auto& k = kitNow();
+    return k.set ? k.items : defaultLayout();
+}
+
+V3 poseAxis (const KitPose& p)
+{
+    const double f = p.forward * kPi / 180, s = p.sideways * kPi / 180, t = p.turn * kPi / 180;
+    const V3 a { std::sin (s), -std::sin (f) * std::cos (s), std::cos (f) * std::cos (s) };
+    return { a.x * std::cos (t) - a.y * std::sin (t), a.x * std::sin (t) + a.y * std::cos (t), a.z };
+}
+
+KitPose poseOfSpec (const DrumSpec& s)
+{
+    const V3 a = normalised (s.axis);
+    KitPose p;
+    p.x = s.C.x;
+    p.y = s.C.y;
+    p.z = s.C.z;
+    p.sideways = std::asin (std::clamp (a.x, -1.0, 1.0)) * 180 / kPi;
+    p.forward = std::atan2 (-a.y, a.z) * 180 / kPi;
+    return p;
+}
+
+KitPose drawnPose (int drum)
+{
+    const int k = kitItemForDrum (drum);
+    return k >= 0 ? poseOfSpec (kitLayout()[(size_t) k].spec) : KitPose {};
 }
 
 DrumSpec kitSpec (const KitItem& item, double depthOffIn)

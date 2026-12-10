@@ -160,6 +160,40 @@ int main (int argc, char** argv)
         std::printf ("  %s: still %.1f ms, moving frame %.1f ms\n", what, v->lastStillMs(), v->lastFrameMs());
     };
 
+    // The kit builder: kits other than the default (MODALIS_SNAPSHOT=kit-builder: these only)
+    if (argc > 2 && juce::String (argv[2]) == "kit-builder")
+    {
+        auto shot = [&] (const char* name, int page, int d) {
+            auto e = open (page, d);
+            save (*e, dir.getChildFile (name));
+        };
+        processor.replaceDrum (drumOf ("tom1"), "tom8");
+        processor.replaceDrum (drumOf ("tom5"), "floor12");
+        shot ("kb-kit-replaced.png", Content::kitPage, drumOf ("tom1"));
+        shot ("kb-drum-tom8.png", Content::drumPage, drumOf ("tom1"));
+        shot ("kb-tuning-floor12.png", Content::tuningPage, drumOf ("tom5"));
+        processor.resetKit();
+        processor.removeDrum (drumOf ("kick1"));
+        shot ("kb-kit-one-kick.png", Content::kitPage, drumOf ("kick2"));
+        processor.resetKit();
+        const int a8 = processor.addDrum ("tom8");
+        const int dup = processor.duplicateDrum (drumOf ("tom3"));
+        processor.addDrum ("floor14");
+        tympanis::Pose pose;
+        pose.placed = true; pose.x = -40; pose.y = 10; pose.z = 40; pose.forward = 30; pose.sideways = 10;
+        processor.setDrumPose (a8, pose);
+        shot ("kb-kit-added.png", Content::kitPage, dup);
+        shot ("kb-drum-dup.png", Content::drumPage, dup);
+        shot ("kb-settings-18.png", Content::settingsPage, a8);
+        {
+            auto e = open (Content::settingsPage, a8);
+            e->content().setSettingsScrollForTest (10000);
+            save (*e, dir.getChildFile ("kb-settings-18-bottom.png"));
+        }
+        processor.resetKit();
+        return failures == 0 ? 0 : 1;
+    }
+
     // The KIT page's cymbals (docs/UI.md, "The KIT page's cymbals")
     {
         namespace wire = tympanis::ui::wire;

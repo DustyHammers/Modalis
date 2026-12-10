@@ -206,7 +206,7 @@ public:
     int drumCount() const;
     std::vector<int> activeDrumIndices() const;
     const std::vector<tympanis::NoteRow>& rows() const noexcept { return rowsNow; }
-    int addDrum(const juce::String& typeKey);                 // its slot, or -1 (the kit is full, or no such type)
+    int addDrum(const juce::String& typeKey, const juce::String& name = {});   // its slot, or -1 (the kit is full, or no such type)
     bool removeDrum(int d);
     bool replaceDrum(int d, const juce::String& typeKey);     // another type in its place: its key, name and MIDI channel kept
     int duplicateDrum(int d);                                 // a drum of its type with its settings; -1 when full

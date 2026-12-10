@@ -44,6 +44,17 @@ struct CymbalPosition
 const std::vector<CymbalPosition>& cymbalPositions();
 // The position a kit cymbal is drawn at, or -1.
 int positionOfKitCymbal (int kitCymbal);
+// The kit builder (2026-12-10): a kit cymbal placed by hand (its pose: centre; forward as towardDeg,
+// sideways as sideDeg, turn as yawDeg) takes its default position's place, or is drawn at its own;
+// not placed: its default position (none: not drawn). Message thread; until set, the default six.
+struct KitCymbalPlace
+{
+    bool placed = false;
+    KitPose pose;
+};
+void setKitCymbalPlaces (const std::vector<KitCymbalPlace>& places);
+// A kit cymbal's pose as drawn (its position's), or none (not drawn).
+bool drawnCymbalPose (int kitCymbal, KitPose& out);
 // The position's axis (the cymbal's normal), unit length.
 V3 positionAxis (const CymbalPosition& p);
 

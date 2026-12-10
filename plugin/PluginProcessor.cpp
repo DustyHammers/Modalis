@@ -641,7 +641,7 @@ void TympanisProcessor::rebuildKit()
     // the old kit (and the old rows' text) freed here, off the audio thread
 }
 
-int TympanisProcessor::addDrum(const juce::String& type)
+int TympanisProcessor::addDrum(const juce::String& type, const juce::String& name)
 {
     const DrumInfo* t = findDrumType(type.toStdString());
     if (t == nullptr || drumCount() >= kMaxDrums) return -1;
@@ -661,7 +661,7 @@ int TympanisProcessor::addDrum(const juce::String& type)
         slotNotes[d * kArtsPerDrum + (size_t) a].store(kNoteNone);
         slotDefaultNotes[d * kArtsPerDrum + (size_t) a] = kNoteNone;
     }
-    setSlot(d, *t, key, t->name);
+    setSlot(d, *t, key, name.isNotEmpty() ? name : juce::String(t->name));
     // its rows' notes: the default kit's own when its key is the type's, else the next free notes
     for (const auto& r : kRows)
         if (key == r.id || (key + "_rim") == r.id || (key + "_side") == r.id)
@@ -714,7 +714,20 @@ int TympanisProcessor::duplicateDrum(int d)
 {
     if (! drumActive(d)) return -1;
     const juce::String from(slots[(size_t) d].key);
-    const int n = addDrum(juce::String(std::string(typeKey(slots[(size_t) d]))));
+    // its name: the original's with a number, "Tom 3 (2)", the first not in the kit
+    juce::String name;
+    {
+        const juce::String was(slots[(size_t) d].name);
+        const juce::String root = was.endsWithChar(')') && was.contains(" (") ? was.upToLastOccurrenceOf(" (", false, false) : was;
+        for (int i = 2; i < 100 && name.isEmpty(); ++i)
+        {
+            const juce::String c = root + " (" + juce::String(i) + ")";
+            bool used = false;
+            for (int e = 0; e < kMaxDrums; ++e) used = used || (drumActive(e) && juce::String(slots[(size_t) e].name) == c);
+            if (! used) name = c;
+        }
+    }
+    const int n = addDrum(juce::String(std::string(typeKey(slots[(size_t) d]))), name);
     if (n < 0) return -1;
     for (auto* s : drumSettings.all())
         if (s->getParameterID().startsWith(juce::String(slots[(size_t) n].key) + "_"))

@@ -59,7 +59,9 @@ void grow (float& x0, float& y0, float& x1, float& y1, Pt p)
 // The positions: the approved layout (Kris, 2026-12-09; the layout notes' table). The 20" THIN FLAT
 // RIDE's place over Tom 4 is kit cymbal 2's (in place of the RAVEN, kit cymbal 5, which has none
 // for now).
-const std::vector<CymbalPosition>& cymbalPositions()
+namespace
+{
+const std::vector<CymbalPosition>& defaultPositions()
 {
     static const std::vector<CymbalPosition> table {
         { "hi-hat", 8, { -18.1, -14.0, 28.5 }, 6.0, 5.0, 0.0, true, 0.0, true },          // in front of Tom 1 and the left kick
@@ -70,6 +72,53 @@ const std::vector<CymbalPosition>& cymbalPositions()
         { "ride, right", 5, { 42.3, -6.0, 35.4 }, 26.75, -12.0, 0.0, false, 10.0, false },  // behind the gong drum
     };
     return table;
+}
+
+std::vector<CymbalPosition>& positionsNow()
+{
+    static std::vector<CymbalPosition> now = defaultPositions();
+    return now;
+}
+} // namespace
+
+const std::vector<CymbalPosition>& cymbalPositions()
+{
+    return positionsNow();
+}
+
+void setKitCymbalPlaces (const std::vector<KitCymbalPlace>& places)
+{
+    auto& now = positionsNow();
+    now = defaultPositions();
+    for (size_t k = 0; k < places.size(); ++k)
+    {
+        if (! places[k].placed)
+            continue;
+        const auto& p = places[k].pose;
+        CymbalPosition* at = nullptr;
+        for (auto& q : now)
+            if (q.kitCymbal == (int) k)
+                at = &q;
+        if (at == nullptr)
+        {
+            now.push_back ({ "placed", (int) k, {}, 0, 0, 0, false, 0.0, false });
+            at = &now.back();
+        }
+        at->centre = { p.x, p.y, p.z };
+        at->towardDeg = p.forward;
+        at->sideDeg = p.sideways;
+        at->yawDeg = p.turn;
+    }
+}
+
+bool drawnCymbalPose (int kitCymbal, KitPose& out)
+{
+    const int i = positionOfKitCymbal (kitCymbal);
+    if (i < 0)
+        return false;
+    const auto& q = cymbalPositions()[(size_t) i];
+    out = { q.centre.x, q.centre.y, q.centre.z, q.towardDeg, q.sideDeg, q.yawDeg };
+    return true;
 }
 
 int positionOfKitCymbal (int kitCymbal)
