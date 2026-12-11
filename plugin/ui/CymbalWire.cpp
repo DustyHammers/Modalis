@@ -174,9 +174,7 @@ V3 positionAxis (const CymbalPosition& p)
 {
     V3 base { 0, 0, 1 };
     if (p.fromSnare)
-        for (const auto& k : kitLayout())
-            if (k.drum == 2) // the Snare
-                base = k.spec.axis;
+        base = defaultSnareAxis();   // the default kit's Snare's, fixed: moving or tilting the Snare leaves the hats (Kris, 2026-12-10)
     V3 tw = towardCamera (kitAimCamera(), p.centre);
     const double yw = p.yawDeg * kDeg;
     tw = { tw.x * std::cos (yw) - tw.y * std::sin (yw), tw.x * std::sin (yw) + tw.y * std::cos (yw), 0.0 };

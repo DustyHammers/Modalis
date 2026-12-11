@@ -204,6 +204,18 @@ int main (int argc, char** argv)
             }
         }
         {
+            // the Snare moved 6" right and 4" back, tilted and turned: the hats stay as they are
+            auto e = open (Content::kitPage, drumOf ("snare1"));
+            auto& c = e->content();
+            c.setEditingForTest (true, false);
+            c.refreshForTest();
+            save (*e, dir.getChildFile ("kb-edit-snare-before.png"));
+            c.editDragForTest (6, 4, 0, 30, 10, 8);
+            c.refreshForTest();
+            save (*e, dir.getChildFile ("kb-edit-snare-after.png"));
+            processor.resetKit();
+        }
+        {
             // the 18" crash (kit cymbal 8) selected: moved 6" right, raised 4", tilted 15 toward the drummer and
             // 10 to the right by the handles, turned 40
             auto e = open (Content::kitPage, drumOf ("tom3"));

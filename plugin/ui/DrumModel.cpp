@@ -2481,6 +2481,14 @@ std::vector<KitItem> buildLayout()
 }
 } // namespace
 
+V3 defaultSnareAxis()
+{
+    for (const auto& it : defaultLayout())
+        if (it.drum == 2)
+            return it.spec.axis;
+    return { 0, 0, 1 };
+}
+
 const std::vector<KitItem>& kitLayout()
 {
     const auto& k = kitNow();
