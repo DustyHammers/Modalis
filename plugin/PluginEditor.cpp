@@ -1947,9 +1947,9 @@ Content::Content (TympanisProcessor& p)
     drumView->setBounds (WireView::area (WireView::Mode::drum));
     kitView->setBounds (WireView::area (WireView::Mode::kit));
     smallView->setBounds (WireView::area (WireView::Mode::small));
-    kitView->onDrumClicked = [this] (int d) { editPedal = -1; selectDrum (d); refreshEdit(); };
-    kitView->onCymbalClicked = [this] (int k) { editPedal = -1; showKitCymbal (k, true); refreshEdit(); };
-    kitView->onHatPedalClicked = [this] (int k) { selectHatPedal (k); };
+    kitView->onDrumClicked = [this] (int d) { editClick ({ SelKind::drum, d }); };
+    kitView->onCymbalClicked = [this] (int k) { editClick ({ SelKind::cymbal, k }); };
+    kitView->onHatPedalClicked = [this] (int k) { editClick ({ SelKind::pedal, k }); };
 
     // TUNING  > and VELOCITY MAP  > in the left column under the drum's spec line (Kris, 2026-12-06), on
     // the DRUM page and the tuning view: TUNING opens the tuning view (the TUNING page as it was), the
@@ -2634,7 +2634,7 @@ void Content::refresh()
         }
     // the KIT page: a drum played becomes the selected drum (the last one this tick), so the DRUM
     // page shows it; not while a menu is open (selecting closes it)
-    if (kitHitDrum >= 0 && popup == nullptr)
+    if (kitHitDrum >= 0 && popup == nullptr && ! editing)   // the edit mode: playing leaves the selection
         selectDrum (kitHitDrum, true);
 
     // The kit cymbals' hits: the selected one's to its page; on the KIT page a kit cymbal played
@@ -2655,7 +2655,7 @@ void Content::refresh()
                                        ce.hit.stick == (std::int8_t) cymbalis::Stick::shoulder, ce.hit.rim);
             }
         }
-        if (kitHitCymbal >= 0 && popup == nullptr)
+        if (kitHitCymbal >= 0 && popup == nullptr && ! editing)
             showKitCymbal (kitHitCymbal, false);
         // the selection moved by the processor (a session, its preset taken away)
         if (processor.selectedKitCymbal() != cymbalTab->kitCymbal())
@@ -3823,6 +3823,13 @@ public:
         target = t;
         repaint();
     }
+    void setOthers (const std::vector<EditTarget>& o)
+    {
+        if (o.size() == others.size() && std::equal (o.begin(), o.end(), others.begin()))
+            return;
+        others = o;
+        repaint();
+    }
     bool hitTest (int x, int y) override
     {
         if (! target.valid)
@@ -3835,6 +3842,11 @@ public:
         if (! target.valid)
             return;
         g.addTransform (juce::AffineTransform::translation (-getPosition().toFloat()));
+        for (const auto& o : others)
+        {
+            g.setColour (palette::bronze.withAlpha (0.9f));
+            g.strokePath (ringPath (o), juce::PathStrokeType (1.6f));
+        }
         const auto ring = ringPath();
         g.setColour (palette::bronze.withAlpha (0.9f));
         g.strokePath (ring, juce::PathStrokeType (1.6f));
@@ -3933,7 +3945,8 @@ public:
 private:
     enum class Part { none, move, height, turn, tiltForward, tiltSideways };
     // the ring: the selection's head (a cymbal: its rim) 1.2 x as wide, round its axis
-    std::vector<juce::Point<float>> ringPoints() const
+    std::vector<juce::Point<float>> ringPoints() const { return ringPoints (target); }
+    std::vector<juce::Point<float>> ringPoints (const EditTarget& target) const
     {
         std::vector<juce::Point<float>> pts;
         wire::V3 a = wire::normalised (target.axis), u = wire::normalised (wire::cross (a, std::abs (a.z) < 0.9 ? wire::V3 { 0, 0, 1 } : wire::V3 { 1, 0, 0 }));
@@ -3947,10 +3960,11 @@ private:
         }
         return pts;
     }
-    juce::Path ringPath() const
+    juce::Path ringPath() const { return ringPath (target); }
+    juce::Path ringPath (const EditTarget& t) const
     {
         juce::Path p;
-        const auto pts = ringPoints();
+        const auto pts = ringPoints (t);
         p.startNewSubPath (pts[0]);
         for (size_t i = 1; i < pts.size(); ++i)
             p.lineTo (pts[i]);
@@ -3996,6 +4010,9 @@ private:
             return Part::tiltForward;
         if (! target.flat && p.getDistanceFrom (sideHandle()) < 13.0f)
             return Part::tiltSideways;
+        for (const auto& o : others)
+            if (ringPath (o).contains (p))
+                return Part::move;   // one of the others selected: the group moves
         if (target.flat)
             return ringPath().contains (p) ? Part::move : Part::none;
         const auto b = arrowBase();
@@ -4005,6 +4022,7 @@ private:
     }
     WireView& view;
     EditTarget target, startTarget;
+    std::vector<EditTarget> others;
     Part dragPart = Part::none;
     juce::Point<float> startMouse;
 };
@@ -4026,6 +4044,13 @@ public:
         target = t;
         selCymbal = cymbal;
         selIndex = index;
+        repaint();
+    }
+    void setOthers (const std::vector<EditTarget>& o)
+    {
+        if (o.size() == others.size() && std::equal (o.begin(), o.end(), others.begin()))
+            return;
+        others = o;
         repaint();
     }
     static juce::Point<float> at (double x, double y) { return kPlanOrigin + juce::Point<float> ((float) (x * kPlanScale), (float) (-y * kPlanScale)); }
@@ -4072,6 +4097,13 @@ public:
         {
             g.setColour (it.spec.kind == wire::Kind::kick ? kKickGreen : palette::label.brighter (0.4f));
             g.strokePath (outline (it.spec), juce::PathStrokeType (1.4f));
+        }
+        for (const auto& ot : others)
+        {
+            const auto o = at (ot.C.x, ot.C.y);
+            const float r = (float) ((ot.r + 2.0) * kPlanScale);
+            g.setColour (palette::bronze);
+            g.drawEllipse (o.x - r, o.y - r, 2 * r, 2 * r, 1.6f);
         }
         if (target.valid)
         {
@@ -4252,6 +4284,7 @@ private:
     const Assets& assets;
     const TympanisProcessor& processor;
     EditTarget target;
+    std::vector<EditTarget> others;
     bool selCymbal = false;
     int selIndex = -1;
     int mode = 0;
@@ -4329,25 +4362,20 @@ void Content::buildEditMode()
         b->setBounds (213, kPoseRowTop + (int) i * kPoseRowStep, 100, 30);
         b->onDragStart = [this] { editDragStart(); };
         b->onChange = [this, i] (double v) {
-            auto p = selectedPose();
-            double* f[] = { &p.x, &p.y, &p.z, &p.forward, &p.sideways, &p.turn };
-            *f[i] = v;
-            setSelectedPose (p);
+            // the change to the one the handles are on, made to every one selected (TURN: the group swings)
+            const auto& p = dragStartPose;
+            const double was[] { p.x, p.y, p.z, p.forward, p.sideways, p.turn };
+            double d[6] {};
+            d[i] = v - was[i];
+            editDrag (d[0], d[1], d[2], d[5], d[3], d[4]);
         };
         addChildComponent (*b);
         poseBoxes[i] = std::move (b);
     }
     auto plan = std::make_unique<KitPlanView> (assets, processor);
     plan->setBounds (kPlanArea);
-    plan->onSelect = [this] (bool cymbal, int i) {
-        editPedal = -1;
-        if (cymbal)
-            showKitCymbal (i, true);
-        else
-            selectDrum (i);
-        refreshEdit();
-    };
-    plan->onSelectPedal = [this] (int k) { selectHatPedal (k); };
+    plan->onSelect = [this] (bool cymbal, int i) { editClick ({ cymbal ? SelKind::cymbal : SelKind::drum, i }); };
+    plan->onSelectPedal = [this] (int k) { editClick ({ SelKind::pedal, k }); };
     plan->onDragStart = [this] { editDragStart(); };
     plan->onDrag = [this] (double dx, double dy, double dz, double dt, double df, double ds) { editDrag (dx, dy, dz, dt, df, ds); };
     addChildComponent (*plan);
@@ -4405,9 +4433,22 @@ void Content::selectHatPedal (int k)
     repaint (0, 540, 360, 260);
 }
 
-tympanis::Pose Content::selectedPose() const
+Content::Sel Content::leadSel() const
+{
+    if (editPedal >= 0) return { SelKind::pedal, editPedal };
+    if (kitShownCymbal >= 0) return { SelKind::cymbal, kitShownCymbal };
+    return { SelKind::drum, drum };
+}
+
+tympanis::Pose Content::selectedPose() const { return poseOf (leadSel()); }
+void Content::setSelectedPose (const tympanis::Pose& p) { setPoseOf (leadSel(), p); }
+
+tympanis::Pose Content::poseOf (Sel s) const
 {
     tympanis::Pose p;
+    const int editPedal = s.kind == SelKind::pedal ? s.index : -1;
+    const int kitShownCymbal = s.kind == SelKind::cymbal ? s.index : -1;
+    const int drum = s.index;
     if (editPedal >= 0)
     {
         p = processor.hatPedalPose (editPedal);
@@ -4437,8 +4478,11 @@ tympanis::Pose Content::selectedPose() const
     return p;
 }
 
-void Content::setSelectedPose (const tympanis::Pose& p)
+void Content::setPoseOf (Sel s, const tympanis::Pose& p)
 {
+    const int editPedal = s.kind == SelKind::pedal ? s.index : -1;
+    const int kitShownCymbal = s.kind == SelKind::cymbal ? s.index : -1;
+    const int drum = s.index;
     if (editPedal >= 0)
     {
         auto q = p;
@@ -4451,21 +4495,117 @@ void Content::setSelectedPose (const tympanis::Pose& p)
         processor.setDrumPose (drum, p);
 }
 
-void Content::editDragStart() { dragStartPose = selectedPose(); }
+void Content::editDragStart()
+{
+    dragStartPose = selectedPose();
+    dragStarts.clear();
+    for (const auto& s : extraSel)
+        dragStarts.push_back (poseOf (s));
+}
 
+// A drag (or a value typed) since editDragStart: the same move, height and tilts to every one selected; a
+// turn swings the group about its middle (Kris, 2026-12-10), each turning with it. Half inches, degrees.
 void Content::editDrag (double dx, double dy, double dz, double dTurn, double dForward, double dSideways)
 {
-    auto p = dragStartPose;
+    std::vector<Sel> sels { leadSel() };
+    std::vector<tympanis::Pose> starts { dragStartPose };
+    for (size_t i = 0; i < extraSel.size() && i < dragStarts.size(); ++i)
+    {
+        sels.push_back (extraSel[i]);
+        starts.push_back (dragStarts[i]);
+    }
+    double cx = 0, cy = 0;
+    for (const auto& p : starts)
+    {
+        cx += p.x / (double) starts.size();
+        cy += p.y / (double) starts.size();
+    }
+    const double t = dTurn * juce::MathConstants<double>::pi / 180;
     const auto half = [] (double v) { return std::round (v * 2.0) / 2.0; };
-    p.x = half (p.x + dx);
-    p.y = half (p.y + dy);
-    p.z = half (p.z + dz);
-    p.forward = juce::jlimit (-180.0, 180.0, std::round (p.forward + dForward));
-    p.sideways = juce::jlimit (-180.0, 180.0, std::round (p.sideways + dSideways));
-    p.turn = std::round (p.turn + dTurn);
-    while (p.turn > 180) p.turn -= 360;
-    while (p.turn < -180) p.turn += 360;
-    setSelectedPose (p);
+    for (size_t i = 0; i < sels.size(); ++i)
+    {
+        auto p = starts[i];
+        if (sels.size() > 1 && dTurn != 0)
+        {
+            const double x = p.x - cx, y = p.y - cy;
+            p.x = cx + x * std::cos (t) - y * std::sin (t);
+            p.y = cy + x * std::sin (t) + y * std::cos (t);
+        }
+        p.x = half (p.x + dx);
+        p.y = half (p.y + dy);
+        p.z = half (p.z + dz);
+        p.forward = juce::jlimit (-180.0, 180.0, std::round (p.forward + dForward));
+        p.sideways = juce::jlimit (-180.0, 180.0, std::round (p.sideways + dSideways));
+        p.turn = std::round (p.turn + dTurn);
+        while (p.turn > 180) p.turn -= 360;
+        while (p.turn < -180) p.turn += 360;
+        setPoseOf (sels[i], p);
+    }
+}
+
+// A click on a drum, cymbal or the hi-hat pedal in the edit mode: alone, it is the selection; with SHIFT
+// (mockup KB_F, approved 2026-12-10) it joins the selection, or leaves it if it was in it. The handles go
+// on the last one clicked.
+void Content::editClick (Sel s)
+{
+    const bool shift = juce::ModifierKeys::currentModifiers.isShiftDown() || shiftForTest;
+    const auto same = [] (Sel a, Sel b) { return a.kind == b.kind && a.index == b.index; };
+    const auto lead = [this] (Sel x) {
+        if (x.kind == SelKind::drum) selectDrum (x.index);
+        else if (x.kind == SelKind::cymbal) showKitCymbal (x.index, true);
+        else selectHatPedal (x.index);
+    };
+    const bool member = same (s, leadSel()) || std::any_of (extraSel.begin(), extraSel.end(), [&] (Sel x) { return same (x, s); });
+    if (! editing || ! shift)
+    {
+        if (member && ! extraSel.empty())
+            return;   // a click (or the start of a drag) on one of the group: the group stays
+        extraSel.clear();
+        lead (s);
+    }
+    else if (same (s, leadSel()))
+    {
+        if (extraSel.empty())
+            return;   // the only one: stays selected
+        const Sel next = extraSel.back();
+        extraSel.pop_back();
+        lead (next);
+    }
+    else if (auto it = std::find_if (extraSel.begin(), extraSel.end(), [&] (Sel x) { return same (x, s); }); it != extraSel.end())
+        extraSel.erase (it);
+    else
+    {
+        extraSel.push_back (leadSel());
+        lead (s);
+    }
+    refreshEdit();
+    repaint (0, 480, 360, 80);
+}
+
+EditTarget Content::targetOf (Sel s) const
+{
+    EditTarget t;
+    if (s.kind == SelKind::pedal)
+    {
+        wire::HiHatPedalPlace hp;
+        if (wire::kitCymbalPedal (s.index, hp))
+            t = { true, false, { hp.x, hp.y, 0.5 }, { 0, 0, 1 }, 7.0, true };
+    }
+    else if (s.kind == SelKind::cymbal)
+    {
+        const int pr = processor.getKitCymbalPreset (s.index);
+        if (const int i = wire::positionOfKitCymbal (s.index); i >= 0 && pr >= 0 && processor.isKitCymbalOn (s.index) && cymbalis::kPresets[(size_t) pr].shape != nullptr)
+        {
+            const auto& q = wire::cymbalPositions()[(size_t) i];
+            t = { true, true, q.centre, wire::positionAxis (q), cymbalis::kPresets[(size_t) pr].shape->R };
+        }
+    }
+    else if (const int k = wire::kitItemForDrum (s.index); k >= 0 && processor.drumActive (s.index))
+    {
+        const auto& sp = wire::kitLayout()[(size_t) k].spec;
+        t = { true, false, sp.C, sp.axis, std::max (sp.r, sp.headR) };
+    }
+    return t;
 }
 
 // The panel's values, the selection's box, the handles and the plan, as the kit is now.
@@ -4507,6 +4647,20 @@ void Content::refreshEdit()
             t = { true, false, s.C, s.axis, std::max (s.r, s.headR) };
         }
     }
+    // the others selected (SHIFT): ringed, without handles; gone from the kit: out of the selection
+    std::vector<EditTarget> others;
+    for (size_t i = extraSel.size(); i-- > 0;)
+    {
+        const auto ot = targetOf (extraSel[i]);
+        if (! ot.valid)
+            extraSel.erase (extraSel.begin() + (long) i);
+    }
+    for (const auto& s : extraSel)
+        others.push_back (targetOf (s));
+    if (! extraSel.empty())
+        editSelBox->setText (juce::String ((int) extraSel.size() + 1) + " SELECTED");
+    static_cast<KitHandles&> (*handles).setOthers (others);
+    static_cast<KitPlanView&> (*planView).setOthers (others);
     static_cast<KitHandles&> (*handles).setTarget (t);
     static_cast<KitPlanView&> (*planView).setTarget (t, kitShownCymbal >= 0, editPedal >= 0 ? 1000 + editPedal : kitShownCymbal >= 0 ? kitShownCymbal : drum);
     const juce::String counts = "DRUMS " + juce::String (processor.drumCount()) + " / " + juce::String (kMaxDrums) + "  " + kDot + "  CYMBALS "
@@ -4576,6 +4730,26 @@ void Content::addDrumEntry (int id)
 
 // A cymbal added: a kit cymbal playing the preset with no place yet (one of the default kit's), else the
 // first free kit cymbal, on, playing it; placed over the kit.
+// A kit cymbal playing the preset (as addCymbal finds one) at a pose; its index, or -1.
+int Content::addCymbalAt (int preset, const tympanis::Pose& p)
+{
+    if (preset < 0)
+        return -1;
+    int k = -1;
+    for (int c = 0; c < kNumKitCymbals && k < 0; ++c)
+        if (processor.isKitCymbalOn (c) && processor.getKitCymbalPreset (c) == preset && wire::positionOfKitCymbal (c) < 0)
+            k = c;
+    for (int c = 0; c < kNumKitCymbals && k < 0; ++c)
+        if (! processor.isKitCymbalOn (c) || processor.getKitCymbalPreset (c) < 0)
+            k = c;
+    if (k < 0)
+        return -1;
+    processor.setKitCymbalPreset (k, preset);
+    processor.setKitCymbalOn (k, true);
+    processor.setKitCymbalPose (k, p);
+    return k;
+}
+
 void Content::addCymbal (int preset)
 {
     int k = -1;
@@ -4603,8 +4777,8 @@ void Content::addCymbal (int preset)
 
 void Content::openEditSelMenu()
 {
-    if (editPedal >= 0)
-        return;
+    if (editPedal >= 0 || ! extraSel.empty())
+        return;   // the pedal, or several: no list
     std::vector<GroupedList::Group> groups;
     int current = -1;
     if (kitShownCymbal >= 0)
@@ -4655,6 +4829,27 @@ void Content::replaceWithEntry (int id)
 
 void Content::editDelete()
 {
+    if (! extraSel.empty())
+    {
+        // every one selected: drums out of the kit (never the last), cymbals off; a pedal stays with its hats
+        auto all = extraSel;
+        all.push_back (leadSel());
+        extraSel.clear();
+        for (const auto& s : all)
+            if (s.kind == SelKind::drum && processor.drumCount() > 1)
+                processor.removeDrum (s.index);
+            else if (s.kind == SelKind::cymbal)
+            {
+                processor.setKitCymbalOn (s.index, false);
+                processor.setKitCymbalPose (s.index, {});
+            }
+        kitView->setCymbal (-1, false);
+        setKitShown (-1);
+        editPedal = -1;
+        kitChanged();
+        refreshEdit();
+        return;
+    }
     if (editPedal >= 0)
         return;   // the pedal goes with its hats
     if (kitShownCymbal >= 0)
@@ -4676,6 +4871,40 @@ void Content::editDelete()
 
 void Content::editDuplicate()
 {
+    if (! extraSel.empty())
+    {
+        // every one selected, copied 18" to the right as a group; the copies become the selection
+        auto all = extraSel;
+        all.insert (all.begin(), leadSel());
+        std::vector<Sel> made;
+        for (const auto& s : all)
+        {
+            auto p = poseOf (s);
+            p.x += 18;
+            if (s.kind == SelKind::drum)
+            {
+                if (const int n = processor.duplicateDrum (s.index); n >= 0)
+                {
+                    processor.setDrumPose (n, p);
+                    made.push_back ({ SelKind::drum, n });
+                }
+            }
+            else if (s.kind == SelKind::cymbal)
+                if (const int k = addCymbalAt (processor.getKitCymbalPreset (s.index), p); k >= 0)
+                    made.push_back ({ SelKind::cymbal, k });
+        }
+        kitChanged();
+        extraSel.clear();
+        if (! made.empty())
+        {
+            const Sel last = made.back();
+            made.pop_back();
+            if (last.kind == SelKind::drum) selectDrum (last.index); else showKitCymbal (last.index, true);
+            extraSel = made;
+        }
+        refreshEdit();
+        return;
+    }
     if (editPedal >= 0)
         return;
     if (kitShownCymbal >= 0)

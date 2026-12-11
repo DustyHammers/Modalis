@@ -32,6 +32,7 @@ class PresetBox;
 class VelocityMapWindow;
 class CymbalTab;
 class PoseBox;
+struct EditTarget;
 
 class Content final : public juce::Component, private juce::Slider::Listener
 {
@@ -66,6 +67,8 @@ public:
     void openAddMenuForTest() { openAddMenu(); }
     void editDragForTest (double dx, double dy, double dz, double dt, double df = 0, double ds = 0) { editDragStart(); editDrag (dx, dy, dz, dt, df, ds); }
     void selectHatPedalForTest (int k) { selectHatPedal (k); }
+    void clickForTest (int kind, int index, bool shift) { shiftForTest = shift; editClick ({ (SelKind) kind, index }); shiftForTest = false; }
+    void deleteSelectedForTest() { editDelete(); }
     void addEntryForTest (int id) { addDrumEntry (id); }
     void addCymbalForTest (int preset) { addCymbal (preset); }
     void duplicateForTest() { editDuplicate(); }
@@ -239,6 +242,23 @@ private:
     void editDrag (double dx, double dy, double dz, double dTurn, double dForward = 0, double dSideways = 0);
     int editPedal = -1;          // a hi-hat's pedal selected (its kit cymbal), or -1
     void selectHatPedal (int kitCymbal);
+    // The edit mode's selection (SHIFT-click, mockup KB_F): the one the handles are on (the drum, cymbal
+    // or pedal selected) and the others with it.
+    enum class SelKind { drum, cymbal, pedal };
+    struct Sel
+    {
+        SelKind kind;
+        int index;
+    };
+    std::vector<Sel> extraSel;
+    std::vector<tympanis::Pose> dragStarts;   // the others' poses when the drag started
+    bool shiftForTest = false;
+    Sel leadSel() const;
+    tympanis::Pose poseOf (Sel s) const;
+    void setPoseOf (Sel s, const tympanis::Pose& p);
+    void editClick (Sel s);
+    EditTarget targetOf (Sel s) const;
+    int addCymbalAt (int preset, const tympanis::Pose& p);
     void openAddMenu();
     void addDrumEntry (int id);
     void addCymbal (int preset);

@@ -204,6 +204,27 @@ int main (int argc, char** argv)
             }
         }
         {
+            // SHIFT-click Toms 2, 3 and 4 together (mockup KB_F); the group moved 4" back and swung 20 degrees,
+            // then tilted 5 more toward the drummer; Tom 3 SHIFT-clicked out again
+            auto e = open (Content::kitPage, drumOf ("tom2"));
+            auto& c = e->content();
+            c.setEditingForTest (true, false);
+            c.clickForTest (0, drumOf ("tom2"), false);
+            c.clickForTest (0, drumOf ("tom3"), true);
+            c.clickForTest (0, drumOf ("tom4"), true);
+            c.refreshForTest();
+            save (*e, dir.getChildFile ("kb-multi-selected.png"));
+            c.editDragForTest (0, 4, 0, 20, 5, 0);
+            c.refreshForTest();
+            save (*e, dir.getChildFile ("kb-multi-moved.png"));
+            c.setEditingForTest (true, true);
+            save (*e, dir.getChildFile ("kb-multi-moved-above.png"));
+            c.clickForTest (0, drumOf ("tom3"), true);
+            c.refreshForTest();
+            save (*e, dir.getChildFile ("kb-multi-tom3-out-above.png"));
+            processor.resetKit();
+        }
+        {
             // the Snare moved 6" right and 4" back, tilted and turned: the hats stay as they are
             auto e = open (Content::kitPage, drumOf ("snare1"));
             auto& c = e->content();
