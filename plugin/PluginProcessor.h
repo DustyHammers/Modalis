@@ -217,6 +217,10 @@ public:
     void setDrumPose(int d, const tympanis::Pose& p);
     tympanis::Pose kitCymbalPose(int k) const { return k >= 0 && k < tympanis::kNumKitCymbals ? cymbalPoses[(size_t) k] : tympanis::Pose {}; }
     void setKitCymbalPose(int k, const tympanis::Pose& p);
+    // A hi-hat kit cymbal's pedal placed on its own (x, y and turn as its heading; not placed: it goes with
+    // its hats). Saved with the kit cymbal.
+    tympanis::Pose hatPedalPose(int k) const { return k >= 0 && k < tympanis::kNumKitCymbals ? hatPedalPoses[(size_t) k] : tympanis::Pose {}; }
+    void setHatPedalPose(int k, const tympanis::Pose& p);
     // The kit file (SAVE KIT, LOAD KIT): JSON "Modalis kit", version 1. The kit as the session has it:
     // the drums (types, keys, names, settings, poses), the Snare Buzz, the MIDI (map, channels, notes),
     // the velocity maps, the kit cymbals (presets, settings, MIDI, poses) and the finish. Not in it: the
@@ -291,6 +295,7 @@ private:
     std::atomic<int> kitVersionNow { 0 };
     std::array<tympanis::Pose, tympanis::kMaxDrums> drumPoses {};
     std::array<tympanis::Pose, tympanis::kNumKitCymbals> cymbalPoses {};
+    std::array<tympanis::Pose, tympanis::kNumKitCymbals> hatPedalPoses {};
     juce::ValueTree stateTree() const;                        // the session's state (getStateInformation)
     void applyStateTree(const juce::ValueTree& root);         // a session's state (setStateInformation)
     double preparedRate = 0;

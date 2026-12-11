@@ -37,6 +37,8 @@ struct CymbalPosition
     bool fromSnare;       // tilted from the Snare's axis, not from level
     double depthBias;     // added to its depth in the drawing order (+ further back)
     bool pedal;           // the hi-hat's pedal goes with it, drawn while it plays a hi-hat
+    bool pedalSet = false;      // its pedal placed on its own (the kit builder), at pedalAt
+    double pedalX = 0, pedalY = 0, pedalHeading = 0;
 };
 
 // The positions, one table (Kris, 2026-12-09: these six; whether nine is still his to decide). Kit
@@ -51,6 +53,8 @@ struct KitCymbalPlace
 {
     bool placed = false;
     KitPose pose;
+    bool pedalPlaced = false;   // a hi-hat's pedal placed on its own: x, y and turn (its heading)
+    KitPose pedal;
 };
 void setKitCymbalPlaces (const std::vector<KitCymbalPlace>& places);
 // A kit cymbal's pose as drawn (its position's), or none (not drawn).
@@ -68,6 +72,8 @@ constexpr HiHatPedalPlace kHiHatPedal { -21.27, 1.2, 27.0 };
 // The pedal of the hats at a position: kHiHatPedal where the default kit has its hats, and with them where
 // they are moved or turned (the kit builder, Kris 2026-12-10: it goes with its cymbals).
 HiHatPedalPlace hiHatPedalPlace (const CymbalPosition& p);
+// The pedal drawn for a kit cymbal (its position has one and plays hats: playsHats), or false.
+bool kitCymbalPedal (int kitCymbal, HiHatPedalPlace& out);
 
 // ---- The drawing
 

@@ -92,6 +92,15 @@ void setKitCymbalPlaces (const std::vector<KitCymbalPlace>& places)
     now = defaultPositions();
     for (size_t k = 0; k < places.size(); ++k)
     {
+        if (places[k].pedalPlaced)
+            for (auto& q : now)
+                if (q.kitCymbal == (int) k)
+                {
+                    q.pedalSet = true;
+                    q.pedalX = places[k].pedal.x;
+                    q.pedalY = places[k].pedal.y;
+                    q.pedalHeading = places[k].pedal.turn;
+                }
         if (! places[k].placed)
             continue;
         const auto& p = places[k].pose;
@@ -104,6 +113,13 @@ void setKitCymbalPlaces (const std::vector<KitCymbalPlace>& places)
             now.push_back ({ "placed", (int) k, {}, 0, 0, 0, false, 0.0, true });   // a pedal if it plays hats
             at = &now.back();
         }
+        if (places[k].pedalPlaced)
+        {
+            at->pedalSet = true;
+            at->pedalX = places[k].pedal.x;
+            at->pedalY = places[k].pedal.y;
+            at->pedalHeading = places[k].pedal.turn;
+        }
         at->centre = { p.x, p.y, p.z };
         at->towardDeg = p.forward;
         at->sideDeg = p.sideways;
@@ -113,6 +129,8 @@ void setKitCymbalPlaces (const std::vector<KitCymbalPlace>& places)
 
 HiHatPedalPlace hiHatPedalPlace (const CymbalPosition& p)
 {
+    if (p.pedalSet)
+        return { p.pedalX, p.pedalY, p.pedalHeading };
     const auto& home = defaultPositions()[0];   // the hats, where the default kit has them
     if (p.centre.x == home.centre.x && p.centre.y == home.centre.y && p.yawDeg == home.yawDeg)
         return kHiHatPedal;
@@ -122,6 +140,15 @@ HiHatPedalPlace hiHatPedalPlace (const CymbalPosition& p)
         return { p.centre.x + dx, p.centre.y + dy, kHiHatPedal.headingDeg };   // as before where not turned
     return { p.centre.x + dx * std::cos (t) - dy * std::sin (t), p.centre.y + dx * std::sin (t) + dy * std::cos (t),
              kHiHatPedal.headingDeg + (p.yawDeg - home.yawDeg) };
+}
+
+bool kitCymbalPedal (int kitCymbal, HiHatPedalPlace& out)
+{
+    const int i = positionOfKitCymbal (kitCymbal);
+    if (i < 0 || ! cymbalPositions()[(size_t) i].pedal)
+        return false;
+    out = hiHatPedalPlace (cymbalPositions()[(size_t) i]);
+    return true;
 }
 
 bool drawnCymbalPose (int kitCymbal, KitPose& out)

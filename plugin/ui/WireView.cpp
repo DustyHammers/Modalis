@@ -1526,6 +1526,29 @@ void WireView::mouseUp (const juce::MouseEvent& e)
 {
     if (mode != Mode::kit || ! e.mouseWasClicked())
         return;
+    if (editCamera && onHatPedalClicked)
+    {
+        // a hi-hat's pedal: within reach of its footboard's middle, on the floor
+        const auto m = e.position + designArea.getPosition().toFloat();
+        for (const auto& q : wire::cymbalPositions())
+        {
+            wire::HiHatPedalPlace hp;
+            if (! q.pedal || cymbalSlots.empty() || ! wire::kitCymbalPedal (q.kitCymbal, hp))
+                continue;
+            bool hats = false;
+            for (size_t s = 0; s < cymbalSlots.size() && s < wire::cymbalPositions().size(); ++s)
+                hats = hats || (wire::cymbalPositions()[s].kitCymbal == q.kitCymbal && cymbalSlots[s].wire != nullptr && cymbalSlots[s].wire->hiHat());
+            if (! hats)
+                continue;
+            const double h = hp.headingDeg * 3.14159265358979 / 180;
+            const auto c = projectKit (hp.x + 6 * std::sin (h), hp.y - 6 * std::cos (h), 1.0);   // the heel toward the drummer, turned right by +
+            if (m.getDistanceFrom (c) < 34.0f)
+            {
+                onHatPedalClicked (q.kitCymbal);
+                return;
+            }
+        }
+    }
     const int i = itemAt (e.position + designArea.getPosition().toFloat());
     if (i < 0)
         return;

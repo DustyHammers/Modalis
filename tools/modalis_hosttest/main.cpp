@@ -421,14 +421,18 @@ void kitSlotChecks()
         cp.x = 40; cp.z = 50;
         a.p->setKitCymbalPose(10, cp);
         a.p->setKitCymbalOn(10, true);
+        tympanis::Pose pp;
+        pp.placed = true; pp.x = -30; pp.y = 4; pp.turn = 15;
+        a.p->setHatPedalPose(8, pp);
         if (auto* tu = a.p->parameter(juce::String(a.p->drumInfo(t8).key) + "_tune")) tu->setValueNotifyingHost(tu->convertTo0to1(-1.25f));
         a.p->removeDrum(9);
         juce::MemoryBlock mb;
         a.p->getStateInformation(mb);
         Host s2(44100, 256);
         s2.p->setStateInformation(mb.getData(), (int) mb.getSize());
-        check(s2.p->drumPose(t8) == pose && s2.p->kitCymbalPose(10) == cp && ! s2.p->drumPose(4).placed,
-              "poses: a drum's and a kit cymbal's saved with the session, the others not placed");
+        check(s2.p->drumPose(t8) == pose && s2.p->kitCymbalPose(10) == cp && ! s2.p->drumPose(4).placed && s2.p->hatPedalPose(8) == pp
+                  && ! s2.p->hatPedalPose(0).placed,
+              "poses: a drum's, a kit cymbal's and the hi-hat pedal's saved with the session, the others not placed");
         check(tympanis::kNumKitCymbals == 12, "12 kit cymbals");
         const auto json = a.p->kitFileJson();
         if (auto* mv = b.p->parameter("main_volume")) mv->setValueNotifyingHost(0.8f);

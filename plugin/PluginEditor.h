@@ -64,7 +64,8 @@ public:
     void setSettingsScrollForTest (int y) { setSettingsScroll (y); }
     void setEditingForTest (bool on, bool above) { editAbove = above; setEditing (on); }
     void openAddMenuForTest() { openAddMenu(); }
-    void editDragForTest (double dx, double dy, double dz, double dt) { editDragStart(); editDrag (dx, dy, dz, dt); }
+    void editDragForTest (double dx, double dy, double dz, double dt, double df = 0, double ds = 0) { editDragStart(); editDrag (dx, dy, dz, dt, df, ds); }
+    void selectHatPedalForTest (int k) { selectHatPedal (k); }
     void addEntryForTest (int id) { addDrumEntry (id); }
     void addCymbalForTest (int preset) { addCymbal (preset); }
     void duplicateForTest() { editDuplicate(); }
@@ -234,7 +235,9 @@ private:
     tympanis::Pose selectedPose() const;
     void setSelectedPose (const tympanis::Pose& p);
     void editDragStart();
-    void editDrag (double dx, double dy, double dz, double dTurn);
+    void editDrag (double dx, double dy, double dz, double dTurn, double dForward = 0, double dSideways = 0);
+    int editPedal = -1;          // a hi-hat's pedal selected (its kit cymbal), or -1
+    void selectHatPedal (int kitCymbal);
     void openAddMenu();
     void addDrumEntry (int id);
     void addCymbal (int preset);

@@ -1947,8 +1947,9 @@ Content::Content (TympanisProcessor& p)
     drumView->setBounds (WireView::area (WireView::Mode::drum));
     kitView->setBounds (WireView::area (WireView::Mode::kit));
     smallView->setBounds (WireView::area (WireView::Mode::small));
-    kitView->onDrumClicked = [this] (int d) { selectDrum (d); refreshEdit(); };
-    kitView->onCymbalClicked = [this] (int k) { showKitCymbal (k, true); refreshEdit(); };
+    kitView->onDrumClicked = [this] (int d) { editPedal = -1; selectDrum (d); refreshEdit(); };
+    kitView->onCymbalClicked = [this] (int k) { editPedal = -1; showKitCymbal (k, true); refreshEdit(); };
+    kitView->onHatPedalClicked = [this] (int k) { selectHatPedal (k); };
 
     // TUNING  > and VELOCITY MAP  > in the left column under the drum's spec line (Kris, 2026-12-06), on
     // the DRUM page and the tuning view: TUNING opens the tuning view (the TUNING page as it was), the
@@ -2274,6 +2275,7 @@ void Content::selectKitCymbal (int k)
 // tab's) and what SELECTED shows; one clicked is highlighted, and the drum is not (one highlight).
 void Content::showKitCymbal (int k, bool clicked)
 {
+    editPedal = -1;
     selectKitCymbal (k);
     kitView->setCymbal (k, clicked);
     kitView->setDrum (drum, false);
@@ -2294,6 +2296,7 @@ void Content::setKitShown (int k)
 
 void Content::selectDrum (int d, bool fromPlay)
 {
+    editPedal = -1;
     d = juce::jlimit (0, kMaxDrums - 1, d);
     if (! processor.drumActive (d))
         return;
@@ -2544,6 +2547,9 @@ void Content::pushKit()
         const auto p = processor.kitCymbalPose (k);
         cs[(size_t) k].placed = p.placed;
         cs[(size_t) k].pose = { p.x, p.y, p.z, p.forward, p.sideways, p.turn };
+        const auto pp = processor.hatPedalPose (k);
+        cs[(size_t) k].pedalPlaced = pp.placed;
+        cs[(size_t) k].pedal = { pp.x, pp.y, 0, 0, 0, pp.turn };
     }
     wire::setKitCymbalPlaces (cs);
     wireOwner = this;
@@ -3781,9 +3787,10 @@ struct EditTarget
     bool cymbal = false;
     wire::V3 C {}, axis { 0, 0, 1 };
     double r = 0;
+    bool flat = false;   // the hi-hat's pedal: on the floor, no height or tilts
     bool operator== (const EditTarget& o) const
     {
-        return valid == o.valid && cymbal == o.cymbal && C.x == o.C.x && C.y == o.C.y && C.z == o.C.z && axis.x == o.axis.x && axis.y == o.axis.y
+        return valid == o.valid && cymbal == o.cymbal && flat == o.flat && C.x == o.C.x && C.y == o.C.y && C.z == o.C.z && axis.x == o.axis.x && axis.y == o.axis.y
                && axis.z == o.axis.z && r == o.r;
     }
 };
@@ -3796,7 +3803,7 @@ class KitHandles final : public juce::Component
 public:
     KitHandles (WireView& v) : view (v) { setInterceptsMouseClicks (true, false); }
     std::function<void()> onDragStart;
-    std::function<void (double dx, double dy, double dz, double dTurn)> onDrag;   // since the drag started
+    std::function<void (double dx, double dy, double dz, double dTurn, double dForward, double dSideways)> onDrag;   // since the drag started
     void setTarget (const EditTarget& t)
     {
         if (t == target)
@@ -3819,12 +3826,44 @@ public:
         const auto ring = ringPath();
         g.setColour (palette::bronze.withAlpha (0.9f));
         g.strokePath (ring, juce::PathStrokeType (1.6f));
-        const auto top = arrowBase(), tip = top - juce::Point<float> (0.0f, 30.0f);
-        g.setColour (palette::openOutline);
-        g.drawLine ({ top, tip }, 1.6f);
-        juce::Path head;
-        head.addTriangle (tip.x, tip.y - 7.0f, tip.x - 6.0f, tip.y + 3.0f, tip.x + 6.0f, tip.y + 3.0f);
-        g.fillPath (head);
+        if (! target.flat)
+        {
+            const auto top = arrowBase(), tip = top - juce::Point<float> (0.0f, 30.0f);
+            g.setColour (palette::openOutline);
+            g.drawLine ({ top, tip }, 1.6f);
+            juce::Path head;
+            head.addTriangle (tip.x, tip.y - 7.0f, tip.x - 6.0f, tip.y + 3.0f, tip.x + 6.0f, tip.y + 3.0f);
+            g.fillPath (head);
+            // the tilt handles: a curved double arrow each (up / down at the front, left / right at the side)
+            const auto curved = [&g] (juce::Point<float> c, bool vertical) {
+                juce::Path a;
+                const int n = 16;
+                std::vector<juce::Point<float>> pts;
+                for (int i = 0; i <= n; ++i)
+                {
+                    const float t = juce::jmap ((float) i, 0.0f, (float) n, -1.25f, 1.25f);
+                    pts.push_back (vertical ? c + juce::Point<float> (6.0f * std::cos (t) - 6.0f, 15.0f * std::sin (t))
+                                            : c + juce::Point<float> (15.0f * std::sin (t), 6.0f - 6.0f * std::cos (t) - 6.0f));
+                }
+                a.startNewSubPath (pts[0]);
+                for (size_t i = 1; i < pts.size(); ++i)
+                    a.lineTo (pts[i]);
+                g.setColour (palette::openOutline);
+                g.strokePath (a, juce::PathStrokeType (1.6f));
+                for (const auto& [from, to] : { std::make_pair (pts[1], pts[0]), std::make_pair (pts[pts.size() - 2], pts.back()) })
+                {
+                    const auto d = (to - from) / std::max (0.001f, to.getDistanceFrom (from));
+                    const juce::Point<float> nrm (-d.y, d.x);
+                    juce::Path h;
+                    h.addTriangle (to + d * 6.0f, to + nrm * 4.5f, to - nrm * 4.5f);
+                    g.fillPath (h);
+                }
+                g.setColour (palette::bronze.brighter (0.3f));
+                g.fillEllipse (c.x - 6.0f, c.y - 6.0f, 12.0f, 12.0f);
+            };
+            curved (frontHandle(), true);
+            curved (sideHandle(), false);
+        }
         const auto k = knob();
         g.setColour (palette::bronze);
         g.fillEllipse (k.x - 7.0f, k.y - 7.0f, 14.0f, 14.0f);
@@ -3856,13 +3895,17 @@ public:
                 return;
             const double dx = ((double) d.x * py.y - (double) py.x * d.y) / det;
             const double dy = ((double) px.x * d.y - (double) d.x * px.y) / det;
-            onDrag (dx, dy, 0, 0);
+            onDrag (dx, dy, 0, 0, 0, 0);
         }
         else if (dragPart == Part::height)
         {
             const auto pz = view.projectKit (C.x, C.y, C.z + 1) - p0;
-            onDrag (0, 0, -(double) d.y / std::max (0.5, (double) -pz.y), 0);
+            onDrag (0, 0, -(double) d.y / std::max (0.5, (double) -pz.y), 0, 0, 0);
         }
+        else if (dragPart == Part::tiltForward)
+            onDrag (0, 0, 0, 0, 0.5 * (double) d.y, 0);    // down: toward the drummer
+        else if (dragPart == Part::tiltSideways)
+            onDrag (0, 0, 0, 0, 0, 0.5 * (double) d.x);    // right: to the right
         else
         {
             const auto a0 = std::atan2 ((double) (startMouse.y - p0.y), (double) (startMouse.x - p0.x));
@@ -3870,13 +3913,13 @@ public:
             double da = (a1 - a0) * 180.0 / juce::MathConstants<double>::pi;
             while (da > 180) da -= 360;
             while (da < -180) da += 360;
-            onDrag (0, 0, 0, -da);   // the screen's clockwise is the kit's clockwise seen from above (and behind)
+            onDrag (0, 0, 0, -da, 0, 0);   // the screen's clockwise is the kit's clockwise seen from above (and behind)
         }
     }
     void mouseUp (const juce::MouseEvent&) override { dragPart = Part::none; }
 
 private:
-    enum class Part { none, move, height, turn };
+    enum class Part { none, move, height, turn, tiltForward, tiltSideways };
     // the ring: the selection's head (a cymbal: its rim) 1.2 x as wide, round its axis
     std::vector<juce::Point<float>> ringPoints() const
     {
@@ -3917,10 +3960,32 @@ private:
             if (p.x - 0.5f * p.y > bx) { bx = p.x - 0.5f * p.y; best = p; }
         return best;
     }
+    // the tilt handles (mockup KB_E, approved 2026-12-10): on the ring's front (nearest the drummer, lowest
+    // on the screen) and on its left
+    juce::Point<float> frontHandle() const
+    {
+        juce::Point<float> best { 0, -1e9f };
+        for (const auto& p : ringPoints())
+            if (p.y > best.y) best = p;
+        return best + juce::Point<float> (0.0f, 10.0f);
+    }
+    juce::Point<float> sideHandle() const
+    {
+        juce::Point<float> best { 1e9f, 0 };
+        for (const auto& p : ringPoints())
+            if (p.x < best.x) best = p;
+        return best - juce::Point<float> (12.0f, 0.0f);
+    }
     Part part (juce::Point<float> p) const
     {
         if (p.getDistanceFrom (knob()) < 11.0f)
             return Part::turn;
+        if (! target.flat && p.getDistanceFrom (frontHandle()) < 13.0f)
+            return Part::tiltForward;
+        if (! target.flat && p.getDistanceFrom (sideHandle()) < 13.0f)
+            return Part::tiltSideways;
+        if (target.flat)
+            return ringPath().contains (p) ? Part::move : Part::none;
         const auto b = arrowBase();
         if (juce::Rectangle<float> (b.x - 10.0f, b.y - 40.0f, 20.0f, 42.0f).contains (p))
             return Part::height;
@@ -3939,8 +4004,9 @@ class KitPlanView final : public juce::Component
 public:
     KitPlanView (const Assets& a, const TympanisProcessor& p) : assets (a), processor (p) {}
     std::function<void (bool cymbal, int index)> onSelect;
+    std::function<void (int kitCymbal)> onSelectPedal;   // a hi-hat's pedal
     std::function<void()> onDragStart;
-    std::function<void (double dx, double dy, double dz, double dTurn)> onDrag;
+    std::function<void (double dx, double dy, double dz, double dTurn, double dForward, double dSideways)> onDrag;
     void setTarget (const EditTarget& t, bool cymbal, int index)
     {
         if (t == target && cymbal == selCymbal && index == selIndex)
@@ -4025,6 +4091,12 @@ public:
         start = e.position;
         if (target.valid && e.position.getDistanceFrom (knob()) < 11.0f)
             mode = 2;
+        else if (const int k = pedalAt (e.position); k >= 0)
+        {
+            if (onSelectPedal)
+                onSelectPedal (k);
+            mode = 1;
+        }
         else
         {
             // the drum under the mouse (the smallest), else a cymbal
@@ -4064,14 +4136,14 @@ public:
         if (mode == 0 || ! onDrag)
             return;
         if (mode == 1)
-            onDrag ((e.position.x - start.x) / kPlanScale, -(e.position.y - start.y) / kPlanScale, 0, 0);
+            onDrag ((e.position.x - start.x) / kPlanScale, -(e.position.y - start.y) / kPlanScale, 0, 0, 0, 0);
         else
         {
             const auto o = at (target.C.x, target.C.y);
             double da = (std::atan2 (e.position.y - o.y, e.position.x - o.x) - std::atan2 (start.y - o.y, start.x - o.x)) * 180.0 / juce::MathConstants<double>::pi;
             while (da > 180) da -= 360;
             while (da < -180) da += 360;
-            onDrag (0, 0, 0, -da);   // clockwise on the plan: clockwise seen from above
+            onDrag (0, 0, 0, -da, 0, 0);   // clockwise on the plan: clockwise seen from above
         }
     }
     void mouseUp (const juce::MouseEvent&) override { mode = 0; }
@@ -4146,6 +4218,19 @@ private:
         g.strokePath (p, juce::PathStrokeType (1.0f));
     }
     float ringRadius() const { return (float) ((target.r + 2.0) * kPlanScale); }
+    // the hi-hat pedal under the mouse (its kit cymbal), or -1
+    int pedalAt (juce::Point<float> m) const
+    {
+        for (const auto& q : wire::cymbalPositions())
+            if (const int pr = processor.isKitCymbalOn (q.kitCymbal) ? processor.getKitCymbalPreset (q.kitCymbal) : -1; q.pedal && pr >= 0 && cymbalis::kPresets[(size_t) pr].pedal)
+            {
+                const auto hp = wire::hiHatPedalPlace (q);
+                const double h = hp.headingDeg * juce::MathConstants<double>::pi / 180;
+                if (m.getDistanceFrom (at (hp.x + 6 * std::sin (h), hp.y - 6 * std::cos (h))) < 7.0f * (float) kPlanScale)
+                    return q.kitCymbal;
+            }
+        return -1;
+    }
     juce::Point<float> knob() const
     {
         const auto o = at (target.C.x, target.C.y);
@@ -4243,20 +4328,22 @@ void Content::buildEditMode()
     auto plan = std::make_unique<KitPlanView> (assets, processor);
     plan->setBounds (kPlanArea);
     plan->onSelect = [this] (bool cymbal, int i) {
+        editPedal = -1;
         if (cymbal)
             showKitCymbal (i, true);
         else
             selectDrum (i);
         refreshEdit();
     };
+    plan->onSelectPedal = [this] (int k) { selectHatPedal (k); };
     plan->onDragStart = [this] { editDragStart(); };
-    plan->onDrag = [this] (double dx, double dy, double dz, double dt) { editDrag (dx, dy, dz, dt); };
+    plan->onDrag = [this] (double dx, double dy, double dz, double dt, double df, double ds) { editDrag (dx, dy, dz, dt, df, ds); };
     addChildComponent (*plan);
     planView = std::move (plan);
     auto h = std::make_unique<KitHandles> (*kitView);
     h->setBounds (WireView::area (WireView::Mode::kit));
     h->onDragStart = [this] { editDragStart(); };
-    h->onDrag = [this] (double dx, double dy, double dz, double dt) { editDrag (dx, dy, dz, dt); };
+    h->onDrag = [this] (double dx, double dy, double dz, double dt, double df, double ds) { editDrag (dx, dy, dz, dt, df, ds); };
     addChildComponent (*h);
     handles = std::move (h);
 }
@@ -4299,10 +4386,24 @@ int Content::kitCymbalsShown() const
     return n;
 }
 
+void Content::selectHatPedal (int k)
+{
+    editPedal = k;
+    refreshEdit();
+    repaint (0, 540, 360, 260);
+}
+
 tympanis::Pose Content::selectedPose() const
 {
     tympanis::Pose p;
-    if (kitShownCymbal >= 0)
+    if (editPedal >= 0)
+    {
+        p = processor.hatPedalPose (editPedal);
+        wire::HiHatPedalPlace hp;
+        if (! p.placed && wire::kitCymbalPedal (editPedal, hp))
+            p = { true, hp.x, hp.y, 0, 0, 0, hp.headingDeg };
+    }
+    else if (kitShownCymbal >= 0)
     {
         p = processor.kitCymbalPose (kitShownCymbal);
         wire::KitPose q;
@@ -4326,7 +4427,13 @@ tympanis::Pose Content::selectedPose() const
 
 void Content::setSelectedPose (const tympanis::Pose& p)
 {
-    if (kitShownCymbal >= 0)
+    if (editPedal >= 0)
+    {
+        auto q = p;
+        q.z = q.forward = q.sideways = 0;   // on the floor
+        processor.setHatPedalPose (editPedal, q);
+    }
+    else if (kitShownCymbal >= 0)
         processor.setKitCymbalPose (kitShownCymbal, p);
     else
         processor.setDrumPose (drum, p);
@@ -4334,13 +4441,15 @@ void Content::setSelectedPose (const tympanis::Pose& p)
 
 void Content::editDragStart() { dragStartPose = selectedPose(); }
 
-void Content::editDrag (double dx, double dy, double dz, double dTurn)
+void Content::editDrag (double dx, double dy, double dz, double dTurn, double dForward, double dSideways)
 {
     auto p = dragStartPose;
     const auto half = [] (double v) { return std::round (v * 2.0) / 2.0; };
     p.x = half (p.x + dx);
     p.y = half (p.y + dy);
     p.z = half (p.z + dz);
+    p.forward = juce::jlimit (-180.0, 180.0, std::round (p.forward + dForward));
+    p.sideways = juce::jlimit (-180.0, 180.0, std::round (p.sideways + dSideways));
     p.turn = std::round (p.turn + dTurn);
     while (p.turn > 180) p.turn -= 360;
     while (p.turn < -180) p.turn += 360;
@@ -4357,7 +4466,17 @@ void Content::refreshEdit()
     for (size_t i = 0; i < poseBoxes.size(); ++i)
         poseBoxes[i]->setValue (v[i]);
     EditTarget t;
-    if (kitShownCymbal >= 0)
+    wire::HiHatPedalPlace hp;
+    if (editPedal >= 0 && ! wire::kitCymbalPedal (editPedal, hp))
+        editPedal = -1;   // its hats gone
+    for (size_t i = 2; i < 5; ++i)
+        poseBoxes[i]->setVisible (editing && page == kitPage && editPedal < 0);
+    if (editPedal >= 0)
+    {
+        editSelBox->setText ("HI-HAT PEDAL");
+        t = { true, false, { hp.x, hp.y, 0.5 }, { 0, 0, 1 }, 7.0, true };
+    }
+    else if (kitShownCymbal >= 0)
     {
         const int pr = processor.getKitCymbalPreset (kitShownCymbal);
         editSelBox->setText (pr >= 0 ? juce::String (cymbalis::kPresets[(size_t) pr].name) : juce::String ("NO CYMBAL"));
@@ -4377,7 +4496,7 @@ void Content::refreshEdit()
         }
     }
     static_cast<KitHandles&> (*handles).setTarget (t);
-    static_cast<KitPlanView&> (*planView).setTarget (t, kitShownCymbal >= 0, kitShownCymbal >= 0 ? kitShownCymbal : drum);
+    static_cast<KitPlanView&> (*planView).setTarget (t, kitShownCymbal >= 0, editPedal >= 0 ? 1000 + editPedal : kitShownCymbal >= 0 ? kitShownCymbal : drum);
     const juce::String counts = "DRUMS " + juce::String (processor.drumCount()) + " / " + juce::String (kMaxDrums) + "  " + kDot + "  CYMBALS "
                                 + juce::String (kitCymbalsShown()) + " / " + juce::String (kNumKitCymbals);
     if (counts != shownCounts)
@@ -4393,6 +4512,8 @@ void Content::paintEditPanel (juce::Graphics& g)
     drawAt (g, assets.font (kRowSize, 3.0f), "SELECTED", (float) kEditSel.getCentreX(), 473.0f, palette::secondary, Anchor::centre);
     for (int i = 0; i < 6; ++i)
     {
+        if (editPedal >= 0 && i >= 2 && i < 5)
+            continue;   // the pedal: on the floor, place and turn only
         const juce::String label = i == 2 && kitShownCymbal >= 0 ? juce::String ("HEIGHT") : juce::String (kPoseLabels[i]);
         drawAt (g, assets.font (11.5f, 2.6f), label, 36.0f, (float) (kPoseRowTop + i * kPoseRowStep + 9), palette::secondary);
     }
@@ -4470,6 +4591,8 @@ void Content::addCymbal (int preset)
 
 void Content::openEditSelMenu()
 {
+    if (editPedal >= 0)
+        return;
     std::vector<GroupedList::Group> groups;
     int current = -1;
     if (kitShownCymbal >= 0)
@@ -4520,6 +4643,8 @@ void Content::replaceWithEntry (int id)
 
 void Content::editDelete()
 {
+    if (editPedal >= 0)
+        return;   // the pedal goes with its hats
     if (kitShownCymbal >= 0)
     {
         const int k = kitShownCymbal;
@@ -4539,6 +4664,8 @@ void Content::editDelete()
 
 void Content::editDuplicate()
 {
+    if (editPedal >= 0)
+        return;
     if (kitShownCymbal >= 0)
     {
         if (const int pr = processor.getKitCymbalPreset (kitShownCymbal); pr >= 0)

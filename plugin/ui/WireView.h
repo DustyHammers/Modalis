@@ -113,6 +113,7 @@ public:
     void setCymbal (int kitCymbal, bool highlight);
     // kit: a click on a kit cymbal drawn (0-based).
     std::function<void (int kitCymbal)> onCymbalClicked;
+    std::function<void (int kitCymbal)> onHatPedalClicked;   // the edit mode (editCamera): a hi-hat's pedal clicked
 
     // For the tools and checks: the preset a kit cymbal is drawn with (-1: not drawn), a point inside
     // its outline (design units, the editor's), the hats' opening last drawn, the hi-hat pedal's

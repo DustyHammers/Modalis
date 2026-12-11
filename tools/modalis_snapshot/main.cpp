@@ -204,6 +204,25 @@ int main (int argc, char** argv)
             }
         }
         {
+            // Tom 3 tilted 10 degrees more toward the drummer and 15 to the right by its handles; the hi-hat
+            // pedal moved on its own and turned
+            auto e = open (Content::kitPage, drumOf ("tom3"));
+            auto& c = e->content();
+            c.setEditingForTest (true, false);
+            save (*e, dir.getChildFile ("kb-edit-tilt-before.png"));
+            c.editDragForTest (0, 0, 0, 0, 10, 15);
+            c.refreshForTest();
+            save (*e, dir.getChildFile ("kb-edit-tilt-after.png"));
+            c.selectHatPedalForTest (8);
+            c.editDragForTest (-6, 4, 0, 25);
+            c.refreshForTest();
+            save (*e, dir.getChildFile ("kb-edit-pedal-behind.png"));
+            c.setEditingForTest (true, true);
+            save (*e, dir.getChildFile ("kb-edit-pedal-above.png"));
+            processor.resetKit();
+            processor.setHatPedalPose (8, {});
+        }
+        {
             // the hats moved 8" left and 10" toward the drummer and turned 30 degrees: their pedal goes with them
             tympanis::ui::wire::KitPose q;
             tympanis::ui::wire::drawnCymbalPose (8, q);

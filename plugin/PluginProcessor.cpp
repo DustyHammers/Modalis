@@ -1680,6 +1680,7 @@ void TympanisProcessor::applyStateTree(const juce::ValueTree& root)
 {
     drumPoses.fill({});
     cymbalPoses.fill({});
+    hatPedalPoses.fill({});
     // the kit's drums first (their settings, rows and maps are read by their keys): as saved, or the
     // default kit (a session from before the kit builder)
     if (const auto drums = root.getChildWithName("Drums"); drums.isValid() && drums.getNumChildren() > 0)
@@ -1842,6 +1843,7 @@ void TympanisProcessor::writeKitCymbals(juce::ValueTree& root) const
                 t.setProperty(juce::Identifier(a.name), juce::String(a.value), nullptr);
         for (size_t v = 0; v < kCymbalValues.size(); ++v) t.setProperty(kCymbalValues[v].key, c.values[v].load(), nullptr);
         if (cymbalPoses[k].placed) t.setProperty("pose", poseText(cymbalPoses[k]), nullptr);
+        if (hatPedalPoses[k].placed) t.setProperty("pedal_pose", poseText(hatPedalPoses[k]), nullptr);
         all.appendChild(t, nullptr);
     }
     root.appendChild(all, nullptr);
@@ -1863,6 +1865,7 @@ void TympanisProcessor::readKitCymbals(const juce::ValueTree& root)
         const auto t = all.getChildWithProperty("key", kKitCymbals[k].key);
         if (! t.isValid() || ! t.hasType("Cymbal")) continue;
         cymbalPoses[k] = poseFrom(t.getProperty("pose"));
+        hatPedalPoses[k] = poseFrom(t.getProperty("pedal_pose"));
         auto& c = cymbals[k];
         auto& nm = *c.noteMap;
         cymbalis::SessionAttributes a;
@@ -1929,6 +1932,13 @@ void TympanisProcessor::setDrumPose(int d, const Pose& p)
 {
     if (! drumActive(d) || drumPoses[(size_t) d] == p) return;
     drumPoses[(size_t) d] = p;
+    kitVersionNow.fetch_add(1);
+}
+
+void TympanisProcessor::setHatPedalPose(int k, const Pose& p)
+{
+    if (k < 0 || k >= kNumKitCymbals || hatPedalPoses[(size_t) k] == p) return;
+    hatPedalPoses[(size_t) k] = p;
     kitVersionNow.fetch_add(1);
 }
 
