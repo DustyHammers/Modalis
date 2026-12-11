@@ -239,6 +239,13 @@ int main (int argc, char** argv)
             }
         }
         {
+            // a floor tom's SELECTED list: the 12", 13" and 14" that can take its place, the 16" and 18"
+            auto e = open (Content::kitPage, drumOf ("tom5"));
+            e->content().setEditingForTest (true, false);
+            e->content().openEditSelMenuForTest();
+            save (*e, dir.getChildFile ("kb-edit-floor-list.png"));
+        }
+        {
             // COMMAND-A: the whole kit selected and moved 10" left on the floor
             auto e = open (Content::kitPage, drumOf ("snare1"));
             auto& c = e->content();

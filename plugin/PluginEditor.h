@@ -65,6 +65,7 @@ public:
     void setSettingsScrollForTest (int y) { setSettingsScroll (y); }
     void setEditingForTest (bool on, bool above) { editAbove = above; setEditing (on); }
     void openAddMenuForTest() { openAddMenu(); }
+    void openEditSelMenuForTest() { openEditSelMenu(); }
     void editDragForTest (double dx, double dy, double dz, double dt, double df = 0, double ds = 0) { editDragStart(); editDrag (dx, dy, dz, dt, df, ds); }
     void selectHatPedalForTest (int k) { selectHatPedal (k); }
     void clickForTest (int kind, int index, bool shift) { shiftForTest = shift; editClick ({ (SelKind) kind, index }); shiftForTest = false; }
