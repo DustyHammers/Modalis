@@ -4556,14 +4556,14 @@ void Content::editDuplicate()
 
 void Content::saveKit()
 {
-    chooser = std::make_unique<juce::FileChooser> ("Save the kit", lastMapFolder().getChildFile ("My Modalis kit.json"), "*.json");
+    chooser = std::make_unique<juce::FileChooser> ("Save the kit", lastMapFolder().getChildFile ("My kit.modaliskit"), "*.modaliskit");
     chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
                           [this] (const juce::FileChooser& fc) {
                               auto f = fc.getResult();
                               if (f == juce::File())
                                   return;
-                              if (! f.hasFileExtension ("json"))
-                                  f = f.withFileExtension ("json");
+                              if (! f.hasFileExtension ("modaliskit"))
+                                  f = f.withFileExtension ("modaliskit");
                               if (! processor.saveKitFile (f))
                                   juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Modalis", "Could not save the kit:\n" + f.getFullPathName());
                           });
@@ -4571,7 +4571,7 @@ void Content::saveKit()
 
 void Content::loadKit()
 {
-    chooser = std::make_unique<juce::FileChooser> ("Load a kit", lastMapFolder(), "*.json");
+    chooser = std::make_unique<juce::FileChooser> ("Load a kit", lastMapFolder(), "*.modaliskit");
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this] (const juce::FileChooser& fc) {
         const auto f = fc.getResult();
         if (f == juce::File())

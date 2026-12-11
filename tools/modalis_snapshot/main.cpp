@@ -204,6 +204,18 @@ int main (int argc, char** argv)
             }
         }
         {
+            // Kick 1 moved 8" left and 6" back, turned 25 degrees
+            auto e = open (Content::kitPage, drumOf ("kick1"));
+            auto& c = e->content();
+            c.setEditingForTest (true, false);
+            c.editDragForTest (-8, 6, 0, 25);
+            c.refreshForTest();
+            save (*e, dir.getChildFile ("kb-edit-kick-behind.png"));
+            c.setEditingForTest (true, true);
+            save (*e, dir.getChildFile ("kb-edit-kick-above.png"));
+            processor.resetKit();
+        }
+        {
             // Tom 3 moved 10" right and turned; an 8" rack tom added; Tom 2 duplicated; the 16" crash's twin added
             auto e = open (Content::kitPage, drumOf ("tom3"));
             auto& c = e->content();
