@@ -3668,7 +3668,8 @@ int entryOf (const TympanisProcessor& p, int d)
     return -1;
 }
 
-// The entries of the selection's kind (the box's list): its other sizes.
+// The entries of the selection's kind (the box's list): its other sizes (a floor tom's: the 12", 13" and 14" in its
+// place too, which + ADD doesn't offer).
 std::vector<GroupedList::Group> kindGroups (int entry)
 {
     if (entry <= 1) return { addGroup ("BASS DRUMS", 0, 1) };
@@ -4305,7 +4306,9 @@ public:
     AddPanel (const Assets& a, bool drumsFull, bool cymbalsFull)
     {
         std::vector<GroupedList::Group> c1 { addGroup ("BASS DRUMS", 0, 1), addGroup ("SNARE DRUMS", 2, 4), addGroup ("PERCUSSION", 5, 9) };
-        std::vector<GroupedList::Group> c2 { addGroup ("RACK TOMS", 10, 14), addGroup ("FLOOR TOMS", 15, 19), addGroup ("ROTO-TOMS", 20, 22) };
+        // FLOOR TOMS: the 16" and 18" only (Kris, 2026-12-11); the 12", 13" and 14" in a floor tom's place come by
+        // replacing a floor tom (SELECTED's list), taking its position
+        std::vector<GroupedList::Group> c2 { addGroup ("RACK TOMS", 10, 14), addGroup ("FLOOR TOMS", 18, 19), addGroup ("ROTO-TOMS", 20, 22) };
         for (auto* col : { &c1, &c2 })
             for (auto& g : *col)
                 g.on = ! drumsFull;
