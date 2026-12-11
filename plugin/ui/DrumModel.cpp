@@ -2539,17 +2539,32 @@ DrumSpec kitSpec (const KitItem& item, double depthOffIn)
     return s;
 }
 
+namespace
+{
+const V3 kKitEye { 11, -95, 60 }, kKitAim { 11, 4, 22 };
+const double kKitFocal = 1480 * 0.95 * 0.932 * 0.88 * 106.0424 / 136.8211;   // 88 % of the old lens's at the new distance
+}
+
 Camera kitCamera()
 {
     // Kris, 2026-11-27: 95 % of the approved size (focal length 1480), 70 right and 30 down of the
     // page's centre (centre 680, 575), so the kit sits right of the title and clear of the logo;
     // 2026-12-07, room for the octobans on the left: 93.2 % of that, 112 right (centre 862, 605)
-    return Camera ({ 11, -128, 58 }, { 11, 4, 22 }, 1480 * 0.95 * 0.932, 750 + 112, 605);
+    // Kris, 2026-12-10 (the kit builder, CAM_3 of three): closer, 95" behind the snare instead of 128", at the
+    // same height and aim, the lens widened to keep the kit's size (88 % of the same distance's focal
+    // length): the cymbals and the drums near the drummer drawn larger, no longer looking far off. Before:
+    // eye (11, -128, 58), focal length 1310, centre 862, 605.
+    return Camera (kKitEye, kKitAim, kKitFocal, 870, 600);
+}
+
+Camera kitAimCamera()
+{
+    return Camera ({ 11, -128, 58 }, kKitAim, 1480 * 0.95 * 0.932, 750 + 112, 605);
 }
 
 Camera kitEditCamera()
 {
-    return Camera ({ 11, -128, 58 }, { 11, 4, 22 }, 1480 * 0.95 * 0.932 * 0.77, 988, 592);
+    return Camera (kKitEye, kKitAim, kKitFocal * 0.83, 990, 584);
 }
 
 int kitItemForDrum (int drum)

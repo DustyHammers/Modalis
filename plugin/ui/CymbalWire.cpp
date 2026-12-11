@@ -150,7 +150,7 @@ V3 positionAxis (const CymbalPosition& p)
         for (const auto& k : kitLayout())
             if (k.drum == 2) // the Snare
                 base = k.spec.axis;
-    V3 tw = towardCamera (kitCamera(), p.centre);
+    V3 tw = towardCamera (kitAimCamera(), p.centre);
     const double yw = p.yawDeg * kDeg;
     tw = { tw.x * std::cos (yw) - tw.y * std::sin (yw), tw.x * std::sin (yw) + tw.y * std::cos (yw), 0.0 };
     const V3 right = cross ({ 0, 0, 1 }, tw);
