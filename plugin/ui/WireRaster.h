@@ -23,6 +23,8 @@ public:
     int width() const noexcept { return w; }
     int height() const noexcept { return h; }
     float scale() const noexcept { return s; }
+    float originX() const noexcept { return ox; }
+    float originY() const noexcept { return oy; }
     float* pixel (int x, int y) noexcept { return rgb.data() + 3 * ((size_t) y * (size_t) w + (size_t) x); }
     const float* pixel (int x, int y) const noexcept { return rgb.data() + 3 * ((size_t) y * (size_t) w + (size_t) x); }
 
@@ -56,6 +58,10 @@ public:
     // The flash: a disc of `radius` (design units) in (255, 245, 230), blurred with a gaussian
     // of 0.6 x its radius, times `strength`, added.
     void addFlash (Pt centre, float radius, float strength);
+    // Antialiasing (the KIT and DRUM pages' drums, Kris 2026-12-11): `fine` covers this canvas's pixels
+    // x0 .. x0 + w, y0 .. y0 + h at n times; each of them takes the mean of its n x n, the brighter of
+    // that and what is there (brightest-wins, as a line).
+    void maxDownsampled (const Canvas& fine, int x0, int y0, int w, int h, int n);
 
 private:
     template <typename Cover>

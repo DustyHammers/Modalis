@@ -5,6 +5,17 @@
 #include <algorithm>
 #include <cmath>
 
+namespace
+{
+// A drum head's spokes kept at least this many device pixels apart (Kris, 2026-12-11: where the 48
+// spokes met at the centre they made a dark knot): toward the centre every other one stops, as often
+// as needed (wire::HeadMesh::minGap)
+constexpr double kHeadMinGapPx = 2.0;
+// and its rings as far apart where they are closest (across a head seen at an angle), as the KIT page's
+// cymbals keep theirs (1.2 and 1.8 tried: moire left at 1.2)
+constexpr double kHeadMinRingGapPx = 2.0;
+}
+
 namespace tympanis::ui
 {
 
@@ -773,6 +784,17 @@ void WireView::setSupersampleForTest (int n) noexcept
     supersampleForTest = std::max (0, n);
 }
 
+// The drums' antialiasing (drawDrumLines, drawHead): the KIT page only, where their lines fall closer
+// than a pixel (the DRUM and TUNING pages' single drum is drawn large: its spokes thinned at the centre
+// are enough, and a frame there costs 3-6 x as much supersampled); at most 2 x (3 x costs twice the
+// time for no difference seen).
+int WireView::drumSupersample() const noexcept
+{
+    if (mode != Mode::kit)
+        return 1;
+    return std::min (2, kitSupersample (builtScale));
+}
+
 int WireView::kitSupersample (float scale) noexcept
 {
     if (const int n = supersampleForTest.load(); n > 0)
@@ -813,21 +835,44 @@ std::vector<float> WireView::keepFor (size_t i, juce::Rectangle<int> b)
 }
 
 // A drum's lines into the canvas: its own, then the side layer only outside its body; and its
-// head at rest.
+// head at rest. Antialiased as the KIT page's cymbals are (Kris, 2026-12-11: the heads' rings and
+// spokes and the shells' grain fall closer than a pixel, and drawn at the page's pixels, brightest-wins,
+// they made moire): drawn over the drum's box at kitSupersample() times the pixels, each pixel the
+// mean of its n x n, then into the canvas brightest-wins.
 void WireView::drawDrumLines (const wire::DrumDrawing& dr, bool withHead)
 {
-    canvas.draw (dr.segments, false);
-    mask.resize ((size_t) canvas.width() * (size_t) canvas.height(), 0.0f);
-    canvas.fillMask (dr.bodyHull, mask);
-    canvas.draw (dr.segments, true, mask.data());
-    canvas.clearMask (dr.bodyHull, mask);
+    const int ss = drumSupersample();
+    auto& c = ss > 1 ? fineCanvas : canvas;
+    int x0 = 0, y0 = 0, bw = 0, bh = 0;
+    if (ss > 1)
+    {
+        // the drawing's bounds on the canvas, with room for the widest line's edge
+        const float s = canvas.scale(), pad = 3.0f * s + 2.0f;
+        x0 = std::max (0, (int) std::floor ((dr.x0 - canvas.originX()) * s - pad));
+        y0 = std::max (0, (int) std::floor ((dr.y0 - canvas.originY()) * s - pad));
+        const int x1 = std::min (canvas.width(), (int) std::ceil ((dr.x1 - canvas.originX()) * s + pad));
+        const int y1 = std::min (canvas.height(), (int) std::ceil ((dr.y1 - canvas.originY()) * s + pad));
+        bw = x1 - x0;
+        bh = y1 - y0;
+        if (bw <= 0 || bh <= 0)
+            return;
+        fineCanvas.reset (bw * ss, bh * ss, canvas.originX() + (float) x0 / s, canvas.originY() + (float) y0 / s, s * (float) ss);
+    }
+    auto& m = ss > 1 ? fineMask : mask;
+    m.assign ((size_t) c.width() * (size_t) c.height(), 0.0f);
+    c.draw (dr.segments, false);
+    c.fillMask (dr.bodyHull, m);
+    c.draw (dr.segments, true, m.data());
+    c.clearMask (dr.bodyHull, m);
     if (withHead && dr.headVisible)
     {
         segs.clear();
         flashes.clear();
         dr.head.draw (nullptr, 0, segs, flashes);
-        canvas.draw (segs, false);
+        c.draw (segs, false);
     }
+    if (ss > 1)
+        canvas.maxDownsampled (fineCanvas, x0, y0, bw, bh, ss);
 }
 
 void WireView::build (float scale)
@@ -961,6 +1006,14 @@ void WireView::build (float scale)
         }
         items.push_back (std::move (it));
     }
+
+    // the heads' spokes thinned toward the centre where they would fall closer than kHeadMinGapPx
+    for (auto& it : items)
+        if (it.kind == ItemKind::drum)
+        {
+            it.drawing.head.minGap = (float) (kHeadMinGapPx / builtScale);
+            it.drawing.head.minRingGap = (float) (kHeadMinRingGapPx / builtScale);
+        }
 
     // far first: each kit drum hides what is behind it, then its lines (the DRUM page's head is
     // drawn with the moving frames); a cymbal only hides here (with its rim, its hardware, the hats'
@@ -1143,6 +1196,8 @@ void WireView::applySelection()
         wire::setWoodHoops (spec, woodHoops[(size_t) kit.drum]);
         wire::setHeads (spec, calfHeads[(size_t) kit.drum], feltBeaters[(size_t) kit.drum]);
         selDrawing = wire::drawDrum (spec, kitCam(), 1.0, finish);
+        selDrawing.head.minGap = (float) (kHeadMinGapPx / builtScale);
+        selDrawing.head.minRingGap = (float) (kHeadMinRingGapPx / builtScale);
         if (kit.spec.kind == wire::Kind::kick)
         {
             auto ks = wire::kitSpec (kit, 0.0);
@@ -1258,7 +1313,16 @@ void WireView::drawHead (size_t i, double nowMs, HeadWork& w) const
     if (b.isEmpty())
         return;
     boxCanvas (w.canvas, b);
-    w.canvas.draw (w.segs, false);
+    // antialiased as the drum's still lines (drawDrumLines)
+    if (const int ss = drumSupersample(); ss > 1)
+    {
+        w.fine.reset (b.getWidth() * ss, b.getHeight() * ss, (float) designArea.getX() + (float) b.getX() / builtScale,
+                      (float) designArea.getY() + (float) b.getY() / builtScale, builtScale * (float) ss);
+        w.fine.draw (w.segs, false);
+        w.canvas.maxDownsampled (w.fine, 0, 0, b.getWidth(), b.getHeight(), ss);
+    }
+    else
+        w.canvas.draw (w.segs, false);
     for (const auto& f : w.flashes)
         w.canvas.addFlash (f.centre, f.radius, f.strength);
     w.canvas.bloom();

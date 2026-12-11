@@ -2165,8 +2165,27 @@ void HeadMesh::draw (const Hit* hits, int numHits, std::vector<Segment>& out, st
     // the rings drawn (every ringStep-th, and always the edge) and the points on them
     static thread_local std::vector<int> drawn;
     drawn.clear();
-    for (int i = firstRing; i < NR - 1; i += ringStep)
+    // the closest two rings come on screen at rest (where the head is seen most edge-on)
+    auto ringGap = [&] (int i0, int i1) {
+        float g = 1e9f;
+        for (int j = 0; j < NT; j += 4)
+        {
+            const Pt a0 = restScreen[(size_t) (i0 * NT + j)], a1 = restScreen[(size_t) (i1 * NT + j)];
+            g = std::min (g, std::hypot (a1.x - a0.x, a1.y - a0.y));
+        }
+        return g;
+    };
+    for (int i = firstRing; i < NR - 1;)
+    {
         drawn.push_back (i);
+        int next = i + ringStep;
+        while (minRingGap > 0 && next < NR - 1 && ringGap (i, next) < minRingGap)
+            next += ringStep;
+        i = next;
+    }
+    // the edge always; the ring before it left out if the two would sit too close
+    if (minRingGap > 0 && drawn.size() > 1 && ringGap (drawn.back(), NR - 1) < minRingGap)
+        drawn.pop_back();
     drawn.push_back (NR - 1);
     for (int i : drawn)
         for (int j = 0; j < NT; j += pointStep)
@@ -2176,9 +2195,46 @@ void HeadMesh::draw (const Hit* hits, int numHits, std::vector<Segment>& out, st
                 continue;
             out.push_back ({ sp[p], sp[q], col (p, q), 1, false });
         }
+    // the spokes' step at each drawn ring (between it and the next one out): doubled while the spokes at
+    // the inner ring would sit closer than minGap on screen at rest (the widest gap round the ring, so a
+    // ring seen edge-on keeps its spokes)
+    static thread_local std::vector<int> spokeStep;
+    spokeStep.assign (drawn.size(), 2 * pointStep);
+    if (minGap > 0)
+        for (size_t k = 0; k + 1 < drawn.size(); ++k)
+        {
+            int st = 2 * pointStep;
+            while (st < NT / 6)
+            {
+                float widest = 0;
+                for (int j = 0; j < NT; j += st)
+                {
+                    const Pt a0 = restScreen[(size_t) (drawn[k] * NT + j)], a1 = restScreen[(size_t) (drawn[k] * NT + (j + st) % NT)];
+                    widest = std::max (widest, std::hypot (a1.x - a0.x, a1.y - a0.y));
+                }
+                if (widest >= minGap)
+                    break;
+                st *= 2;
+            }
+            spokeStep[k] = st;
+        }
+    // with the spokes thinned, the ones left at the innermost ring run on to the centre (no hole there)
+    if (minGap > 0 && ! drawn.empty() && drawn[0] == 0)
+    {
+        Pt c {};
+        for (int j = 0; j < NT; ++j)
+        {
+            c.x += sp[(size_t) j].x / (float) NT;
+            c.y += sp[(size_t) j].y / (float) NT;
+        }
+        for (int j = 0; j < NT; j += spokeStep[0])
+            out.push_back ({ c, sp[(size_t) j], col ((size_t) j, (size_t) j), 1, false });
+    }
     for (int j = 0; j < NT; j += 2 * pointStep)
         for (size_t k = 0; k + 1 < drawn.size(); ++k)
         {
+            if (j % spokeStep[k] != 0)
+                continue;
             const size_t p = (size_t) (drawn[k] * NT + j), q = (size_t) (drawn[k + 1] * NT + j);
             if (inRing (q))
                 continue;
