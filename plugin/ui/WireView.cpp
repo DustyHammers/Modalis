@@ -506,7 +506,7 @@ void WireView::drawLayer (size_t i, double nowMs, LayerWork& work)
     else
     {
         float x0, y0, x1, y1;
-        wire::drawHiHatPedal (wire::kHiHatPedal, kitCam(), slot.opening, sel ? 1.0 : 0.0, work.segs, x0, y0, x1, y1);
+        wire::drawHiHatPedal (wire::hiHatPedalPlace (wire::cymbalPositions()[(size_t) it.position]), kitCam(), slot.opening, sel ? 1.0 : 0.0, work.segs, x0, y0, x1, y1);
         drawFine ([&] (wire::Canvas& c) { c.draw (work.segs, false); });
         cv.bloom();
     }
@@ -894,7 +894,7 @@ void WireView::build (float scale)
                 Item ped;
                 ped.kind = ItemKind::hatPedal;
                 ped.position = (int) p;
-                ped.depth = wire::hiHatPedalDepth (wire::kHiHatPedal, cam);
+                ped.depth = wire::hiHatPedalDepth (wire::hiHatPedalPlace (positions[p]), cam);
                 ped.drawnOpening = -1.0;
                 items.push_back (std::move (ped));
             }
@@ -995,7 +995,7 @@ void WireView::build (float scale)
                 for (double o : { 0.0, 1.0 })
                 {
                     float a0, b0, a1, b1;
-                    wire::drawHiHatPedal (wire::kHiHatPedal, kitCam(), o, 0.0, parts, a0, b0, a1, b1);
+                    wire::drawHiHatPedal (wire::hiHatPedalPlace (wire::cymbalPositions()[(size_t) it.position]), kitCam(), o, 0.0, parts, a0, b0, a1, b1);
                     x0 = std::min (x0, a0);
                     y0 = std::min (y0, b0);
                     x1 = std::max (x1, a1);

@@ -204,6 +204,20 @@ int main (int argc, char** argv)
             }
         }
         {
+            // the hats moved 8" left and 10" toward the drummer and turned 30 degrees: their pedal goes with them
+            tympanis::ui::wire::KitPose q;
+            tympanis::ui::wire::drawnCymbalPose (8, q);
+            tympanis::Pose hp;
+            hp.placed = true; hp.x = q.x - 8; hp.y = q.y - 10; hp.z = q.z; hp.forward = q.forward; hp.sideways = q.sideways; hp.turn = q.turn + 30;
+            processor.setKitCymbalPose (8, hp);
+            auto e = open (Content::kitPage, drumOf ("snare1"));
+            e->content().setEditingForTest (true, false);
+            save (*e, dir.getChildFile ("kb-edit-hats-behind.png"));
+            e->content().setEditingForTest (true, true);
+            save (*e, dir.getChildFile ("kb-edit-hats-above.png"));
+            processor.setKitCymbalPose (8, {});
+        }
+        {
             // Kick 1 moved 8" left and 6" back, turned 25 degrees
             auto e = open (Content::kitPage, drumOf ("kick1"));
             auto& c = e->content();

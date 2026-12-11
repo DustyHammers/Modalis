@@ -65,6 +65,9 @@ struct HiHatPedalPlace
     double x, y, headingDeg;
 };
 constexpr HiHatPedalPlace kHiHatPedal { -21.27, 1.2, 27.0 };
+// The pedal of the hats at a position: kHiHatPedal where the default kit has its hats, and with them where
+// they are moved or turned (the kit builder, Kris 2026-12-10: it goes with its cymbals).
+HiHatPedalPlace hiHatPedalPlace (const CymbalPosition& p);
 
 // ---- The drawing
 

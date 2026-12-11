@@ -3976,10 +3976,13 @@ public:
                 const wire::V3 c = it.spec.C + 1.0 * a;
                 rect (g, c.x, c.y, -1.0 * a, 3.5, 12, palette::secondary);   // from the hoop toward the drummer
             }
-        {
-            const double h = wire::kHiHatPedal.headingDeg * juce::MathConstants<double>::pi / 180;
-            rect (g, wire::kHiHatPedal.x, wire::kHiHatPedal.y, { -std::sin (h), std::cos (h), 0 }, 3.5, 12, palette::secondary);
-        }
+        for (const auto& q : wire::cymbalPositions())
+            if (const int pr = processor.isKitCymbalOn (q.kitCymbal) ? processor.getKitCymbalPreset (q.kitCymbal) : -1; q.pedal && pr >= 0 && cymbalis::kPresets[(size_t) pr].pedal)
+            {
+                const auto hp = wire::hiHatPedalPlace (q);
+                const double h = hp.headingDeg * juce::MathConstants<double>::pi / 180;
+                rect (g, hp.x, hp.y, { -std::sin (h), std::cos (h), 0 }, 3.5, 12, palette::secondary);
+            }
         // the cymbals under the drums
         for (const auto& c : cymbals())
         {

@@ -101,7 +101,7 @@ void setKitCymbalPlaces (const std::vector<KitCymbalPlace>& places)
                 at = &q;
         if (at == nullptr)
         {
-            now.push_back ({ "placed", (int) k, {}, 0, 0, 0, false, 0.0, false });
+            now.push_back ({ "placed", (int) k, {}, 0, 0, 0, false, 0.0, true });   // a pedal if it plays hats
             at = &now.back();
         }
         at->centre = { p.x, p.y, p.z };
@@ -109,6 +109,19 @@ void setKitCymbalPlaces (const std::vector<KitCymbalPlace>& places)
         at->sideDeg = p.sideways;
         at->yawDeg = p.turn;
     }
+}
+
+HiHatPedalPlace hiHatPedalPlace (const CymbalPosition& p)
+{
+    const auto& home = defaultPositions()[0];   // the hats, where the default kit has them
+    if (p.centre.x == home.centre.x && p.centre.y == home.centre.y && p.yawDeg == home.yawDeg)
+        return kHiHatPedal;
+    const double t = (p.yawDeg - home.yawDeg) * kDeg;
+    const double dx = kHiHatPedal.x - home.centre.x, dy = kHiHatPedal.y - home.centre.y;
+    if (t == 0)
+        return { p.centre.x + dx, p.centre.y + dy, kHiHatPedal.headingDeg };   // as before where not turned
+    return { p.centre.x + dx * std::cos (t) - dy * std::sin (t), p.centre.y + dx * std::sin (t) + dy * std::cos (t),
+             kHiHatPedal.headingDeg + (p.yawDeg - home.yawDeg) };
 }
 
 bool drawnCymbalPose (int kitCymbal, KitPose& out)
