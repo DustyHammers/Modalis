@@ -46,11 +46,12 @@ inline double kickStrikeScale(double dropIn, double headDiameterIn = 22.0)
     return (up - dropIn) / up;
 }
 
-constexpr std::array<EngineDrum, 19> kEngineDrums { {
+constexpr std::array<EngineDrum, 22> kEngineDrums { {
     { "kick1", 22 }, { "kick2", 22 }, { "snare1", 14 }, { "snare2", 14 }, { "snare4", 10 }, { "snare4_off", 10 },
     { "tom1", 10 }, { "tom2", 12 }, { "tom3", 13 }, { "tom4", 14 }, { "tom5", 16 }, { "tom6", 18 },
     { "gong", 22 }, { "octo1", 6 }, { "octo2", 6 }, { "octo3", 6 }, { "octo4", 6 },
     { "snare3", 14 }, { "snare3_off", 14 },
+    { "roto8", 8 }, { "roto10", 10 }, { "roto12", 12 },
 } };
 
 // Where a drum or kit cymbal stands in the kit (the kit builder's edit mode; Kris, 2026-12-10): its
@@ -136,11 +137,16 @@ inline double depthUpIn(const DrumInfo& d) { return d.depthUpOverride >= 0 ? d.d
 // model (an engine drum index): the 8" rack tom, Tom 1's 10" model at 8" (8" x 7", 4 lugs, its depth
 // down to 5"; the prototype, render Tom8_*), and the recorded 12", 13" and 14" toms in a floor tom's
 // place (Toms 2-4's models as they are; placed and drawn as the floor toms, only shallower).
-constexpr std::array<DrumInfo, 4> kExtraDrumTypes { {
+constexpr std::array<DrumInfo, 7> kExtraDrumTypes { {
     { "tom8", "Tom 8\"", 8, true, 7, true, 6, -1, -1, -1, 0, nullptr, 8.0, 4, 2.0, 0.0 },
     { "floor12", "Floor Tom 12\"", 12, true, 9, true, 7, -1, -1, -1, 0, nullptr, 0.0, 0, 4.0, 0.0 },
     { "floor13", "Floor Tom 13\"", 13, true, 10, true, 8, -1, -1, -1, 0, nullptr, 0.0, 0, 4.0, 0.0 },
     { "floor14", "Floor Tom 14\"", 14, true, 11, true, 9, -1, -1, -1, 0, nullptr, 0.0, 0, 4.0, 0.0 },
+    // the roto-toms (Kris, 2026-12-11): their own models (engine drums 19-21), no shell (Size and Shell
+    // Resonance left out), clear heads on a cast frame; depth: the frame as drawn, down to its lower hub
+    { "roto8", "Roto-Tom 8\"", 8, true, 4.9, false, 19, -1 },
+    { "roto10", "Roto-Tom 10\"", 10, true, 4.9, false, 20, -1 },
+    { "roto12", "Roto-Tom 12\"", 12, true, 4.9, false, 21, -1 },
 } };
 
 // A drum type by key: a default kit drum's (kDrums) or an added one's (kExtraDrumTypes); null: none.
@@ -154,11 +160,12 @@ inline const DrumInfo* findDrumType(std::string_view key)
 }
 
 // The kinds the DRUM list and + ADD group drums by.
-enum class KitKind { bass, snare, rack, floor, percussion };
+enum class KitKind { bass, snare, rack, floor, roto, percussion };
 inline KitKind drumKind(const DrumInfo& d)
 {
     const auto t = typeKey(d);
     if (t.substr(0, 4) == "kick") return KitKind::bass;
+    if (t.substr(0, 4) == "roto") return KitKind::roto;
     if (t.substr(0, 5) == "snare") return KitKind::snare;
     if (isFloorTom(d)) return KitKind::floor;
     if (t.substr(0, 3) == "tom") return KitKind::rack;
@@ -228,13 +235,19 @@ inline bool hasTomWoodHoops(const DrumInfo& d)
 inline bool hasTomWoodHoops(int drum) { return hasTomWoodHoops(kDrums[(size_t) drum]); }
 
 // A drum's rim shot row, or -1 (the drums with one: the snares and the toms).
-// Heads (Kris, 2026-12-05): the snares, toms and bass drums choose STANDARD or CALFTONE; the gong drum
-// and the octobans don't.
+// Heads (Kris, 2026-12-05): the snares, toms and bass drums choose STANDARD or CALFTONE; the gong drum,
+// the octobans and the roto-toms don't.
 inline bool hasHeadChoice(const DrumInfo& d)
 {
     const auto t = typeKey(d);
-    return t != "gong" && t.substr(0, 4) != "octo";
+    return t != "gong" && t.substr(0, 4) != "octo" && t.substr(0, 4) != "roto";
 }
+
+// The roto-toms (Kris, 2026-12-11): no shell, so no Shell Resonance; no MIDI notes when added (their rows
+// are there to be given notes); Tune an octave, -6 .. +6 semitones (the other drums -4 .. +4).
+inline bool hasShell(const DrumInfo& d) { return drumKind(d) != KitKind::roto; }
+inline bool notesWhenAdded(const DrumInfo& d) { return drumKind(d) != KitKind::roto; }
+inline float tuneRangeSt(const DrumInfo& d) { return drumKind(d) == KitKind::roto ? 6.0f : 4.0f; }
 inline bool hasHeadChoice(int drum) { return hasHeadChoice(kDrums[(size_t) drum]); }
 
 inline int rimRowOf(int drum)
@@ -263,10 +276,10 @@ inline float defaultPan(const char* drum)
 // other row: 0 dB.
 struct RowTrim
 {
-    const char* row;   // a kRows id
+    const char* row;   // a kRows id, or an added type's row (<type>, <type>_rim: the roto-toms)
     double db;
 };
-constexpr std::array<RowTrim, 8> kRowTrims { {
+constexpr std::array<RowTrim, 12> kRowTrims { {
     { "tom2_rim", -6.0 },   // -3.7 dBFS before, +2.3 with the 6 dB; -6.0 (was -5.5) with the louder rim shot ring (kRimRing, 2026-12-05)
     { "tom3_rim", -8.0 },   // -1.4 dBFS before, +4.6 with the 6 dB
     { "tom5_rim", -3.5 },   // -6.8 dBFS before, -0.7 with the 6 dB; -3.5 (was -2.5) with its pan at R 58 (2026-11-27)
@@ -275,6 +288,12 @@ constexpr std::array<RowTrim, 8> kRowTrims { {
     { "octo2", -4.0 },
     { "octo3", -4.0 },
     { "octo4", -4.0 },
+    // the roto-toms (2026-12-11; worst of 32 hits at 127, pan centre): the 8" -2.5 dBFS, its rim shot -1.0;
+    // the 10" and 12" rim shots +2.6 and +2.2 (their heads -3.4 and -3.4: no trim)
+    { "roto8", -0.5 },
+    { "roto8_rim", -2.5 },
+    { "roto10_rim", -6.0 },
+    { "roto12_rim", -5.5 },
 } };
 
 // Extra trims (dB) that follow Shell Resonance (Kris, 2026-11-28): the shell makes the drums

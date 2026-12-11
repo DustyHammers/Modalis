@@ -22,6 +22,9 @@
 //                         [--threads N]    the drums through a pool of N threads (test only)
 //                         [--session-out F] write the session after the render (getStateInformation)
 //                                      (optional "session": a saved session's file, loaded first)
+//                                      (optional "add_drums": [[type, name], ...]: drums added, e.g. the
+//                                      roto-toms, their rows on notes from 65 up; events "<name>",
+//                                      "<name>_rim", settings "<name>_<setting>")
 #include "PluginProcessor.h"
 #include "SessionState.h"
 #include "dsp/Shell.h"
@@ -409,6 +412,45 @@ void kitSlotChecks()
     p.resetKit();
     check(p.drumCount() == 15 && p.rows().size() == kRows.size() && p.parameter("tom6_tune") != nullptr && p.parameter("drum16_tune") == nullptr,
           "resetKit: the default kit again");
+
+    // the roto-toms (Kris, 2026-12-11): added with no notes, Tune an octave (-6 .. +6), no Shell Resonance,
+    // heads or hoops settings; a head and a rim shot each, an octave of pitch across the Tune range
+    {
+        Host r(44100, 256);
+        auto& q = *r.p;
+        const char* types[] { "roto8", "roto10", "roto12" };
+        const double f0[] { 344, 245, 187 };   // the recorded hits' main modes
+        for (int i = 0; i < 3; ++i)
+        {
+            const int d = q.addDrum(types[i]);
+            const juce::String k(d >= 0 ? q.drumInfo(d).key : "");
+            int head = -1, rim = -1;
+            for (size_t rr = 0; rr < q.rows().size(); ++rr)
+                if (q.rows()[rr].drum == d) (q.rows()[rr].art == tympanis::Art::Head ? head : rim) = (int) rr;
+            auto* tu = q.parameter(k + "_tune");
+            const bool range = tu != nullptr && std::abs(tu->convertFrom0to1(0.0f) + 6.0f) < 1e-4f && std::abs(tu->convertFrom0to1(1.0f) - 6.0f) < 1e-4f;
+            check(d >= 15 && head >= 0 && rim >= 0 && q.getRowNote(head) == tympanis::kNoteNone && q.getRowNote(rim) == tympanis::kNoteNone && range
+                      && q.parameter(k + "_shell") == nullptr && q.parameter(k + "_heads") == nullptr && q.parameter(k + "_hoops") == nullptr
+                      && q.parameter(k + "_strike_pos") != nullptr && q.parameter(k + "_lug_detune") != nullptr,
+                  juce::String(q.drumInfo(d).name) + " added: a head and a rim shot row with no notes, Tune -6 .. +6 st, no shell, heads or hoops settings");
+            if (head < 0 || rim < 0 || tu == nullptr) continue;
+            q.setRowNote(head, 65 + 2 * i);
+            q.setRowNote(rim, 66 + 2 * i);
+            const auto yh = r.play({ { 10, 65 + 2 * i, 127 } }, 44100, 256);
+            const auto yr = r.play({ { 10, 66 + 2 * i, 127 } }, 44100, 256);
+            const double fh = mainPeakHz(yh, 44100, 0.85 * f0[i], 1.15 * f0[i]);
+            tu->setValueNotifyingHost(tu->convertTo0to1(6.0f));
+            const double fUp = mainPeakHz(r.play({ { 10, 65 + 2 * i, 100 } }, 44100, 256), 44100, 1.2 * fh, 1.6 * fh);
+            tu->setValueNotifyingHost(tu->convertTo0to1(-6.0f));
+            const double fDn = mainPeakHz(r.play({ { 10, 65 + 2 * i, 100 } }, 44100, 256), 44100, 0.6 * fh, 0.85 * fh);
+            tu->setValueNotifyingHost(tu->convertTo0to1(0.0f));
+            const double oct = 12 * std::log2(fUp / fDn);
+            std::printf("        %s: head %.1f Hz; +6 st %.1f Hz, -6 st %.1f Hz (%.2f st apart); peaks at 127: head %.1f dBFS, rim shot %.1f dBFS\n",
+                        types[i], fh, fUp, fDn, oct, 20 * std::log10(peak(yh)), 20 * std::log10(peak(yr)));
+            check(finite(yh) && finite(yr) && peak(yh) > 0.01 && peak(yr) > 0.01 && yh != yr && std::abs(fh / f0[i] - 1) < 0.04 && std::abs(oct - 12) < 0.6,
+                  juce::String(types[i]) + ": head and rim shot play on notes given them; the head near its recorded pitch; Tune -6 .. +6 spans an octave");
+        }
+    }
 
     // poses and the kit file
     {
@@ -3330,6 +3372,28 @@ int runChecks()
                 if (p > worst) { worst = p; worstRow = name; }
                 if (p >= std::pow(10.0, -3.0 / 20.0)) over << " " << kRows[r].id << (pic ? " piccolo " : " ") << juce::String(20 * std::log10(p), 1) << ";";
             }
+        // the roto-toms' rows (not in the default kit: added, their notes given them)
+        for (const char* type : { "roto8", "roto10", "roto12" })
+            for (const auto art : { tympanis::Art::Head, tympanis::Art::Rim })
+            {
+                Host h(44100, 512);
+                const int d = h.p->addDrum(type);
+                int row = -1;
+                for (size_t rr = 0; rr < h.p->rows().size(); ++rr)
+                    if (h.p->rows()[rr].drum == d && h.p->rows()[rr].art == art) row = (int) rr;
+                if (row < 0) continue;
+                if (shellSet > 0) continue;   // no shell
+                h.p->setRowNote(row, 70);
+                const int hits = std::getenv("MODALIS_ROTO_HITS") != nullptr ? std::atoi(std::getenv("MODALIS_ROTO_HITS")) : 4;
+                std::vector<std::tuple<int64_t, int, int>> ev;
+                for (int i = 0; i < hits; ++i) ev.push_back({ (int64_t) i * 44100, 70, 127 });
+                const auto y = h.play(ev, hits * 44100, 512);
+                const double p = std::max(peak(y), peak(h.lastRight));
+                const juce::String name = juce::String(h.p->drumInfo(d).name) + (art == tympanis::Art::Rim ? " Rim Shot" : "");
+                if (std::getenv("MODALIS_ROTO_HITS") != nullptr) std::printf("        %s: %.2f dBFS\n", name.toRawUTF8(), 20 * std::log10(p));
+                if (p > worst) { worst = p; worstRow = name; }
+                if (p >= std::pow(10.0, -3.0 / 20.0)) over << " " << type << (art == tympanis::Art::Rim ? "_rim " : " ") << juce::String(20 * std::log10(p), 1) << ";";
+            }
         check(worst < std::pow(10.0, -3.0 / 20.0), "headroom" + (shellSet > 0 ? ", Shell Resonance " + juce::String(shellSet, 1) : juce::String())
               + ": every row's velocity-127 hit peaks below -3 dBFS (loudest "
               + worstRow + ", " + juce::String(20 * std::log10(worst), 1) + " dBFS)" + (over.str().empty() ? juce::String() : ", over:" + juce::String(over.str())));
@@ -3791,9 +3855,37 @@ int runRender(const std::string& seqPath, const std::string& outPath, const std:
         if (! juce::File(ss->string()).loadFileAsData(mb)) { std::cerr << "cannot read " << ss->string() << "\n"; return 1; }
         h.p->setStateInformation(mb.getData(), (int) mb.getSize());
     }
+    // "add_drums": [[type, name], ...]: drums added to the kit (the kit builder's types, e.g. "roto8"), their head and
+    // rim shot rows given notes from 65 up (two each); events name them "<name>" and "<name>_rim", and params and
+    // automation "<name>_<setting>" (e.g. "roto8_tune")
+    std::map<std::string, std::string> addedKey;   // name -> the slot's key (drum16, ...)
+    if (const auto* ad = seq.find("add_drums"))
+    {
+        int next = 65;
+        for (const auto& e : ad->array())
+        {
+            const std::string type = e.array()[0].string(), name = e.array()[1].string();
+            const int d = h.p->addDrum(type);
+            if (d < 0) { std::cerr << "cannot add " << type << "\n"; return 1; }
+            addedKey[name] = h.p->drumInfo(d).key;
+            for (size_t r = 0; r < h.p->rows().size(); ++r)
+                if (h.p->rows()[r].drum == d && h.p->rows()[r].art != tympanis::Art::Side)
+                {
+                    const int nn = next + (h.p->rows()[r].art == tympanis::Art::Rim ? 1 : 0);
+                    h.p->setRowNote((int) r, nn);
+                    note[h.p->rows()[r].art == tympanis::Art::Rim ? name + "_rim" : name] = nn;
+                }
+            next += 2;
+        }
+    }
+    const auto settingId = [&addedKey](std::string id) {
+        for (const auto& [name, key] : addedKey)
+            if (id.rfind(name + "_", 0) == 0) return key + id.substr(name.size());
+        return id;
+    };
     if (const auto* ps = seq.find("params"))
         for (const auto& [id, v] : ps->object())
-            if (auto* prm = h.p->parameter(id)) prm->setValueNotifyingHost(prm->convertTo0to1((float) v.number()));
+            if (auto* prm = h.p->parameter(settingId(id))) prm->setValueNotifyingHost(prm->convertTo0to1((float) v.number()));
     if (const auto* vm = seq.find("velocity_maps"))
         for (const auto& [key, m] : vm->object())
             for (size_t d = 0; d < kDrums.size(); ++d)
@@ -3863,7 +3955,7 @@ int runRender(const std::string& seqPath, const std::string& outPath, const std:
     std::vector<std::tuple<int64_t, std::string, double>> au;
     if (const auto* a = seq.find("automation"))
         for (const auto& e : a->array())
-            au.emplace_back((int64_t) (e.array()[0].number() * sr), e.array()[1].string(), e.array()[2].number());
+            au.emplace_back((int64_t) (e.array()[0].number() * sr), settingId(e.array()[1].string()), e.array()[2].number());
     std::stable_sort(au.begin(), au.end(), [](auto& x, auto& y) { return std::get<0>(x) < std::get<0>(y); });
     size_t ai = 0;
     const auto y = h.playMidi(ev, n, blk, [&](int64_t s) {

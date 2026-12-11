@@ -964,7 +964,7 @@ struct DrumBuilder
         for (int k = 0; k < nlug; ++k)
             lugT.push_back (2 * kPi * (k + 0.5) / nlug);
         std::vector<std::pair<double, double>> ends { { 0.0, 1.0 } };
-        if (s.kind != Kind::octo && s.kind != Kind::gong)
+        if (s.kind != Kind::octo && s.kind != Kind::gong && s.kind != Kind::roto)
             ends.push_back ({ -d, -1.0 });
 
         auto frame = [&] (double t, double sgn, V3& n, V3& tg, V3& ax) {
@@ -1249,10 +1249,12 @@ struct DrumBuilder
                 const V3 e0 = C + off * a + (r + (s.kind == Kind::octo ? 0.45 : 0.62 * kd)) * n;
                 const V3 vd = cam.pos - e0;
                 const double f = dot (vd, n) / length (vd);
-                // the wood hoops' rod heads sit on the hoop's top: seen all round where it faces the camera
-                if (f < -0.35 && ! ((woodSnare || purpleTom) && face))
+                // the wood hoops' rod heads sit on the hoop's top: seen all round where it faces the camera;
+                // a roto-tom's all round (no shell hides them)
+                const bool roto = s.kind == Kind::roto;
+                if (f < -0.35 && ! ((woodSnare || purpleTom) && face) && ! roto)
                     continue;
-                const bool sideLayer = f <= 0.1 && ! ((woodSnare || purpleTom) && face);
+                const bool sideLayer = f <= 0.1 && ! ((woodSnare || purpleTom) && face) && ! roto;
                 const Rgb cc = chromeCol (n);
                 if (woodSnare || purpleTom)
                 {
@@ -1318,6 +1320,22 @@ struct DrumBuilder
                 {
                     const V3 pp = rc + 0.17 * (std::cos (x) * n + std::sin (x) * tg);
                     line (pp + 0.06 * ax, pp + 0.34 * ax, cc * (0.9 * bright), 1, sideLayer);
+                }
+                if (roto)
+                {
+                    // a roto-tom's tuning rod: straight down from the ear through the lower hoop, a nut under it
+                    line (rc, rc - (kRotoLowerZ + 1.04) * ax, kChromeD * (0.95 * bright), 1);
+                    for (double h : { kRotoLowerZ + 0.54, kRotoLowerZ + 0.79 })
+                    {
+                        std::vector<V3> nut;
+                        for (int i = 0; i < 7; ++i)
+                        {
+                            const double x = 2 * kPi * i / 6 + 0.4;
+                            nut.push_back (rc - h * ax + 0.2 * (std::cos (x) * n + std::sin (x) * tg));
+                        }
+                        poly (nut, cc * (0.8 * bright), 1);
+                    }
+                    continue;
                 }
                 if (piccolo)
                 {
@@ -1581,6 +1599,55 @@ struct DrumBuilder
         circle (L.at (0, H, 0.02), L.tg, L.ax, 0.13, c * 0.6, 16);
     }
 
+    // A roto-tom's cast frame and lower hoop (Kris's photos, 2026-12-11, mockup RT_B), satin aluminium, open:
+    // every line drawn (no shell hides any). Under the head the ring it sits on, spokes (8 on the 8", 9 on
+    // the larger) down to a hub with its bore (the spindle isn't drawn); 3" under the head the lower hoop,
+    // a flat band out past the rods, its three arms sloping down to a lower hub. Inches below the head.
+    static constexpr double kRotoLowerZ = 3.0;
+    void rotoParts()
+    {
+        constexpr Rgb kAlu { 178, 178, 176 };
+        auto around = [&] (double rad, double z, double k, float w) {
+            const int np = std::max (25, (int) std::lround (rad * 16)) | 1;
+            std::vector<V3> pts;
+            for (int i = 0; i < np; ++i)
+                pts.push_back (C - z * a + rad * normalAt (2 * kPi * i / (np - 1)));
+            poly (pts, kAlu * (k * bright), w);
+        };
+        // the ring the head sits on, and the hub
+        const double zr = 0.35, zh = 1.6, rHub = 0.75;
+        around (r - 0.15, 0.15, 0.95, 1);
+        around (r - 0.15, 0.55, 0.95, 1);
+        around (r - 0.55, 0.55, 0.7, 1);
+        around (rHub, zh - 0.25, 0.95, 1);
+        around (rHub, zh + 0.25, 0.95, 1);
+        around (0.28, zh - 0.25, 0.8, 1);
+        const int spokes = r < 4.5 ? 8 : 9;
+        for (int k = 0; k < spokes; ++k)
+        {
+            const double t = 2 * kPi * k / spokes + 0.12;
+            const V3 n = normalAt (t), tg = -std::sin (t) * u + std::cos (t) * v;
+            for (double o : { -0.22, 0.22 })   // a spoke: its two edges, 0.45" apart
+                line (C - (zh - 0.15) * a + (rHub + 0.05) * n + o * tg, C - (zr + 0.2) * a + (r - 0.55) * n + o * tg, kAlu * (0.9 * bright), 1);
+            circle (C - 0.5 * a + (r - 0.45) * n, n, tg, 0.3, kAlu * (0.8 * bright), 24);   // its pad at the ring
+        }
+        // the lower hoop: its inner and outer edges, top and bottom
+        const double zl = kRotoLowerZ, rIn = r + 0.30, rOut = r + 1.05, zl2 = zl + 1.9;
+        around (rIn, zl, 0.9, 1);
+        around (rOut, zl, 1.0, 2);
+        around (rOut, zl + 0.35, 0.75, 1);
+        around (rIn, zl + 0.35, 0.55, 1);
+        around (0.7, zl2 - 0.2, 0.9, 1);
+        around (0.7, zl2 + 0.2, 0.9, 1);
+        for (int k = 0; k < 3; ++k)
+        {
+            const double t = 2 * kPi * k / 3 + kPi / 3;
+            const V3 n = normalAt (t), tg = -std::sin (t) * u + std::cos (t) * v;
+            for (double o : { -0.3, 0.3 })
+                line (C - (zl + 0.2) * a + rIn * n + o * tg, C - zl2 * a + 0.75 * n + 0.6 * o * tg, kAlu * (0.85 * bright), 1);
+        }
+    }
+
     std::vector<Pt> hull (double dr, double front, double back) const { return hull2 (r + dr, front, r + dr, back); }
     std::vector<Pt> hull2 (double rFront, double front, double rBack, double back) const
     {
@@ -1605,7 +1672,8 @@ struct DrumBuilder
         h.u = u;
         h.v = v;
         h.r = rh;
-        h.clear = s.kind == Kind::kick;
+        h.clear = s.kind == Kind::kick || s.kind == Kind::roto;
+        h.firstRing = s.kind == Kind::roto ? 4 : 0;   // from 0.2 of the radius: nothing reads as a dot
         h.bright = bright;
         h.ringStep = h.pointStep = s.kind == Kind::octo ? 2 : 1;
         h.calf = s.calf;
@@ -1669,6 +1737,19 @@ struct DrumBuilder
     DrumDrawing build()
     {
         out.segments.reserve (12000);
+        if (s.kind == Kind::roto)
+        {
+            // no shell: the frame and lower hoop, the die-cast hoop and its rods, the clear head
+            rotoParts();
+            hardware();
+            out.bodyHull = hull (0.66, 0.62, -0.46);
+            headMesh();
+            out.silhouette = hull2 (r + 1.15, 0.7, r + 1.15, -kRotoLowerZ - 0.5);
+            out.hides = { hull (0.66, 0.62, -0.46) };   // the head in its hoop
+            out.depth = cam.depth (C - 0.5 * d * a);
+            bounds();
+            return std::move (out);
+        }
         shell();
         hardware();
         vent();
@@ -2084,7 +2165,7 @@ void HeadMesh::draw (const Hit* hits, int numHits, std::vector<Segment>& out, st
     // the rings drawn (every ringStep-th, and always the edge) and the points on them
     static thread_local std::vector<int> drawn;
     drawn.clear();
-    for (int i = 0; i < NR - 1; i += ringStep)
+    for (int i = firstRing; i < NR - 1; i += ringStep)
         drawn.push_back (i);
     drawn.push_back (NR - 1);
     for (int i : drawn)
@@ -2177,7 +2258,8 @@ int defaultIndex (const std::string& key)
 
 // A type's look: the default kit's drums as above; the kit builder's (KitMap.h kExtraDrumTypes): the
 // 8" tom 8" x 7" with 4 lugs, the 12", 13" and 14" toms in a floor position as the floor toms are drawn
-// (their own depths, 6 lugs a head as on the rack).
+// (their own depths, 6 lugs a head as on the rack); the roto-toms (mockup RT_B) with 5, 6 and 6 rods, their
+// depth the frame's, from the head down to the lower hub.
 DrumLook typeLook (const std::string& type)
 {
     if (const int i = defaultIndex (type); i >= 0)
@@ -2186,6 +2268,9 @@ DrumLook typeLook (const std::string& type)
     if (type == "floor12") return { Kind::floor, 12, 9, 6 };
     if (type == "floor13") return { Kind::floor, 13, 10, 6 };
     if (type == "floor14") return { Kind::floor, 14, 11, 6 };
+    if (type == "roto8") return { Kind::roto, 8, 4.9, 5 };
+    if (type == "roto10") return { Kind::roto, 10, 4.9, 6 };
+    if (type == "roto12") return { Kind::roto, 12, 4.9, 6 };
     return defaultLook (4);
 }
 

@@ -142,6 +142,8 @@ juce::String drumSpecLine (int d, double depthIn = -1)
     if (depthIn > 0)
         look.depth = depthIn;
     const juce::String lugs = "  " + juce::String (kDot) + "  " + juce::String (look.lugs) + " LUGS";
+    if (look.kind == wire::Kind::roto) // no shell: the head and its tuning rods (Kris, 2026-12-11)
+        return sizeText (look.diameter) + " ROTO-TOM  " + juce::String (kDot) + "  " + juce::String (look.lugs) + " RODS";
     if (look.shellDiameter > 0) // the gong drum: its head is larger than its shell
         return sizeText (look.diameter) + " HEAD ON A " + sizeText (look.shellDiameter) + " " + kTimes + " " + sizeText (look.depth) + " SHELL" + lugs;
     return sizeText (look.diameter) + " " + kTimes + " " + sizeText (look.depth) + lugs;
@@ -1006,7 +1008,7 @@ std::vector<GroupedList::Group> drumListGroups (const TympanisProcessor& process
     struct G { const char* header; std::vector<KitKind> kinds; std::vector<const char*> keys; };
     const G kinds[] { { "SNARE DRUMS", { KitKind::snare }, { "snare1", "snare4" } },
                       { "BASS DRUMS", { KitKind::bass }, { "kick1", "kick2" } },
-                      { "TOMS", { KitKind::rack, KitKind::floor }, { "tom1", "tom2", "tom3", "tom4", "tom5", "tom6" } },
+                      { "TOMS", { KitKind::rack, KitKind::floor, KitKind::roto }, { "tom1", "tom2", "tom3", "tom4", "tom5", "tom6" } },
                       { "PERCUSSION", { KitKind::percussion }, { "octo1", "octo2", "octo3", "octo4", "gong" } } };
     std::vector<GroupedList::Group> groups;
     for (const auto& k : kinds)
@@ -2363,8 +2365,9 @@ void Content::layoutTuningRows()
     tuningPiccolo = piccoloChosen (drum);
     // which rows the drum has (Kris, 2026-12-05: a row that does nothing on a drum is left out)
     hoopsShown = key == "snare1" && ! tuningPiccolo;           // the Snare's HOOPS at STANDARD (the piccolo: die-cast only)
-    tomHoopsShown = hasTomWoodHoops (drum);                     // the toms' HOOPS
-    headsShown = hasHeadChoice (drum);
+    // by the slot's own info (the default kit's table by slot read past its end for an added drum in slot 16 on)
+    tomHoopsShown = hasTomWoodHoops (info);                     // the toms' HOOPS
+    headsShown = hasHeadChoice (info);
     const bool snares = info.engineOff >= 0, kick = ! info.strikePos, snareSize = info.enginePic >= 0;
     for (size_t i = 0; i < drumTuneRows.size(); ++i)
     {
@@ -2399,7 +2402,8 @@ void Content::layoutTuningRows()
         if (what == "beater") return kick;
         if (what == "size") return info.depth || snareSize || kick;
         if (what == "lug_detune") return ! kick;
-        return true;   // tune, decay, shell
+        if (what == "shell") return hasShell (info);   // not the roto-toms (Kris, 2026-12-11)
+        return true;   // tune, decay
     };
     // every row in its own place on every drum, a gap where a drum has none (Kris, 2026-12-06, layout B: the
     // rows all drums have in the same place); SNARES and a bass drum's BEATER share one, never on one drum.
@@ -3637,6 +3641,7 @@ const std::vector<AddEntry>& addEntries()
         { 13, "13\" RACK TOM", "tom3", false },     { 14, "14\" RACK TOM", "tom4", false },
         { 15, "12\" FLOOR TOM", "floor12", false }, { 16, "13\" FLOOR TOM", "floor13", false },   { 17, "14\" FLOOR TOM", "floor14", false },
         { 18, "16\" FLOOR TOM", "tom5", false },    { 19, "18\" FLOOR TOM", "tom6", false },
+        { 20, "8\" ROTO-TOM", "roto8", false },     { 21, "10\" ROTO-TOM", "roto10", false },     { 22, "12\" ROTO-TOM", "roto12", false },
     };
     return e;
 }
@@ -3671,7 +3676,8 @@ std::vector<GroupedList::Group> kindGroups (int entry)
     if (entry <= 8) return { addGroup ("OCTOBANS", 5, 8) };
     if (entry == 9) return { addGroup ("PERCUSSION", 9, 9) };
     if (entry <= 14) return { addGroup ("RACK TOMS", 10, 14) };
-    return { addGroup ("FLOOR TOMS", 15, 19) };
+    if (entry <= 19) return { addGroup ("FLOOR TOMS", 15, 19) };
+    return { addGroup ("ROTO-TOMS", 20, 22) };
 }
 
 wire::KitPose toWire (const tympanis::Pose& p) { return { p.x, p.y, p.z, p.forward, p.sideways, p.turn }; }
@@ -4291,7 +4297,7 @@ private:
     juce::Point<float> start;
 };
 
-// + ADD: three columns (mockup KB_D): the bass drums, snares and percussion; the rack and floor toms; the
+// + ADD: three columns (mockup KB_D): the bass drums, snares and percussion; the rack, floor and roto-toms; the
 // cymbals by type. An id below 1000: a drum entry (addEntries); 1000 + preset: a cymbal.
 class AddPanel final : public juce::Component
 {
@@ -4299,7 +4305,7 @@ public:
     AddPanel (const Assets& a, bool drumsFull, bool cymbalsFull)
     {
         std::vector<GroupedList::Group> c1 { addGroup ("BASS DRUMS", 0, 1), addGroup ("SNARE DRUMS", 2, 4), addGroup ("PERCUSSION", 5, 9) };
-        std::vector<GroupedList::Group> c2 { addGroup ("RACK TOMS", 10, 14), addGroup ("FLOOR TOMS", 15, 19) };
+        std::vector<GroupedList::Group> c2 { addGroup ("RACK TOMS", 10, 14), addGroup ("FLOOR TOMS", 15, 19), addGroup ("ROTO-TOMS", 20, 22) };
         for (auto* col : { &c1, &c2 })
             for (auto& g : *col)
                 g.on = ! drumsFull;
