@@ -204,6 +204,27 @@ int main (int argc, char** argv)
             }
         }
         {
+            // COMMAND-A: the whole kit selected and moved 10" left on the floor
+            auto e = open (Content::kitPage, drumOf ("snare1"));
+            auto& c = e->content();
+            c.setEditingForTest (true, true);
+            c.selectAllForTest();
+            c.refreshForTest();
+            save (*e, dir.getChildFile ("kb-all-selected-above.png"));
+            c.editDragForTest (-10, 0, 0, 0);
+            c.refreshForTest();
+            save (*e, dir.getChildFile ("kb-all-moved-above.png"));
+            c.setEditingForTest (true, false);
+            c.selectAllForTest();
+            save (*e, dir.getChildFile ("kb-all-moved-behind.png"));
+            processor.resetKit();
+            for (int k = 0; k < tympanis::kNumKitCymbals; ++k)
+            {
+                processor.setKitCymbalPose (k, {});
+                processor.setHatPedalPose (k, {});
+            }
+        }
+        {
             // SHIFT-click Toms 2, 3 and 4 together (mockup KB_F); the group moved 4" back and swung 20 degrees,
             // then tilted 5 more toward the drummer; Tom 3 SHIFT-clicked out again
             auto e = open (Content::kitPage, drumOf ("tom2"));

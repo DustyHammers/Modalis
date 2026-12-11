@@ -69,6 +69,7 @@ public:
     void selectHatPedalForTest (int k) { selectHatPedal (k); }
     void clickForTest (int kind, int index, bool shift) { shiftForTest = shift; editClick ({ (SelKind) kind, index }); shiftForTest = false; }
     void deleteSelectedForTest() { editDelete(); }
+    void selectAllForTest() { selectAll(); }
     void addEntryForTest (int id) { addDrumEntry (id); }
     void addCymbalForTest (int preset) { addCymbal (preset); }
     void duplicateForTest() { editDuplicate(); }
@@ -257,6 +258,8 @@ private:
     tympanis::Pose poseOf (Sel s) const;
     void setPoseOf (Sel s, const tympanis::Pose& p);
     void editClick (Sel s);
+    void selectAll();
+    bool keyPressed (const juce::KeyPress& key) override;
     EditTarget targetOf (Sel s) const;
     int addCymbalAt (int preset, const tympanis::Pose& p);
     void openAddMenu();

@@ -4391,6 +4391,10 @@ void Content::buildEditMode()
 void Content::setEditing (bool on)
 {
     editing = on;
+    extraSel.clear();
+    setWantsKeyboardFocus (on);
+    if (on && isShowing())
+        grabKeyboardFocus();
     kitView->setEditCamera (on);
     showPage (page);
     refreshEdit();
@@ -4580,6 +4584,52 @@ void Content::editClick (Sel s)
     }
     refreshEdit();
     repaint (0, 480, 360, 80);
+    if (editing && isShowing())
+        grabKeyboardFocus();   // for COMMAND-A and ESC
+}
+
+// COMMAND-A (CTRL-A on Windows) in the edit mode: everything in the kit selected, every drum, every cymbal
+// drawn and the hi-hat pedals, so the whole kit moves as one (Kris, 2026-12-11: the whole kit left or right
+// on the floor: drag it, or LEFT / RIGHT); ESC: back to the one the handles are on.
+void Content::selectAll()
+{
+    const Sel lead = leadSel();
+    const auto same = [] (Sel a, Sel b) { return a.kind == b.kind && a.index == b.index; };
+    extraSel.clear();
+    const auto add = [&] (Sel s) {
+        if (! same (s, lead) && targetOf (s).valid)
+            extraSel.push_back (s);
+    };
+    for (int d = 0; d < kMaxDrums; ++d)
+        if (processor.drumActive (d))
+            add ({ SelKind::drum, d });
+    for (int k = 0; k < kNumKitCymbals; ++k)
+    {
+        add ({ SelKind::cymbal, k });
+        if (const int pr = processor.isKitCymbalOn (k) ? processor.getKitCymbalPreset (k) : -1; pr >= 0 && cymbalis::kPresets[(size_t) pr].pedal)
+            add ({ SelKind::pedal, k });
+    }
+    refreshEdit();
+    repaint (0, 480, 360, 80);
+}
+
+bool Content::keyPressed (const juce::KeyPress& key)
+{
+    if (! editing || page != kitPage)
+        return false;
+    if (key == juce::KeyPress ('a', juce::ModifierKeys::commandModifier, 0))
+    {
+        selectAll();
+        return true;
+    }
+    if (key == juce::KeyPress::escapeKey && ! extraSel.empty())
+    {
+        extraSel.clear();
+        refreshEdit();
+        repaint (0, 480, 360, 80);
+        return true;
+    }
+    return false;
 }
 
 EditTarget Content::targetOf (Sel s) const
