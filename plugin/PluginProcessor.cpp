@@ -163,8 +163,10 @@ void TympanisProcessor::makeSlotSettings(size_t d)
         if (slots[d].engineOff >= 0)
             drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "wire_tension"), 1 }, name + " Snare Wire Tension",
                 juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.0f));
+        // Tune: -4 .. +4 semitones; the roto-toms an octave, -6 .. +6 (Kris, 2026-12-11)
+        const float tr = tuneRangeSt(slots[d]);
         drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "tune"), 1 }, name + " Tune",
-            juce::NormalisableRange<float>(-4.0f, 4.0f, 0.01f), 0.0f, A().withLabel("st")));
+            juce::NormalisableRange<float>(-tr, tr, 0.01f), 0.0f, A().withLabel("st")));
         drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "lug_detune"), 1 }, name + " Lug Detune",
             juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.0f));
         juce::NormalisableRange<float> decay(0.25f, 4.0f, 0.01f);
@@ -204,8 +206,10 @@ void TympanisProcessor::makeSlotSettings(size_t d)
         // Shell Resonance (Kris, 2026-11-28; mockup 69): the maple shell ringing in its own modes,
         // 0 off (the default: exactly as before) .. 1 full; 0.5 as heard in render 68
         // (Kit::setShellResonance, Shell.h)
-        drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "shell"), 1 }, name + " Shell Resonance",
-            juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.0f));
+        // (not on the roto-toms: no shell, Kris 2026-12-11)
+        if (hasShell(slots[d]))
+            drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "shell"), 1 }, name + " Shell Resonance",
+                juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.0f));
         drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "level"), 1 }, name + " Level",
             levelRange(), 0.0f, A().withLabel("dB").withStringFromValueFunction(dbText)));
         drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "pan"), 1 }, name + " Pan",
@@ -315,7 +319,7 @@ void TympanisProcessor::bindSlot(size_t d)
     p.beater = slots[d].strikePos ? nullptr : drumSettings.raw(pid(d, "beater_height"));
     p.hitVar = slots[d].strikePos ? drumSettings.raw(pid(d, "hit_variation")) : nullptr;
     p.size = drumSettings.raw(pid(d, "size"));
-    p.shell = drumSettings.raw(pid(d, "shell"));
+    p.shell = drumSettings.raw(pid(d, "shell"));   // null on the roto-toms
     p.level = drumSettings.raw(pid(d, "level"));
     p.pan = drumSettings.raw(pid(d, "pan"));
     p.velSens = drumSettings.raw(pid(d, "vel_sens"));
@@ -671,7 +675,7 @@ int TympanisProcessor::addDrum(const juce::String& type, const juce::String& nam
         }
     rebuildKit();
     for (size_t r = 0; r < rowsNow.size(); ++r)
-        if (rowsNow[r].drum == (int) d && rowNote(r).load() == kNoteNone && key != juce::String(t->key))
+        if (rowsNow[r].drum == (int) d && rowNote(r).load() == kNoteNone && key != juce::String(t->key) && notesWhenAdded(*t))
         {
             const int n = freeNote(drumChannels[d].load());
             rowNote(r).store(n);
@@ -948,12 +952,13 @@ void TympanisProcessor::applyParameters()
         if (p.beaterType != nullptr)
             if (const float v = p.beaterType->load(); changed(12, v)) each([&](Drum& dr) { dr.setFeltBeater(v > 0.5f); });
         // Shell Resonance: both models of a snare; the hot rows' trims follow it (kShellTrims)
-        if (const float v = p.shell->load(); changed(6, v))
-        {
-            for (const int e : engines)
-                if (e >= 0) kit->setShellResonance(e, v);
-            applyRowTrims(*kit, (int) d, v);
-        }
+        if (p.shell != nullptr)
+            if (const float v = p.shell->load(); changed(6, v))
+            {
+                for (const int e : engines)
+                    if (e >= 0) kit->setShellResonance(e, v);
+                applyRowTrims(*kit, (int) d, v);
+            }
         // level, and pan as the player hears it: both channels at any pan, the far one 4 dB down at
         // hard pan, a little later and duller (Kit::setDrumImage; Kris, 2026-11-27, render 59 A)
         const double g = dbGain(p.level->load()) * main;

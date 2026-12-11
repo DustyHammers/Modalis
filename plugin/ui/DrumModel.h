@@ -66,7 +66,8 @@ enum class Kind : std::uint8_t
     snare,
     kick,
     octo,
-    gong
+    gong,
+    roto    // a roto-tom (Kris, 2026-12-11, mockup RT_B): no shell; die-cast hoop, clear head, cast frame, lower hoop
 };
 
 // One line segment on the screen. Side-layer segments (hardware just past the drum's
@@ -121,6 +122,7 @@ private:
     bool clear = false;
     double bright = 1;
     int ringStep = 1, pointStep = 1;
+    int firstRing = 0;  // the first ring drawn (a roto-tom's clear head: none near the centre, no dot)
     bool calf = false;  // a CALFTONE head: the mesh in kCalf (Kris, 2026-12-05)
     bool ring = false;  // a calftone bass drum head's black felt and plastic ring round its edge
     double near = 0, up = 1.5707963267948966;

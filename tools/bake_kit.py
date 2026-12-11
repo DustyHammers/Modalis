@@ -51,12 +51,17 @@ KIT = [
     ('octo4',   'TOM_739_SPoctoban4_DRY7S'),
     ('snare3',  'SNRE_724_SPsnare3_shared'),
     ('snare3_off', 'SNRE_724_SPsnare3_off_derived'),   # tools/snares_off.py
+    # the roto-toms (Kris, 2026-12-11): fitted to the ddrum library's Roto 8", 10" and 12" toms, their
+    # rim shots modelled (docs/ENGINE.md, "The roto-toms"); last, so every other drum keeps its index
+    ('roto8',   'TOM_950_Roto_8tom'),
+    ('roto10',  'TOM_951_Roto_10tom'),
+    ('roto12',  'TOM_952_Roto_12tom'),
 ]
 # The kit's catalog head diameters where they differ from the prototype's NATIVE_IN, which gives
 # every snare 14" (Kris, 2026-11-24: Snare 4 is a 10" snare). native_in is only the Size
 # parameter's reference: at the catalog size the drum sounds as modelled (sf = 1); its range is
 # 0.5x .. 2x that. Nothing else in the bake depends on it.
-CATALOG_IN = {'snare4': 10.0, 'snare4_off': 10.0}
+CATALOG_IN = {'snare4': 10.0, 'snare4_off': 10.0, 'roto8': 8.0, 'roto10': 10.0, 'roto12': 12.0}
 # Baked and checked like the kit's drums, but not in the kit (not in kit.bake.json, not packed into
 # the plugin). None now: Snare 3, kept here from 2026-11-26, is back as the piccolo.
 RESERVED = []
@@ -70,8 +75,11 @@ NO_SYM = {'snare4_off'}
 # pattern follows (each head's random tension per lug, from the same seed); at Lug Detune 0
 # nothing changes. Applied to the prototype's class here, so the port check (tools/ref_check.py,
 # which imports this module) uses the same counts.
+# The roto-toms: their tuning rods, as drawn (5 on the 8", 6 on the 10" and 12"), not in the prototype's
+# table (its default, 8, before).
 LUG_COUNTS = {'TOM_735': 8, 'SNRE': 8}
-E.ModalDrum.LUGS = {k: LUG_COUNTS.get(k, v) for k, v in E.ModalDrum.LUGS.items()}
+ROTO_LUGS = {'TOM_950': 5, 'TOM_951': 6, 'TOM_952': 6}
+E.ModalDrum.LUGS = {**{k: LUG_COUNTS.get(k, v) for k, v in E.ModalDrum.LUGS.items()}, **ROTO_LUGS}
 GRID_STEP = 0.01          # radius grid r = i / 100, i = 0 .. 95 (0 = centre, 0.95 = max strike_pos)
 GRID_N = 96
 SR = E.SR

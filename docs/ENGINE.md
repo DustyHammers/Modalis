@@ -120,6 +120,8 @@ Tried and not taken: the strands slapping once per cycle of the head, with rando
 
 ## Tune (plugin)
 
+(The roto-toms: -6 .. +6, below.)
+
 (Kris, 2026-12-06: "greater range of tune say +/- 4 for all drums", and the glide following it; renders `tune_glide_*`, `tune_decay_*`, `glide_A_physics` chosen.) `Drum::setTune` takes -4 .. +4 semitones (was +/-2), the head's tension: every mode's frequency by the ratio t = 2^(semi/12), live. With `setTunePhysics(true)` (the plugin; the engine as ported, `modalis_render` and the port check move the modes alone, as the prototype does):
 - **The ring follows the tension:** each mode's decay rate x t^n, n the drum's own loss law: the log-log slope of decay against frequency over its 60 strongest head modes (hardest layer), clamped to 0.5 .. 1.3. The models' losses grow roughly in step with frequency (internal friction rather than air radiation, which would rise far faster): n = gong 0.88, kick1 1.00, kick2 0.74, octo1-4 0.55-0.66, snare1 / snare3 / snare4 (wires on) 0.50 (the clamp), snare2 0.97, snare3_off 1.06, snare4_off 1.04, tom1 0.81, tom2 0.93, tom3 0.98, tom4 0.96, tom5 0.87, tom6 0.92. A tighter head's modes die sooner in seconds (the same number of cycles), a slacker head's later: Tom 3 at velocity 100 rings 1.09 s at -4, 0.90 at 0, 0.69 at +4 (to 30 dB down).
 - **The glide follows the tension:** the same stick moves a tighter head less (displacement ~ 1/f), the extra tension from its stretch goes with displacement^2 ~ 1/T, the pitch change is that over the tension: df/f ~ 1/T^2 ~ 1/f^4, so the glide's amount (and its cap) x t^-4. Floor Tom 2 at velocity 127 drops 5.1 semitones at -4, 2.4 at 0 (as its recording's hardest hit), 1.0 at +4; Tom 3 1.9 / 1.0 / 0.3. Tried and not taken: the glide x t^-2 (B), and capped at the recording's largest bend (C).
@@ -257,6 +259,16 @@ Locally (Linux VM, 2.1 GHz Xeon, 4 cores, 2 s per case), 3 threads against 1: me
 So a kit with every cymbal struck ten times a second does not keep up on one thread on this machine; a groove does (`modalis_hosttest render` of a 30 s General MIDI groove with the drums, the hi-hat with its pedal moving, the ride and both crashes and the china: 5.2x real time on the same box). Spreading the cymbals and the drums over threads is the next step.
 
 The bank, noise bands, bursts and transients run SIMD across modes/bands (`#pragma omp simd`, SSE4.1 on x86_64).
+
+## The roto-toms (Kris, 2026-12-11)
+
+Three models, `TOM_950_Roto_8tom`, `TOM_951_Roto_10tom`, `TOM_952_Roto_12tom` (locked, `docs/locked.md5`; baked as `roto8`, `roto10`, `roto12`, last in `tools/bake_kit.py` KIT so every other drum keeps its index and its bits), fitted to the ddrum library's Roto 8", 10" and 12" toms (single-sample CDD4 files: one hit at one velocity, no rim shots). The method and results: `claude/modalis-roto-toms-prototype.md` in the project. In short:
+- **Head:** glide removed by time-warping, modes by subband ESPRIT, amplitudes by ridge-regularised least squares, 96 modes; the residual as the noise bands and a contact burst (no recorded audio); band-matched through the prototype engine over 0-600 ms (median band error 1.2 / 1.0 / 0.8 dB). Then the ring 1.6x longer on every head mode (Kris, 2026-12-11, choice C of three).
+- **Velocity:** layers 1, .75, .5, .25, 0 derived from the one hit: glide x v^2, overtones -3 dB/octave above twice the main mode x (1 - v), the burst softer, duller and slower.
+- **Rim shot (modelled):** the head struck at r 0.9, plus Tom 1's hoop ring and crack moved to each rim's size (f x (10/D)^2); no shell partials; level and attack set against the head as on Tom 1.
+- **No shell, wood hoops or calftone heads.** Native sizes 8", 10", 12" (`CATALOG_IN`); rods 5, 6, 6 (`ROTO_LUGS`, Lug Detune's pattern).
+- **Tune:** `Drum::setTune` clamps at +/-6 semitones (was 4) for their octave; the other drums' setting stops at +/-4, so nothing else changes. Over -6 .. +6 the head's main mode tracks within 0.6 semitone of the octave (`modalis_hosttest checks`).
+- Port check (`tools/ref_check.py`): with them, C++ vs Python -127 dB.
 
 ## Model note
 

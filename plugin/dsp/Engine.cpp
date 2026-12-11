@@ -265,9 +265,10 @@ void Drum::renderOneShot(double* out, int n)
     oneShotLeft_ -= n;
 }
 
+// the plugin's Tune: -4 .. +4 semitones, the roto-toms -6 .. +6 (Kris, 2026-12-11; KitMap.h tuneRangeSt)
 void Drum::setTune(double semi)
 {
-    const double t = std::pow(2.0, clampd(semi, -4, 4) / 12.0);
+    const double t = std::pow(2.0, clampd(semi, -6, 6) / 12.0);
     if (t != tune_) { tune_ = t; polesDirty_ = true; magDirty_ = true; tuneDecay_ = tunePhysics_ ? std::pow(t, decayN_) : 1.0; }
 }
 void Drum::setLugDetune(double x)

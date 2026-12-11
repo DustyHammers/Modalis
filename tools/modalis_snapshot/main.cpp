@@ -160,6 +160,41 @@ int main (int argc, char** argv)
         std::printf ("  %s: still %.1f ms, moving frame %.1f ms\n", what, v->lastStillMs(), v->lastFrameMs());
     };
 
+    // The roto-toms (Kris, 2026-12-11, mockup RT_B): added to the kit, on the DRUM, TUNING, KIT and SETTINGS pages
+    if (argc > 2 && juce::String (argv[2]) == "roto")
+    {
+        auto shot = [&] (const char* name, int page, int d) {
+            auto e = open (page, d);
+            save (*e, dir.getChildFile (name));
+        };
+        const int r8 = processor.addDrum ("roto8"), r10 = processor.addDrum ("roto10"), r12 = processor.addDrum ("roto12");
+        const double xs[] { -44, -30, -14 };
+        const int rs[] { r8, r10, r12 };
+        for (int i = 0; i < 3; ++i)
+        {
+            tympanis::Pose pose;
+            pose.placed = true; pose.x = xs[i]; pose.y = -14 + 3 * i; pose.z = 36 - 1.5 * i; pose.forward = 12; pose.sideways = 0;
+            processor.setDrumPose (rs[i], pose);
+        }
+        shot ("roto-drum-8.png", Content::drumPage, r8);
+        shot ("roto-drum-10.png", Content::drumPage, r10);
+        shot ("roto-drum-12.png", Content::drumPage, r12);
+        shot ("roto-tuning-10.png", Content::tuningPage, r10);
+        shot ("roto-kit.png", Content::kitPage, r10);
+        {
+            auto e = open (Content::kitPage, r10);
+            e->content().setEditingForTest (true, false);
+            e->content().openAddMenuForTest();
+            save (*e, dir.getChildFile ("roto-edit-add.png"));
+        }
+        {
+            auto e = open (Content::settingsPage, r10);
+            e->content().setSettingsScrollForTest (10000);
+            save (*e, dir.getChildFile ("roto-settings-bottom.png"));
+        }
+        return 0;
+    }
+
     // The kit builder: kits other than the default (MODALIS_SNAPSHOT=kit-builder: these only)
     if (argc > 2 && juce::String (argv[2]) == "kit-builder")
     {
