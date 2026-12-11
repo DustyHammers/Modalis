@@ -20,7 +20,7 @@
 namespace tympanis
 {
 
-constexpr int kNumKitCymbals = 10;
+constexpr int kNumKitCymbals = 12; // 12 (the kit builder, Kris 2026-12-10; 10 before)
 constexpr int kCymbalRows = cymbalis::kNumSlots; // BELL, BOW, EDGE, BELL2, BOW2, RIM
 
 struct KitCymbalInfo
@@ -48,6 +48,8 @@ constexpr std::array<KitCymbalInfo, kNumKitCymbals> kKitCymbals { {
     { "cymbal8", "crash18", true, 10 },
     { "cymbal9", "hihat", true, 10 },
     { "cymbal10", nullptr, false, cymbalis::kDefaultMidiChannel },
+    { "cymbal11", nullptr, false, cymbalis::kDefaultMidiChannel },
+    { "cymbal12", nullptr, false, cymbalis::kDefaultMidiChannel },
 } };
 
 // A kit cymbal's default note for a row of a preset's note set (Kris, 2026-12-10, General MIDI on

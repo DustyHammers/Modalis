@@ -160,6 +160,189 @@ int main (int argc, char** argv)
         std::printf ("  %s: still %.1f ms, moving frame %.1f ms\n", what, v->lastStillMs(), v->lastFrameMs());
     };
 
+    // The kit builder: kits other than the default (MODALIS_SNAPSHOT=kit-builder: these only)
+    if (argc > 2 && juce::String (argv[2]) == "kit-builder")
+    {
+        auto shot = [&] (const char* name, int page, int d) {
+            auto e = open (page, d);
+            save (*e, dir.getChildFile (name));
+        };
+        processor.replaceDrum (drumOf ("tom1"), "tom8");
+        processor.replaceDrum (drumOf ("tom5"), "floor12");
+        shot ("kb-kit-replaced.png", Content::kitPage, drumOf ("tom1"));
+        shot ("kb-drum-tom8.png", Content::drumPage, drumOf ("tom1"));
+        shot ("kb-tuning-floor12.png", Content::tuningPage, drumOf ("tom5"));
+        processor.resetKit();
+        processor.removeDrum (drumOf ("kick1"));
+        shot ("kb-kit-one-kick.png", Content::kitPage, drumOf ("kick2"));
+        processor.resetKit();
+        const int a8 = processor.addDrum ("tom8");
+        const int dup = processor.duplicateDrum (drumOf ("tom3"));
+        processor.addDrum ("floor14");
+        tympanis::Pose pose;
+        pose.placed = true; pose.x = -40; pose.y = 10; pose.z = 40; pose.forward = 30; pose.sideways = 10;
+        processor.setDrumPose (a8, pose);
+        shot ("kb-kit-added.png", Content::kitPage, dup);
+        shot ("kb-drum-dup.png", Content::drumPage, dup);
+        shot ("kb-settings-18.png", Content::settingsPage, a8);
+        {
+            auto e = open (Content::settingsPage, a8);
+            e->content().setSettingsScrollForTest (10000);
+            save (*e, dir.getChildFile ("kb-settings-18-bottom.png"));
+        }
+        processor.resetKit();
+        // the edit mode (mockups KB_B, KB_C, KB_D)
+        for (const bool above : { false, true })
+        {
+            auto e = open (Content::kitPage, drumOf ("tom3"));
+            e->content().setEditingForTest (true, above);
+            save (*e, dir.getChildFile (above ? "kb-edit-above.png" : "kb-edit-behind.png"));
+            if (! above)
+            {
+                e->content().openAddMenuForTest();
+                save (*e, dir.getChildFile ("kb-edit-add.png"));
+            }
+        }
+        {
+            // COMMAND-A: the whole kit selected and moved 10" left on the floor
+            auto e = open (Content::kitPage, drumOf ("snare1"));
+            auto& c = e->content();
+            c.setEditingForTest (true, true);
+            c.selectAllForTest();
+            c.refreshForTest();
+            save (*e, dir.getChildFile ("kb-all-selected-above.png"));
+            c.editDragForTest (-10, 0, 0, 0);
+            c.refreshForTest();
+            save (*e, dir.getChildFile ("kb-all-moved-above.png"));
+            c.setEditingForTest (true, false);
+            c.selectAllForTest();
+            save (*e, dir.getChildFile ("kb-all-moved-behind.png"));
+            processor.resetKit();
+            for (int k = 0; k < tympanis::kNumKitCymbals; ++k)
+            {
+                processor.setKitCymbalPose (k, {});
+                processor.setHatPedalPose (k, {});
+            }
+        }
+        {
+            // SHIFT-click Toms 2, 3 and 4 together (mockup KB_F); the group moved 4" back and swung 20 degrees,
+            // then tilted 5 more toward the drummer; Tom 3 SHIFT-clicked out again
+            auto e = open (Content::kitPage, drumOf ("tom2"));
+            auto& c = e->content();
+            c.setEditingForTest (true, false);
+            c.clickForTest (0, drumOf ("tom2"), false);
+            c.clickForTest (0, drumOf ("tom3"), true);
+            c.clickForTest (0, drumOf ("tom4"), true);
+            c.refreshForTest();
+            save (*e, dir.getChildFile ("kb-multi-selected.png"));
+            c.editDragForTest (0, 4, 0, 20, 5, 0);
+            c.refreshForTest();
+            save (*e, dir.getChildFile ("kb-multi-moved.png"));
+            c.setEditingForTest (true, true);
+            save (*e, dir.getChildFile ("kb-multi-moved-above.png"));
+            c.clickForTest (0, drumOf ("tom3"), true);
+            c.refreshForTest();
+            save (*e, dir.getChildFile ("kb-multi-tom3-out-above.png"));
+            processor.resetKit();
+        }
+        {
+            // the Snare moved 6" right and 4" back, tilted and turned: the hats stay as they are
+            auto e = open (Content::kitPage, drumOf ("snare1"));
+            auto& c = e->content();
+            c.setEditingForTest (true, false);
+            c.refreshForTest();
+            save (*e, dir.getChildFile ("kb-edit-snare-before.png"));
+            c.editDragForTest (6, 4, 0, 30, 10, 8);
+            c.refreshForTest();
+            save (*e, dir.getChildFile ("kb-edit-snare-after.png"));
+            processor.resetKit();
+        }
+        {
+            // the 18" crash (kit cymbal 8) selected: moved 6" right, raised 4", tilted 15 toward the drummer and
+            // 10 to the right by the handles, turned 40
+            auto e = open (Content::kitPage, drumOf ("tom3"));
+            auto& c = e->content();
+            c.setEditingForTest (true, false);
+            c.showKitCymbal (7, true);
+            c.refreshForTest();
+            save (*e, dir.getChildFile ("kb-edit-cymbal-before.png"));
+            c.editDragForTest (6, 0, 4, 40, 15, 10);
+            c.refreshForTest();
+            save (*e, dir.getChildFile ("kb-edit-cymbal-after.png"));
+            c.setEditingForTest (true, true);
+            save (*e, dir.getChildFile ("kb-edit-cymbal-above.png"));
+            processor.setKitCymbalPose (7, {});
+        }
+        {
+            // Tom 3 tilted 10 degrees more toward the drummer and 15 to the right by its handles; the hi-hat
+            // pedal moved on its own and turned
+            auto e = open (Content::kitPage, drumOf ("tom3"));
+            auto& c = e->content();
+            c.setEditingForTest (true, false);
+            save (*e, dir.getChildFile ("kb-edit-tilt-before.png"));
+            c.editDragForTest (0, 0, 0, 0, 10, 15);
+            c.refreshForTest();
+            save (*e, dir.getChildFile ("kb-edit-tilt-after.png"));
+            c.selectHatPedalForTest (8);
+            c.editDragForTest (-6, 4, 0, 25);
+            c.refreshForTest();
+            save (*e, dir.getChildFile ("kb-edit-pedal-behind.png"));
+            c.setEditingForTest (true, true);
+            save (*e, dir.getChildFile ("kb-edit-pedal-above.png"));
+            processor.resetKit();
+            processor.setHatPedalPose (8, {});
+        }
+        {
+            // the hats moved 8" left and 10" toward the drummer and turned 30 degrees: their pedal goes with them
+            tympanis::ui::wire::KitPose q;
+            tympanis::ui::wire::drawnCymbalPose (8, q);
+            tympanis::Pose hp;
+            hp.placed = true; hp.x = q.x - 8; hp.y = q.y - 10; hp.z = q.z; hp.forward = q.forward; hp.sideways = q.sideways; hp.turn = q.turn + 30;
+            processor.setKitCymbalPose (8, hp);
+            auto e = open (Content::kitPage, drumOf ("snare1"));
+            e->content().setEditingForTest (true, false);
+            save (*e, dir.getChildFile ("kb-edit-hats-behind.png"));
+            e->content().setEditingForTest (true, true);
+            save (*e, dir.getChildFile ("kb-edit-hats-above.png"));
+            processor.setKitCymbalPose (8, {});
+        }
+        {
+            // Kick 1 moved 8" left and 6" back, turned 25 degrees
+            auto e = open (Content::kitPage, drumOf ("kick1"));
+            auto& c = e->content();
+            c.setEditingForTest (true, false);
+            c.editDragForTest (-8, 6, 0, 25);
+            c.refreshForTest();
+            save (*e, dir.getChildFile ("kb-edit-kick-behind.png"));
+            c.setEditingForTest (true, true);
+            save (*e, dir.getChildFile ("kb-edit-kick-above.png"));
+            processor.resetKit();
+        }
+        {
+            // Tom 3 moved 10" right and turned; an 8" rack tom added; Tom 2 duplicated; the 16" crash's twin added
+            auto e = open (Content::kitPage, drumOf ("tom3"));
+            auto& c = e->content();
+            c.setEditingForTest (true, false);
+            c.editDragForTest (10, -4, 2, 30);
+            c.refreshForTest();
+            c.addEntryForTest (10);
+            c.refreshForTest();
+            processor.setSelectedDrum (drumOf ("tom2"));
+            c.refreshForTest();
+            c.addCymbalForTest (6);
+            c.refreshForTest();
+            save (*e, dir.getChildFile ("kb-edit-changed-behind.png"));
+            c.setEditingForTest (true, true);
+            save (*e, dir.getChildFile ("kb-edit-changed-above.png"));
+            c.deleteForTest();
+            c.refreshForTest();
+            c.setEditingForTest (false, false);
+            save (*e, dir.getChildFile ("kb-edit-done.png"));
+            std::printf ("kit now: %d drums\n", processor.drumCount());
+        }
+        return failures == 0 ? 0 : 1;
+    }
+
     // The KIT page's cymbals (docs/UI.md, "The KIT page's cymbals")
     {
         namespace wire = tympanis::ui::wire;
@@ -336,7 +519,7 @@ int main (int argc, char** argv)
         {
             // the bass drums' Beater Height (Kris, 2026-11-29): Kick 1 hit at the default height
             // and lowered 2" (its head lit where the beater lands); the DRUM page's knob
-            auto* bh = processor.params.getParameter ("kick1_beater_height");
+            auto* bh = processor.parameter ("kick1_beater_height");
             for (const float drop : { 0.0f, 2.0f })
             {
                 bh->setValueNotifyingHost (bh->convertTo0to1 (-drop));
@@ -389,7 +572,7 @@ int main (int argc, char** argv)
         save (*e, dir.getChildFile ("tuning-snare1.png"));
     }
     {
-        auto* sw = processor.params.getParameter ("snare1_snares");
+        auto* sw = processor.parameter ("snare1_snares");
         sw->setValueNotifyingHost (0.0f);
         auto e = open (Content::tuningPage, drumOf ("snare1"));
         save (*e, dir.getChildFile ("tuning-snare1-off.png"));
@@ -406,7 +589,7 @@ int main (int argc, char** argv)
     }
     {
         // the Snare's HOOPS switch on WOOD: maple wood hoops on every page
-        auto* wh = processor.params.getParameter ("snare1_hoops");
+        auto* wh = processor.parameter ("snare1_hoops");
         wh->setValueNotifyingHost (1.0f);
         const std::pair<int, const char*> shots[] = { { Content::tuningPage, "tuning-snare1-wood.png" }, { Content::drumPage, "drum-snare1-wood.png" },
                                                       { Content::kitPage, "kit-snare1-wood.png" } };
@@ -421,7 +604,7 @@ int main (int argc, char** argv)
         // the toms' HOOPS on PURPLEHEART (and the Snare's on WOOD): segmented purpleheart hoops on every page
         std::vector<juce::RangedAudioParameter*> set;
         for (const char* k : { "snare1", "tom1", "tom2", "tom3", "tom4", "tom5", "tom6" })
-            if (auto* q = processor.params.getParameter (juce::String (k) + "_hoops"))
+            if (auto* q = processor.parameter (juce::String (k) + "_hoops"))
             {
                 q->setValueNotifyingHost (1.0f);
                 set.push_back (q);
@@ -446,8 +629,8 @@ int main (int argc, char** argv)
         {
             const juce::String key (info.key);
             if (key.startsWith ("tom") || key.startsWith ("kick") || key == "snare1")
-                if (auto* q = processor.params.getParameter (key + "_heads")) set.push_back (q);
-            if (auto* q = processor.params.getParameter (key + "_beater")) set.push_back (q);
+                if (auto* q = processor.parameter (key + "_heads")) set.push_back (q);
+            if (auto* q = processor.parameter (key + "_beater")) set.push_back (q);
         }
         for (auto* q : set) q->setValueNotifyingHost (1.0f);
         const std::tuple<int, const char*, const char*> shots[] = { { Content::kitPage, "kick1", "kit-calftone.png" },
@@ -464,8 +647,8 @@ int main (int argc, char** argv)
     }
     {
         // the Snare's SIZE at PICCOLO (14 x 3", its own lugs), with HOOPS on WOOD: greyed, and drawn die-cast
-        auto* sz = processor.params.getParameter ("snare1_size");
-        auto* wh = processor.params.getParameter ("snare1_hoops");
+        auto* sz = processor.parameter ("snare1_size");
+        auto* wh = processor.parameter ("snare1_hoops");
         sz->setValueNotifyingHost (1.0f);
         wh->setValueNotifyingHost (1.0f);
         const std::pair<int, const char*> shots[] = { { Content::tuningPage, "tuning-snare1-piccolo.png" }, { Content::drumPage, "drum-snare1-piccolo.png" },
@@ -481,7 +664,7 @@ int main (int argc, char** argv)
     {
         // Size (the shell's depth) on Toms 1-4 at its lowest: the drawings follow it
         for (int d = drumOf ("tom1"); d <= drumOf ("tom4"); ++d)
-            if (auto* p = processor.params.getParameter (juce::String (tympanis::kDrums[(size_t) d].key) + "_size"))
+            if (auto* p = processor.parameter (juce::String (tympanis::kDrums[(size_t) d].key) + "_size"))
                 p->setValueNotifyingHost (0.0f);
         const std::pair<int, const char*> shots[] = { { Content::kitPage, "kit-toms-shallow.png" }, { Content::drumPage, "drum-tom1-shallow.png" },
                                                        { Content::tuningPage, "tuning-tom1-shallow.png" } };
@@ -492,7 +675,7 @@ int main (int argc, char** argv)
             save (*e, dir.getChildFile (name));
         }
         for (int d = drumOf ("tom1"); d <= drumOf ("tom4"); ++d)
-            if (auto* p = processor.params.getParameter (juce::String (tympanis::kDrums[(size_t) d].key) + "_size"))
+            if (auto* p = processor.parameter (juce::String (tympanis::kDrums[(size_t) d].key) + "_size"))
                 p->setValueNotifyingHost (p->getDefaultValue());
     }
     {
@@ -532,14 +715,14 @@ int main (int argc, char** argv)
             save (*c, dir.getChildFile ("cymbal-960.png"));
         }
         // scrolled to VELOCITY (Tom 3 at 70 %), then part way
-        processor.params.getParameter ("tom3_vel_sens")->setValueNotifyingHost (0.7f);
+        processor.parameter ("tom3_vel_sens")->setValueNotifyingHost (0.7f);
         e->content().setSettingsScroll (e->content().settingsScrollMax());
         save (*e, dir.getChildFile ("settings-velocity.png"));
         e->content().setSettingsScroll (263);
         save (*e, dir.getChildFile ("settings-scroll-mid.png"));
         e->content().setSettingsScroll (0);
         for (auto* id : { "tom3_vel_sens" })
-            processor.params.getParameter (id)->setValueNotifyingHost (processor.params.getParameter (id)->getDefaultValue());
+            processor.parameter (id)->setValueNotifyingHost (processor.parameter (id)->getDefaultValue());
         // the MIDI MAP: a grid note menu open (the Snare's rim shot), the PRESET list
         for (int r = 0; r < (int) tympanis::kRows.size(); ++r)
             if (juce::String (tympanis::kRows[(size_t) r].id) == "snare1_rim")
@@ -739,7 +922,7 @@ int main (int argc, char** argv)
     {
         // the bass drums at 18" (Kris, 2026-12-06): Kick 1's DRUM and TUNING pages, the KIT page with both, then
         // Kick 2 alone (kit 2's); Floor Tom 1 at 8"
-        auto set = [&processor] (const char* id, float v) { processor.params.getParameter (id)->setValueNotifyingHost (v); };
+        auto set = [&processor] (const char* id, float v) { processor.parameter (id)->setValueNotifyingHost (v); };
         set ("kick1_size", 1.0f);
         set ("kick2_size", 1.0f);
         { auto e = open (Content::drumPage, drumOf ("kick1")); e->content().refresh(); save (*e, dir.getChildFile ("drum-kick1-18.png")); }
@@ -749,10 +932,10 @@ int main (int argc, char** argv)
         { auto e = open (Content::kitPage, drumOf ("tom3")); e->content().refresh(); save (*e, dir.getChildFile ("kit-kick2-18.png")); }
         set ("kick2_size", 0.0f);
         // Floor Tom 1 at 8" (its SIZE's new bottom)
-        set ("tom5_size", processor.params.getParameter ("tom5_size")->convertTo0to1 (8.0f));
+        set ("tom5_size", processor.parameter ("tom5_size")->convertTo0to1 (8.0f));
         { auto e = open (Content::tuningPage, drumOf ("tom5")); e->content().refresh(); save (*e, dir.getChildFile ("tuning-floortom1-8.png")); }
         { auto e = open (Content::kitPage, drumOf ("tom5")); e->content().refresh(); save (*e, dir.getChildFile ("kit-floortom1-8.png")); }
-        set ("tom5_size", processor.params.getParameter ("tom5_size")->getDefaultValue());
+        set ("tom5_size", processor.parameter ("tom5_size")->getDefaultValue());
     }
     return failures == 0 ? 0 : 1;
 }

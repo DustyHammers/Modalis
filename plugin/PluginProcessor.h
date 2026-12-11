@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CymbalOutput.h"
+#include "DrumSettings.h"
 #include "KitCymbals.h"
 #include "KitMap.h"
 #include "VelocityMap.h"
@@ -18,6 +19,9 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <deque>
+#include <mutex>
+#include <string>
 #include <memory>
 #include <vector>
 
@@ -62,7 +66,7 @@ public:
     void setMidiChannel(int ch);
     int getDrumChannel(int drum) const { return drumChannels[(size_t) drum].load(); }
     void setDrumChannel(int drum, int ch);
-    int getRowNote(int row) const { return rowNotes[(size_t) row].load(); }
+    int getRowNote(int row) const { return rowNote((size_t) row).load(); }
     void setRowNote(int row, int note);
 
     // MIDI map files (JSON text, version 2; docs/PLUGIN.md "MIDI maps"): the whole kit's MIDI. The
@@ -75,7 +79,8 @@ public:
     // name; mapModified is true when the map now differs from the one loaded or saved under that name.
     juce::String mapToJson() const;
     bool applyMapJson(const juce::String& json);
-    static juce::String generalMidiJson();
+    static juce::String generalMidiJson();                  // the default kit's
+    juce::String generalMidiJsonNow() const;                 // the kit's as it is (added drums too)
     void useGeneralMidi();                                   // the drums' notes on channel 10, the kit cymbals' default MIDI; named General MIDI
     bool saveMapFile(const juce::File& f);                   // and names the map after it
     bool loadMapFile(const juce::File& f);
@@ -179,7 +184,7 @@ public:
     int drumFinish() const noexcept { return uiFinish.load(); }
     void setDrumFinish(int f) noexcept { uiFinish.store(juce::jlimit(0, 3, f)); }
     int selectedDrum() const noexcept { return uiDrum.load(); }
-    void setSelectedDrum(int d) noexcept { uiDrum.store(juce::jlimit(0, (int) tympanis::kDrums.size() - 1, d)); }
+    void setSelectedDrum(int d) noexcept { if (drumActive(d)) uiDrum.store(d); }
     // The selected kit cymbal (the CYMBAL tab's; kit cymbal 1 at first), saved with the session as the
     // drum is. A kit cymbal without a preset is never selected: setting one does nothing, and when the
     // selected one has none (a session's) the first with a preset is selected.
@@ -188,10 +193,54 @@ public:
     juce::Point<int> editorSize() const noexcept { return { editorWidth.load(), editorHeight.load() }; }
     void setEditorSize(int w, int h) noexcept { editorWidth.store(w); editorHeight.store(h); }
 
+    // The kit's drums (the kit builder, Kris 2026-12-10; claude/modalis-kit-builder-design.md): up to
+    // kMaxDrums slots; a drum index is a slot, 0 .. kMaxDrums - 1, and an inactive slot is no drum.
+    // The default kit is the 15 drums of kDrums in slots 0 .. 14, each with its own key as its id
+    // (so every id, row, map and session matches). A drum's info is its type's, with the slot's key
+    // and name and its engine drums (indices into the engine kit). The rows are the active slots'
+    // (head, rim shot, side stick as their types have them), in slot order. Changing the drums
+    // (add, remove, replace, duplicate, a session, resetKit) builds a new engine kit off the audio
+    // thread and swaps it in between blocks. Message thread.
+    bool drumActive(int d) const noexcept { return d >= 0 && d < tympanis::kMaxDrums && slotActive[(size_t) d]; }
+    const tympanis::DrumInfo& drumInfo(int d) const { return slots[(size_t) d]; }
+    int drumCount() const;
+    std::vector<int> activeDrumIndices() const;
+    const std::vector<tympanis::NoteRow>& rows() const noexcept { return rowsNow; }
+    int addDrum(const juce::String& typeKey, const juce::String& name = {});   // its slot, or -1 (the kit is full, or no such type)
+    bool removeDrum(int d);
+    bool replaceDrum(int d, const juce::String& typeKey);     // another type in its place: its key, name and MIDI channel kept
+    int duplicateDrum(int d);                                 // a drum of its type with its settings; -1 when full
+    void resetKit();                                          // the default kit, every setting at its default
+    int kitVersion() const noexcept { return kitVersionNow.load(); }   // counts changes to the drums and poses (the editor follows)
+    // Where each drum and kit cymbal stands (Pose; not placed: the default place). Message thread.
+    tympanis::Pose drumPose(int d) const { return d >= 0 && d < tympanis::kMaxDrums ? drumPoses[(size_t) d] : tympanis::Pose {}; }
+    void setDrumPose(int d, const tympanis::Pose& p);
+    tympanis::Pose kitCymbalPose(int k) const { return k >= 0 && k < tympanis::kNumKitCymbals ? cymbalPoses[(size_t) k] : tympanis::Pose {}; }
+    void setKitCymbalPose(int k, const tympanis::Pose& p);
+    // A hi-hat kit cymbal's pedal placed on its own (x, y and turn as its heading; not placed: it goes with
+    // its hats). Saved with the kit cymbal.
+    tympanis::Pose hatPedalPose(int k) const { return k >= 0 && k < tympanis::kNumKitCymbals ? hatPedalPoses[(size_t) k] : tympanis::Pose {}; }
+    void setHatPedalPose(int k, const tympanis::Pose& p);
+    // The kit file (SAVE KIT, LOAD KIT): JSON "Modalis kit", version 1. The kit as the session has it:
+    // the drums (types, keys, names, settings, poses), the Snare Buzz, the MIDI (map, channels, notes),
+    // the velocity maps, the kit cymbals (presets, settings, MIDI, poses) and the finish. Not in it: the
+    // Main Volume, the editor's page and size. Loading keeps those.
+    juce::String kitFileJson() const;
+    bool loadKitJson(const juce::String& json);               // false: not a Modalis kit (nothing changed)
+    bool saveKitFile(const juce::File& f) const;
+    bool loadKitFile(const juce::File& f);
+
     bool isKitLoaded() const { return kitLoaded; }
     const juce::String& getLoadError() const { return loadError; }
 
+    // The host parameters: Main Volume and Snare Buzz only (Kris, 2026-12-10).
     juce::AudioProcessorValueTreeState params;
+    // A setting by id: a host parameter (main_volume, snare_buzz) or a drum's (`<drum key>_<setting>`,
+    // DrumSettings.h; not the host's). parameterRaw: its value as the audio thread reads it. Null: none.
+    juce::RangedAudioParameter* parameter(const juce::String& id) const;
+    std::atomic<float>* parameterRaw(const juce::String& id) const;
+    // every drum setting, drum by drum (sessions, the editor's resets)
+    const std::vector<juce::RangedAudioParameter*>& drumSettingList() const noexcept { return drumSettings.all(); }
 
     // Fixed output gain under the Main Volume parameter: 0.4 (Kris, 2026-11-24: about Cymbalis's
     // loudness; was 0.2). Full-velocity head hits peak near 1.0 in engine units, about -8 dBFS out
@@ -225,10 +274,37 @@ public:
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    tympanis::DrumSettings drumSettings;
+    void makeSlotSettings(size_t d);                  // slot d's settings, for its type, under its key
+    void bindSlot(size_t d);                          // drumParams[d] from its settings
+    juce::String pid(size_t d, const char* what) const { return juce::String(slots[d].key) + "_" + what; }
+    std::vector<tympanis::DrumInfo> activeDrums() const;
+    int rimRow(int d) const;                          // drum d's rim shot row, or -1
+    void configureKit(tympanis::Kit& kk);             // the engine kit's fixed settings for its drums
+    void defaultSlots();                              // the default kit's 15 slots (no engine kit built)
+    void setSlot(size_t d, const tympanis::DrumInfo& type, const juce::String& key, const juce::String& name);
+    void rebuildKit();                                // a new engine kit and rows for the slots; swapped in
+    juce::String freeKey() const;
+    int freeNote(int channel) const;
+    std::array<tympanis::DrumInfo, tympanis::kMaxDrums> slots {};
+    std::array<bool, tympanis::kMaxDrums> slotActive {};
+    std::array<std::string, tympanis::kMaxDrums> slotKey, slotName, slotType;
+    std::vector<tympanis::NoteRow> rowsNow;
+    std::deque<std::string> rowText;                  // the rows' ids and names (stable addresses)
+    std::mutex structureLock;                         // held by processBlock (try) and by the swap
+    std::atomic<int> kitVersionNow { 0 };
+    std::array<tympanis::Pose, tympanis::kMaxDrums> drumPoses {};
+    std::array<tympanis::Pose, tympanis::kNumKitCymbals> cymbalPoses {};
+    std::array<tympanis::Pose, tympanis::kNumKitCymbals> hatPedalPoses {};
+    juce::ValueTree stateTree() const;                        // the session's state (getStateInformation)
+    void applyStateTree(const juce::ValueTree& root);         // a session's state (setStateInformation)
+    double preparedRate = 0;
+    bool buildingKit = false;
+    int preparedBlock = 0;
     void applyParameters();
 
     std::unique_ptr<tympanis::KitData> kitData;
-    tympanis::Kit kit;
+    std::unique_ptr<tympanis::Kit> kit;   // swapped whole when the kit's drums change (rebuildKit)
     dhpool::JobPool renderPool;       // the drums' pool: only with setRenderThreadsForTesting
     int testThreads = 1, testTimingSamples = 0;
     bool kitLoaded = false;
@@ -256,7 +332,7 @@ private:
         bool kick18 = false;                       // a bass drum's Size at 18", as last applied
         float last[13] {};                         // tune, lug, decay, strike, size, wire tension, shell, hoops, snares, beater height, hit variation, heads, beater as last applied
     };
-    std::array<DrumParams, tympanis::kDrums.size()> drumParams {};
+    std::array<DrumParams, tympanis::kMaxDrums> drumParams {};
 
     // The velocity maps (message thread, under velMapLock) and, for the audio thread, their curves
     // at each velocity 1 .. 127: the strength (0 .. 1, before Velocity Sensitivity), the strike
@@ -269,22 +345,26 @@ private:
         std::atomic<bool> strengthOn { false }, strikeOn { false };
         std::atomic<int> rimFrom { 0 };
     };
-    std::array<tympanis::VelocityMap, tympanis::kDrums.size()> velMaps {};
-    std::array<VelTables, tympanis::kDrums.size()> velTables {};
+    std::array<tympanis::VelocityMap, tympanis::kMaxDrums> velMaps {};
+    std::array<VelTables, tympanis::kMaxDrums> velTables {};
     juce::CriticalSection velMapLock;
     std::atomic<int> velMapVersion { 0 };
     std::atomic<float>* buzzParam = nullptr;
     std::atomic<float>* mainParam = nullptr;
     float lastBuzz = -1;
-    void applyRowTrims(int drum, double shell);
+    void applyRowTrims(tympanis::Kit& kk, int drum, double shell);
 
     std::atomic<int> midiChannel { tympanis::kDefaultMidiChannel };
-    std::array<std::atomic<int>, tympanis::kDrums.size()> drumChannels {};
+    std::array<std::atomic<int>, tympanis::kMaxDrums> drumChannels {};
     void clearClashes(int keepRow);                          // other rows with keepRow's note on its channel: none
     // the map's name, file and its text when loaded or saved (message thread only)
     juce::String mapNameNow { "General MIDI" }, mapBase;
     juce::File mapFileNow;
-    std::array<std::atomic<int>, tympanis::kRows.size()> rowNotes {};
+    // each slot's rows' notes, by slot and art (Art: head, rim shot, side stick); rowNote(r): row r's
+    std::array<std::atomic<int>, tympanis::kMaxDrums * tympanis::kArtsPerDrum> slotNotes {};
+    std::array<int, tympanis::kMaxDrums * tympanis::kArtsPerDrum> slotDefaultNotes {};   // RESET DEFAULT's (the rows' defaultNote)
+    std::atomic<int>& rowNote(size_t r) { return slotNotes[(size_t) (rowsNow[r].drum * tympanis::kArtsPerDrum + (int) rowsNow[r].art)]; }
+    const std::atomic<int>& rowNote(size_t r) const { return slotNotes[(size_t) (rowsNow[r].drum * tympanis::kArtsPerDrum + (int) rowsNow[r].art)]; }
     std::atomic<int> learnRow { -1 };
 
     // The kit cymbals. The audio thread calls an instrument while its kit cymbal is on (playing) and,

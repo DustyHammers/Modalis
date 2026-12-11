@@ -10,6 +10,7 @@
 
 #include <array>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace tympanis::ui::wire
@@ -199,8 +200,31 @@ double pedalSwing (double secondsSinceHit);
 
 // ---- The drums of the plugin (KitMap.h order) as drawn on the DRUM and TUNING pages, and the kit.
 
-// The plugin's drums (KitMap.h kDrums.size(); the editor checks they agree).
-constexpr int kDrumCount = 15;
+// The default kit's drums (KitMap.h kDrums.size(); the editor checks they agree), and the kit's slots
+// (KitMap.h kMaxDrums: a drum index is a slot; the kit builder, 2026-12-10).
+constexpr int kDefaultDrumCount = 15;
+constexpr int kDrumCount = 24;
+
+// Where a drum or kit cymbal stands (KitMap.h Pose): its position (inches; a drum's batter head's
+// centre) and its angles (degrees): tilted forward (toward the drummer) from level, then sideways (to
+// the right), then turned about the vertical.
+struct KitPose
+{
+    double x = 0, y = 0, z = 0, forward = 0, sideways = 0, turn = 0;
+};
+// A slot of the kit as the editor draws it: its type (a KitMap.h type key), its key, and its pose when
+// placed (not placed: the default kit's place for its key, a lone bass drum straight ahead right of the
+// snare as in the Kit 2 renders, or else a spot in front).
+struct KitSlot
+{
+    bool active = false;
+    std::string type, key;
+    bool placed = false;
+    KitPose pose;
+};
+// The kit drawn (the DRUM, TUNING and KIT pages; kitLayout). Message thread. Until set: the default kit.
+void setKit (const std::vector<KitSlot>& slots);
+bool slotActive (int drum);
 
 struct DrumLook
 {
@@ -250,7 +274,20 @@ const std::vector<KitItem>& kitLayout();
 // stays at playing height and its bottom moves; Kris, 2026-11-28).
 DrumSpec kitSpec (const KitItem& item, double depthOffIn);
 Camera kitCamera();
+// The camera the kit cymbals' angles were set against (their towardDeg leans toward it; the KIT page's
+// camera until 2026-12-10), kept so the cymbals' angles stay as approved whatever the KIT page's camera.
+Camera kitAimCamera();
+// The KIT page's camera in the kit builder's edit mode, BEHIND (mockup KB_B, approved 2026-12-10): the kit
+// smaller (83 %) and right of the edit panel; the same eye and aim, so every angle is drawn as before.
+Camera kitEditCamera();
+// The default kit's Snare's axis, where it stands in the default kit (the hats' tilt is set from it).
+V3 defaultSnareAxis();
 // The kit item a drum is drawn as, or -1.
 int kitItemForDrum (int drum);
+// A pose's axis (unit), and a spec's pose (turn 0: the axis's tilt as forward, then sideways).
+V3 poseAxis (const KitPose& p);
+KitPose poseOfSpec (const DrumSpec& s);
+// The drum's pose as drawn now (its kit item's).
+KitPose drawnPose (int drum);
 
 } // namespace tympanis::ui::wire

@@ -259,7 +259,7 @@ void WireView::makeCymbalWires()
     cymbalSlots.resize (positions.size());
     for (size_t p = 0; p < positions.size(); ++p)
         if (cymbalSlots[p].preset >= 0 && cymbalSlots[p].wire == nullptr)
-            cymbalSlots[p].wire = std::make_unique<wire::KitCymbalWire> (positions[p], cymbalSlots[p].preset, wire::kitCamera());
+            cymbalSlots[p].wire = std::make_unique<wire::KitCymbalWire> (positions[p], cymbalSlots[p].preset, kitCam());
 }
 
 void WireView::setCymbalOpening (int kitCymbal, float opening)
@@ -506,7 +506,7 @@ void WireView::drawLayer (size_t i, double nowMs, LayerWork& work)
     else
     {
         float x0, y0, x1, y1;
-        wire::drawHiHatPedal (wire::kHiHatPedal, wire::kitCamera(), slot.opening, sel ? 1.0 : 0.0, work.segs, x0, y0, x1, y1);
+        wire::drawHiHatPedal (wire::hiHatPedalPlace (wire::cymbalPositions()[(size_t) it.position]), kitCam(), slot.opening, sel ? 1.0 : 0.0, work.segs, x0, y0, x1, y1);
         drawFine ([&] (wire::Canvas& c) { c.draw (work.segs, false); });
         cv.bloom();
     }
@@ -843,7 +843,7 @@ void WireView::build (float scale)
     items.clear();
     if (mode == Mode::kit)
     {
-        const auto cam = wire::kitCamera();
+        const auto cam = kitCam();
         const auto& layout = wire::kitLayout();
         for (size_t k = 0; k < layout.size(); ++k)
         {
@@ -894,7 +894,7 @@ void WireView::build (float scale)
                 Item ped;
                 ped.kind = ItemKind::hatPedal;
                 ped.position = (int) p;
-                ped.depth = wire::hiHatPedalDepth (wire::kHiHatPedal, cam);
+                ped.depth = wire::hiHatPedalDepth (wire::hiHatPedalPlace (positions[p]), cam);
                 ped.drawnOpening = -1.0;
                 items.push_back (std::move (ped));
             }
@@ -995,7 +995,7 @@ void WireView::build (float scale)
                 for (double o : { 0.0, 1.0 })
                 {
                     float a0, b0, a1, b1;
-                    wire::drawHiHatPedal (wire::kHiHatPedal, wire::kitCamera(), o, 0.0, parts, a0, b0, a1, b1);
+                    wire::drawHiHatPedal (wire::hiHatPedalPlace (wire::cymbalPositions()[(size_t) it.position]), kitCam(), o, 0.0, parts, a0, b0, a1, b1);
                     x0 = std::min (x0, a0);
                     y0 = std::min (y0, b0);
                     x1 = std::max (x1, a1);
@@ -1142,12 +1142,12 @@ void WireView::applySelection()
         spec.snaresOff = snaresOff[(size_t) kit.drum];
         wire::setWoodHoops (spec, woodHoops[(size_t) kit.drum]);
         wire::setHeads (spec, calfHeads[(size_t) kit.drum], feltBeaters[(size_t) kit.drum]);
-        selDrawing = wire::drawDrum (spec, wire::kitCamera(), 1.0, finish);
+        selDrawing = wire::drawDrum (spec, kitCam(), 1.0, finish);
         if (kit.spec.kind == wire::Kind::kick)
         {
             auto ks = wire::kitSpec (kit, 0.0);
             wire::setHeads (ks, calfHeads[(size_t) kit.drum], feltBeaters[(size_t) kit.drum]);
-            wire::addKickPedal (selDrawing, ks, wire::kitCamera(), 1.0, 0.0, wire::PedalParts::fixed);
+            wire::addKickPedal (selDrawing, ks, kitCam(), 1.0, 0.0, wire::PedalParts::fixed);
         }
         selBox = pixelBox (selDrawing.x0, selDrawing.y0, selDrawing.x1, selDrawing.y1, 14.0f);
         if (! selBox.isEmpty())
@@ -1526,6 +1526,29 @@ void WireView::mouseUp (const juce::MouseEvent& e)
 {
     if (mode != Mode::kit || ! e.mouseWasClicked())
         return;
+    if (editCamera && onHatPedalClicked)
+    {
+        // a hi-hat's pedal: within reach of its footboard's middle, on the floor
+        const auto m = e.position + designArea.getPosition().toFloat();
+        for (const auto& q : wire::cymbalPositions())
+        {
+            wire::HiHatPedalPlace hp;
+            if (! q.pedal || cymbalSlots.empty() || ! wire::kitCymbalPedal (q.kitCymbal, hp))
+                continue;
+            bool hats = false;
+            for (size_t s = 0; s < cymbalSlots.size() && s < wire::cymbalPositions().size(); ++s)
+                hats = hats || (wire::cymbalPositions()[s].kitCymbal == q.kitCymbal && cymbalSlots[s].wire != nullptr && cymbalSlots[s].wire->hiHat());
+            if (! hats)
+                continue;
+            const double h = hp.headingDeg * 3.14159265358979 / 180;
+            const auto c = projectKit (hp.x + 6 * std::sin (h), hp.y - 6 * std::cos (h), 1.0);   // the heel toward the drummer, turned right by +
+            if (m.getDistanceFrom (c) < 34.0f)
+            {
+                onHatPedalClicked (q.kitCymbal);
+                return;
+            }
+        }
+    }
     const int i = itemAt (e.position + designArea.getPosition().toFloat());
     if (i < 0)
         return;
@@ -1538,6 +1561,31 @@ void WireView::mouseUp (const juce::MouseEvent& e)
     }
     if (onDrumClicked)
         onDrumClicked (it.drum);
+}
+
+wire::Camera WireView::kitCam() const
+{
+    return editCamera ? wire::kitEditCamera() : wire::kitCamera();
+}
+
+void WireView::setEditCamera (bool on)
+{
+    if (on == editCamera)
+        return;
+    editCamera = on;
+    for (auto& c : cymbalSlots)
+    {
+        c.wire.reset();
+        c.numHits = 0;
+    }
+    needsBuild = true;
+    repaint();
+}
+
+juce::Point<float> WireView::projectKit (double x, double y, double z) const
+{
+    const auto p = kitCam().project ({ x, y, z });
+    return { (float) p.x, (float) p.y };   // the editor's design units
 }
 
 } // namespace tympanis::ui

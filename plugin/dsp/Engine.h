@@ -47,7 +47,10 @@ struct DrumParams
 class Drum
 {
 public:
-    void init(const DrumData* data, const KitData* kit, bool restrikeDamp = true, bool variation = true, int maxBlock = 1024);
+    // salt: added to every seed of its random streams (the noise bands, the bursts, hit variation), so
+    // two drums from one model don't vary in step (the kit builder's duplicates); 0: as the prototype
+    void init(const DrumData* data, const KitData* kit, bool restrikeDamp = true, bool variation = true, int maxBlock = 1024,
+              uint32_t salt = 0);
     void prepare(double sampleRate);
     void reset();
 
@@ -373,6 +376,18 @@ public:
     // chunk: the longest piece rendered in one go (a multiple of 32). The prototype renders each
     // stretch between hits in one call; modalis_render --one-call does the same with a long chunk.
     void init(const KitData* data, bool restrikeDamp = true, bool variation = true, int chunk = kChunk);
+    // The kit builder (plugin only): the kit's drums as a list of instances of the baked models, in
+    // any order, a model any number of times (each instance its own drum: its own ring, settings and,
+    // with a salt, its own random streams). Drum i below is instance i. The list 0 .. N-1, salts 0, is
+    // init (data) exactly.
+    struct Instance
+    {
+        int model = 0;          // index into data->drums
+        uint32_t salt = 0;      // Drum::init's
+    };
+    void init(const KitData* data, const std::vector<Instance>& instances, bool restrikeDamp = true, bool variation = true,
+              int chunk = kChunk);
+    int modelOf(int drum) const { return model_[(size_t) drum]; }
     void prepare(double sampleRate);
     void reset();
 
@@ -488,6 +503,8 @@ private:
 
     const KitData* data_ = nullptr;
     std::vector<Drum> drums_;
+    std::vector<int> model_;   // each drum's model (index into data_->drums)
+    const DrumData& dataOf(int drum) const { return data_->drums[(size_t) model_[(size_t) drum]]; }
     std::vector<Sym> sym_;
     double sr_ = 44100, buzz_ = 0.5;
     int chunk_ = kChunk;

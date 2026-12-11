@@ -31,6 +31,8 @@ class FinishButton;
 class PresetBox;
 class VelocityMapWindow;
 class CymbalTab;
+class PoseBox;
+struct EditTarget;
 
 class Content final : public juce::Component, private juce::Slider::Listener
 {
@@ -60,6 +62,19 @@ public:
     void openCymbalMenuForTest() { openCymbalMenu(); }
     void openDrumMenuForTest() { openDrumMenu(); }
     juce::Component* popupForTest() const { return popup.get(); }
+    void setSettingsScrollForTest (int y) { setSettingsScroll (y); }
+    void setEditingForTest (bool on, bool above) { editAbove = above; setEditing (on); }
+    void openAddMenuForTest() { openAddMenu(); }
+    void editDragForTest (double dx, double dy, double dz, double dt, double df = 0, double ds = 0) { editDragStart(); editDrag (dx, dy, dz, dt, df, ds); }
+    void selectHatPedalForTest (int k) { selectHatPedal (k); }
+    void clickForTest (int kind, int index, bool shift) { shiftForTest = shift; editClick ({ (SelKind) kind, index }); shiftForTest = false; }
+    void deleteSelectedForTest() { editDelete(); }
+    void selectAllForTest() { selectAll(); }
+    void addEntryForTest (int id) { addDrumEntry (id); }
+    void addCymbalForTest (int preset) { addCymbal (preset); }
+    void duplicateForTest() { editDuplicate(); }
+    void deleteForTest() { editDelete(); }
+    void refreshForTest() { refresh(); }
     void setFinish (int finish); // 0 green, 1 natural maple
     // The DRUM page's VELOCITY MAP window (Kris, 2026-12-06): VELOCITY MAP  > opens it in the drum's place
     void setVelocityMapOpen (bool open);
@@ -108,7 +123,7 @@ private:
     // left out, not greyed): the per-drum rows (kDrumTuneSpecs order), HOOPS, HEADS
     std::array<bool, 5> drumRowShown {};
     bool hoopsShown = false, tomHoopsShown = false, headsShown = false, tuningPiccolo = false;
-    std::array<bool, 2> shownKickSmall {};       // the bass drums' Size at 18", as drawn
+    std::array<bool, tympanis::kMaxDrums> shownKickSmall {};   // the bass drums' Size at 18", as drawn
     juce::Rectangle<int> knobLabelArea (int knob) const;
     void showPopup (std::unique_ptr<juce::Component> panel, juce::Rectangle<int> bounds, std::function<void()> onClose);
     void closePopup();
@@ -155,7 +170,7 @@ private:
     // DRUM page
     std::array<KnobSpec, 5> knobSpecs;
     std::array<std::unique_ptr<Knob>, 5> knobs;
-    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, 5> knobAttachments;
+    std::array<std::unique_ptr<juce::SliderParameterAttachment>, 5> knobAttachments;
     int draggingKnob = -1;
     static constexpr int kMaxRows = 3;
     std::array<std::unique_ptr<NoteBox>, kMaxRows> noteBoxes;
@@ -190,9 +205,72 @@ private:
     juce::Rectangle<int> onSettingsPage (const juce::Component& c) const;   // its bounds in this component
     std::unique_ptr<juce::FileChooser> chooser;
     juce::String shownMapText, shownOwnChannels;
-    static int gridRowY (int drum);
+    int gridRowY (int drum) const;
     static int gridCellX (int column);
-    static juce::Rectangle<int> gridCell (int row);
+    juce::Rectangle<int> gridCell (int row) const;
+    // The kit builder: the drums' rows on SETTINGS follow the kit (a drum's place among the active
+    // slots; the VELOCITY band and the page's height below the MIDI MAP's rows).
+    int drumRank (int d) const;
+    int velBandY() const;
+    int velRowY() const;
+    int settingsHeight() const;
+    void buildKitItems();       // the MIDI MAP's note boxes and VELOCITY's sliders for the kit now
+    void kitChanged();          // the processor's kit changed (kitVersion): the drawings, lists and rows
+    void pushKit();             // this editor's kit to the drawings (wire::setKit; shared by every editor)
+    static const void* wireOwner;
+    int shownKitVersion = -1;
+    std::vector<std::string> shownSlotSig;   // the kit's drums as last built (a move alone: the drawings only)
+    std::vector<std::string> slotSignature() const;
+
+    // The kit builder's edit mode (the KIT page; mockups KB_A .. KB_D, approved 2026-12-10)
+    bool editing = false, editAbove = false;
+    std::unique_ptr<FooterButton> editKitButton, doneButton, behindButton, aboveButton, addButton, deleteButton, duplicateButton,
+        saveKitButton, loadKitButton;
+    std::unique_ptr<DropdownBox> editSelBox;
+    std::array<std::unique_ptr<PoseBox>, 6> poseBoxes;
+    std::unique_ptr<juce::Component> planView, handles;
+    tympanis::Pose dragStartPose;
+    juce::String shownCounts;
+    void buildEditMode();
+    void setEditing (bool on);
+    void layoutEdit();
+    void refreshEdit();
+    void paintEditPanel (juce::Graphics& g);
+    int kitCymbalsShown() const;
+    tympanis::Pose selectedPose() const;
+    void setSelectedPose (const tympanis::Pose& p);
+    void editDragStart();
+    void editDrag (double dx, double dy, double dz, double dTurn, double dForward = 0, double dSideways = 0);
+    int editPedal = -1;          // a hi-hat's pedal selected (its kit cymbal), or -1
+    void selectHatPedal (int kitCymbal);
+    // The edit mode's selection (SHIFT-click, mockup KB_F): the one the handles are on (the drum, cymbal
+    // or pedal selected) and the others with it.
+    enum class SelKind { drum, cymbal, pedal };
+    struct Sel
+    {
+        SelKind kind;
+        int index;
+    };
+    std::vector<Sel> extraSel;
+    std::vector<tympanis::Pose> dragStarts;   // the others' poses when the drag started
+    bool shiftForTest = false;
+    Sel leadSel() const;
+    tympanis::Pose poseOf (Sel s) const;
+    void setPoseOf (Sel s, const tympanis::Pose& p);
+    void editClick (Sel s);
+    void selectAll();
+    bool keyPressed (const juce::KeyPress& key) override;
+    EditTarget targetOf (Sel s) const;
+    int addCymbalAt (int preset, const tympanis::Pose& p);
+    void openAddMenu();
+    void addDrumEntry (int id);
+    void addCymbal (int preset);
+    void openEditSelMenu();
+    void replaceWithEntry (int id);
+    void editDelete();
+    void editDuplicate();
+    void saveKit();
+    void loadKit();
     void openPresetMenu();
     void saveMapAs();
     void loadMap();
@@ -231,13 +309,13 @@ private:
     std::function<void()> popupClosed;
 
     // Hits: each row lit until its hit's flash ends (0.25 + 0.25 v seconds).
-    std::array<double, kRows.size()> litUntilMs {};
-    std::array<bool, kRows.size()> lit {};
+    std::array<double, tympanis::kMaxDrums * tympanis::kArtsPerDrum> litUntilMs {};
+    std::array<bool, tympanis::kMaxDrums * tympanis::kArtsPerDrum> lit {};
     int shownChannel = -1;
-    std::array<double, tympanis::kDrums.size()> shownDepthOff {}; // Size on Toms 1-4, inches off the drawn depth
-    std::array<bool, tympanis::kDrums.size()> shownSnaresOff {};  // the SNARES switches off (all on to start)
-    std::array<bool, tympanis::kDrums.size()> shownWoodHoops {};  // HOOPS on wood (the Snare, the toms)
-    std::array<bool, tympanis::kDrums.size()> shownCalf {}, shownFelt {};  // HEADS at CALFTONE, BEATER at FELT
+    std::array<double, tympanis::kMaxDrums> shownDepthOff {}; // Size on Toms 1-4, inches off the drawn depth
+    std::array<bool, tympanis::kMaxDrums> shownSnaresOff {};  // the SNARES switches off (all on to start)
+    std::array<bool, tympanis::kMaxDrums> shownWoodHoops {};  // HOOPS on wood (the Snare, the toms)
+    std::array<bool, tympanis::kMaxDrums> shownCalf {}, shownFelt {};  // HEADS at CALFTONE, BEATER at FELT
     int kitHitDrum = -1; // the KIT page: the drum last played since the last refresh()
     int shownLearn = -1;
     double learnStartMs = 0.0;

@@ -43,7 +43,7 @@ uint32_t crc32(const std::string& s)
 // ------------------------------------------------------------------------------------------------
 // Drum
 
-void Drum::init(const DrumData* data, const KitData* kit, bool restrikeDamp, bool variation, int maxBlock)
+void Drum::init(const DrumData* data, const KitData* kit, bool restrikeDamp, bool variation, int maxBlock, uint32_t salt)
 {
     d_ = data;
     kit_ = kit;
@@ -68,7 +68,7 @@ void Drum::init(const DrumData* data, const KitData* kit, bool restrikeDamp, boo
     bp_.assign(nb, BandPass {});
     bnorm_.assign(nb, 0); env_.assign(nb, 0); nd_.assign(nb, 0); bandfc_.assign(nb, 0); bmul_.assign(nb, 1);
     effEnv_.assign(nb, 0); effR_.assign(nb, 0);
-    noise_.resize((int) nb, 7 + crc32(d_->model));
+    noise_.resize((int) nb, 7 + crc32(d_->model) + salt);
     for (size_t j = 0; j < nb; ++j) bandfc_[j] = std::sqrt(d_->bands[j][0] * d_->bands[j][1]);
     tr_.assign(kMaxTransients, Transient {});
     pulses_.assign(kMaxPulses, Pulse {});
@@ -83,10 +83,10 @@ void Drum::init(const DrumData* data, const KitData* kit, bool restrikeDamp, boo
         }
     bbp_.assign(nbb, BandPass {});
     bbnorm_.assign(nbb, 0);
-    burstNoise_.resize((int) nbb, 11 + crc32(d_->model));
+    burstNoise_.resize((int) nbb, 11 + crc32(d_->model) + salt);
     maxBlock_ = maxBlock;
     benv_.assign(nbb * (size_t) kBurstBlock, 0);
-    vrng_.reseed(crc32(d_->model + ".json"));
+    vrng_.reseed(crc32(d_->model + ".json") + salt);
     useArt(Art::Head);
     // the prototype starts from the hardest head layer's frequencies
     F_ = (*L_)[0].freq;
@@ -1253,14 +1253,24 @@ void Drum::renderBurstsPart(double* out, int n)
 
 void Kit::init(const KitData* data, bool restrikeDamp, bool variation, int chunk)
 {
+    std::vector<Instance> all(data->drums.size());
+    for (size_t i = 0; i < all.size(); ++i) all[i].model = (int) i;
+    init(data, all, restrikeDamp, variation, chunk);
+}
+
+void Kit::init(const KitData* data, const std::vector<Instance>& instances, bool restrikeDamp, bool variation, int chunk)
+{
     data_ = data;
     chunk_ = std::max(32, chunk / 32 * 32);
-    drums_.assign(data->drums.size(), Drum {});
+    drums_.assign(instances.size(), Drum {});
+    model_.assign(instances.size(), 0);
     sym_.clear();
+    airLess_.clear();
     for (size_t i = 0; i < drums_.size(); ++i)
     {
-        drums_[i].init(&data->drums[i], data, restrikeDamp, variation, chunk_);
-        const DrumData& d = data->drums[i];
+        model_[i] = instances[i].model;
+        drums_[i].init(&data->drums[(size_t) model_[i]], data, restrikeDamp, variation, chunk_, instances[i].salt);
+        const DrumData& d = data->drums[(size_t) model_[i]];
         if (! d.hasSym) continue;
         Sym s;
         s.drum = (int) i;
@@ -1323,7 +1333,7 @@ void Kit::prepare(double sampleRate)
     for (auto& d : drums_) d.prepare(sampleRate);
     for (auto& s : sym_)
     {
-        const DrumData& d = data_->drums[(size_t) s.drum];
+        const DrumData& d = dataOf(s.drum);
         for (size_t j = 0; j < d.bands.size(); ++j)
         {
             const double lo = d.bands[j][0], hi = std::min({ d.bands[j][1], 20000.0, 0.45 * sr_ });
@@ -1410,7 +1420,7 @@ void Kit::setShellSize(int drum, double diamIn, int lugs)
 void Kit::designShell(int drum)
 {
     Shell& s = shell_[(size_t) drum];
-    const shell::Spec* spec = shell::findSpec(data_->drums[(size_t) drum].key);
+    const shell::Spec* spec = shell::findSpec(dataOf(drum).key);
     const std::vector<shell::Mode> modes = spec ? shell::modes(*spec, s.depthIn, s.diamIn, s.lugs) : std::vector<shell::Mode> {};
     const size_t M = modes.size();
     if (s.b0.size() != M)
@@ -1611,7 +1621,7 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
             {
                 // the wires' tone (setWireTone): the air below the head's modes joins the motion
                 // that seats the wires; the driver's frequency sets the bands' gains every 32 samples
-                const DrumData& dd = data_->drums[(size_t) s.drum];
+                const DrumData& dd = dataOf(s.drum);
                 const int nb = s.wires.size();
                 const double kl = std::exp(-2 * kPi * kWireAirHz / sr_), kz = std::exp(-1 / (0.012 * sr_));
                 const double air = kWireAirGain * buzz_ * s.drive * (s.href * s.ring), lvl = std::pow(10.0, kWireLevelDb / 20.0);
