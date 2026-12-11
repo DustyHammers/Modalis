@@ -216,6 +216,7 @@ private:
     static const void* wireOwner;
     int shownKitVersion = -1;
     std::vector<std::string> shownSlotSig;   // the kit's drums as last built (a move alone: the drawings only)
+    std::vector<std::string> slotSignature() const;
 
     // The kit builder's edit mode (the KIT page; mockups KB_A .. KB_D, approved 2026-12-10)
     bool editing = false, editAbove = false;

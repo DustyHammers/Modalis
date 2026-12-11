@@ -1999,6 +1999,7 @@ Content::Content (TympanisProcessor& p)
     addSettingsItem (*saveAsButton, { 1358, 396, 132, 26 });
     buildKitItems();
     shownKitVersion = processor.kitVersion();
+    shownSlotSig = slotSignature();
     buildEditMode();
 
     // the tabs, 30 units apart, KIT first (Kris, 2026-11-27); tabs[] stays indexed by page
@@ -2566,10 +2567,7 @@ void Content::kitChanged()
     for (auto* v : { drumView.get(), kitView.get(), smallView.get() })
         v->kickSizesChanged();
     kitView->setKitCymbals ({});   // their places again
-    std::vector<std::string> sig;
-    for (int d = 0; d < kMaxDrums; ++d)
-        if (processor.drumActive (d))
-            sig.push_back (std::to_string (d) + ":" + std::string (typeKey (processor.drumInfo (d))) + ":" + processor.drumInfo (d).key + ":" + processor.drumInfo (d).name);
+    const auto sig = slotSignature();
     if (sig == shownSlotSig)
     {
         // a drum or cymbal moved: the drawings only
@@ -2588,10 +2586,24 @@ void Content::kitChanged()
     if (! processor.drumActive (d))
         for (int e = 0; e < kMaxDrums; ++e)
             if (processor.drumActive (e)) { d = e; break; }
+    const int cym = kitShownCymbal, ped = editPedal;
     drum = -1;
     selectDrum (d, false);
+    // a cymbal or the hi-hat pedal selected stays selected
+    if (cym >= 0 && processor.isKitCymbalOn (cym) && processor.getKitCymbalPreset (cym) >= 0)
+        showKitCymbal (cym, true);
+    editPedal = ped;
     refreshEdit();
     repaint();
+}
+
+std::vector<std::string> Content::slotSignature() const
+{
+    std::vector<std::string> sig;
+    for (int d = 0; d < kMaxDrums; ++d)
+        if (processor.drumActive (d))
+            sig.push_back (std::to_string (d) + ":" + std::string (typeKey (processor.drumInfo (d))) + ":" + processor.drumInfo (d).key + ":" + processor.drumInfo (d).name);
+    return sig;
 }
 
 void Content::refresh()

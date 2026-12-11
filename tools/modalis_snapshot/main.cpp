@@ -204,6 +204,22 @@ int main (int argc, char** argv)
             }
         }
         {
+            // the 18" crash (kit cymbal 8) selected: moved 6" right, raised 4", tilted 15 toward the drummer and
+            // 10 to the right by the handles, turned 40
+            auto e = open (Content::kitPage, drumOf ("tom3"));
+            auto& c = e->content();
+            c.setEditingForTest (true, false);
+            c.showKitCymbal (7, true);
+            c.refreshForTest();
+            save (*e, dir.getChildFile ("kb-edit-cymbal-before.png"));
+            c.editDragForTest (6, 0, 4, 40, 15, 10);
+            c.refreshForTest();
+            save (*e, dir.getChildFile ("kb-edit-cymbal-after.png"));
+            c.setEditingForTest (true, true);
+            save (*e, dir.getChildFile ("kb-edit-cymbal-above.png"));
+            processor.setKitCymbalPose (7, {});
+        }
+        {
             // Tom 3 tilted 10 degrees more toward the drummer and 15 to the right by its handles; the hi-hat
             // pedal moved on its own and turned
             auto e = open (Content::kitPage, drumOf ("tom3"));
