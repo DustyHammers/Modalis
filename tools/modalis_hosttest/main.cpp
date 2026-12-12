@@ -43,6 +43,7 @@
 #include <fstream>
 #include <functional>
 #include <algorithm>
+#include <atomic>
 #include <thread>
 #include <map>
 
@@ -338,6 +339,49 @@ void reportDifference(TympanisProcessor& a, TympanisProcessor& b, const std::vec
 
 void kitSlotChecks()
 {
+    // kit edits while the host plays (Kris, 2026-12-12: REAPER crashed changing the Snare to the copper snare: the
+    // audio thread read the new slots' engine numbers against the old kit while it was rebuilt). One thread plays
+    // blocks with snare hits as a host does; this one replaces, adds and removes drums meanwhile.
+    {
+        Host h(44100, 256);
+        auto& p = *h.p;
+        std::atomic<bool> stop { false };
+        std::atomic<int> blocks { 0 };
+        std::atomic<bool> finiteOut { true };
+        std::thread audio([&] {
+            juce::AudioBuffer<float> buf(2, 256);
+            int k = 0;
+            while (! stop.load())
+            {
+                juce::MidiBuffer midi;
+                if (++k % 8 == 0)
+                    for (const int note : { 38, 40, 37, 65, 66, 67 }) midi.addEvent(juce::MidiMessage::noteOn(10, note, (juce::uint8) 110), 7);
+                p.processBlock(buf, midi);
+                for (int c = 0; c < 2; ++c)
+                    for (int i = 0; i < 256; ++i)
+                        if (! std::isfinite(buf.getSample(c, i))) finiteOut = false;
+                blocks.fetch_add(1);
+            }
+        });
+        const int sn = rowDrum("snare1");
+        int edits = 0;
+        for (int i = 0; i < 40; ++i)
+        {
+            edits += p.replaceDrum(sn, "snarecu") ? 1 : 0;
+            p.parameter(juce::String(p.drumInfo(sn).key) + "_decay")->setValueNotifyingHost(i % 2 ? 0.3f : 0.7f);
+            const int a = p.addDrum("snarecu");
+            edits += a >= 0 ? 1 : 0;
+            edits += p.replaceDrum(sn, "snare1") ? 1 : 0;
+            if (a >= 0) edits += p.removeDrum(a) ? 1 : 0;
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        stop = true;
+        audio.join();
+        check(edits == 160 && blocks.load() > 0 && finiteOut.load(),
+              "kit edits while playing (the Snare to the copper snare and back, a copper snare added and removed, 40 times, "
+              "blocks on another thread): no crash, finite output (" + juce::String(blocks.load()) + " blocks)");
+    }
+
     std::cout << "Kit slots\n";
     Host h(44100, 256);
     auto& p = *h.p;

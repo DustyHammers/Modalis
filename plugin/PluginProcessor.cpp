@@ -625,7 +625,11 @@ void TympanisProcessor::rebuildKit()
     auto nk = std::make_unique<Kit>();
     nk->init(kitData.get(), instances);
     {
-        // configureKit and the row trims read the slots and rows: the new ones, while building
+        // configureKit and the row trims read the slots and rows: the new ones, while building. The audio thread reads
+        // them too (applyParameters, the MIDI rows), against the kit it plays: the old one until the swap below. So the
+        // lock is held while they are swapped in (a block or so of silence), or it reads the new engine numbers against
+        // the old kit (Kris, 2026-12-12: REAPER crashed changing the Snare to the copper snare, whose engines come last)
+        const std::lock_guard<std::recursive_mutex> lockWhileBuilding(structureLock);
         const juce::ScopedValueSetter<bool> building(buildingKit, true);
         std::swap(slots, newSlots);
         std::swap(rowsNow, newRows);
@@ -640,7 +644,7 @@ void TympanisProcessor::rebuildKit()
     }
     std::unique_ptr<Kit> old;
     {
-        const std::lock_guard<std::mutex> lock(structureLock);
+        const std::lock_guard<std::recursive_mutex> lock(structureLock);
         old = std::move(kit);
         kit = std::move(nk);
         slots = newSlots;
@@ -661,6 +665,7 @@ void TympanisProcessor::rebuildKit()
 
 int TympanisProcessor::addDrum(const juce::String& type, const juce::String& name)
 {
+    const std::lock_guard<std::recursive_mutex> editLock(structureLock);   // the audio thread waits out the edit (silent blocks)
     const DrumInfo* t = findDrumType(type.toStdString());
     if (t == nullptr || drumCount() >= kMaxDrums) return -1;
     size_t d = 0;
@@ -703,6 +708,7 @@ int TympanisProcessor::addDrum(const juce::String& type, const juce::String& nam
 
 bool TympanisProcessor::removeDrum(int d)
 {
+    const std::lock_guard<std::recursive_mutex> editLock(structureLock);   // the audio thread waits out the edit (silent blocks)
     if (! drumActive(d)) return false;
     drumSettings.forget(juce::String(slots[(size_t) d].key) + "_");
     slotActive[(size_t) d] = false;
@@ -717,6 +723,7 @@ bool TympanisProcessor::removeDrum(int d)
 
 bool TympanisProcessor::replaceDrum(int d, const juce::String& type)
 {
+    const std::lock_guard<std::recursive_mutex> editLock(structureLock);   // the audio thread waits out the edit (silent blocks)
     const DrumInfo* t = findDrumType(type.toStdString());
     if (! drumActive(d) || t == nullptr) return false;
     const juce::String key(slots[(size_t) d].key);
@@ -730,6 +737,7 @@ bool TympanisProcessor::replaceDrum(int d, const juce::String& type)
 
 int TympanisProcessor::duplicateDrum(int d)
 {
+    const std::lock_guard<std::recursive_mutex> editLock(structureLock);   // the audio thread waits out the edit (silent blocks)
     if (! drumActive(d)) return -1;
     const juce::String from(slots[(size_t) d].key);
     // its name: the original's with a number, "Tom 3 (2)", the first not in the kit
@@ -764,6 +772,7 @@ int TympanisProcessor::duplicateDrum(int d)
 
 void TympanisProcessor::resetKit()
 {
+    const std::lock_guard<std::recursive_mutex> editLock(structureLock);   // the audio thread waits out the edit (silent blocks)
     drumPoses.fill({});
     defaultSlots();
     rebuildKit();
@@ -1297,7 +1306,7 @@ void TympanisProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     buffer.clear();
     if (n == 0) return;
     // the kit's drums are being swapped (rebuildKit, between blocks): this block is silent
-    std::unique_lock<std::mutex> lock(structureLock, std::try_to_lock);
+    std::unique_lock<std::recursive_mutex> lock(structureLock, std::try_to_lock);
     if (! lock.owns_lock()) return;
     if (kitLoaded && kit != nullptr) renderDrums(buffer, midi);
     // then the kit cymbals, one after another on this thread, added to the drums
@@ -1721,6 +1730,7 @@ void TympanisProcessor::setStateInformation(const void* data, int sizeInBytes)
 
 void TympanisProcessor::applyStateTree(const juce::ValueTree& root)
 {
+    const std::lock_guard<std::recursive_mutex> editLock(structureLock);   // the audio thread waits out the edit (silent blocks)
     drumPoses.fill({});
     cymbalPoses.fill({});
     hatPedalPoses.fill({});
