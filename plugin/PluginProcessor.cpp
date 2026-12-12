@@ -598,6 +598,7 @@ void TympanisProcessor::rebuildKit()
                         if (r.drum == (int) t) arts[(int) r.art] = true;
                 }
             if (! fromTable) arts[0] = arts[1] = true;
+            if (! fromTable && drumKind(slots[d]) == KitKind::snare) arts[2] = true;   // an added snare: its cross stick too
             for (int a = 0; a < kArtsPerDrum; ++a)
                 if (arts[a])
                 {

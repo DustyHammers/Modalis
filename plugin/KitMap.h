@@ -46,12 +46,13 @@ inline double kickStrikeScale(double dropIn, double headDiameterIn = 22.0)
     return (up - dropIn) / up;
 }
 
-constexpr std::array<EngineDrum, 22> kEngineDrums { {
+constexpr std::array<EngineDrum, 24> kEngineDrums { {
     { "kick1", 22 }, { "kick2", 22 }, { "snare1", 14 }, { "snare2", 14 }, { "snare4", 10 }, { "snare4_off", 10 },
     { "tom1", 10 }, { "tom2", 12 }, { "tom3", 13 }, { "tom4", 14 }, { "tom5", 16 }, { "tom6", 18 },
     { "gong", 22 }, { "octo1", 6 }, { "octo2", 6 }, { "octo3", 6 }, { "octo4", 6 },
     { "snare3", 14 }, { "snare3_off", 14 },
     { "roto8", 8 }, { "roto10", 10 }, { "roto12", 12 },
+    { "snarecu", 14 }, { "snarecu_off", 14 },
 } };
 
 // Where a drum or kit cymbal stands in the kit (the kit builder's edit mode; Kris, 2026-12-10): its
@@ -137,7 +138,7 @@ inline double depthUpIn(const DrumInfo& d) { return d.depthUpOverride >= 0 ? d.d
 // model (an engine drum index): the 8" rack tom, Tom 1's 10" model at 8" (8" x 7", 4 lugs, its depth
 // down to 5"; the prototype, render Tom8_*), and the recorded 12", 13" and 14" toms in a floor tom's
 // place (Toms 2-4's models as they are; placed and drawn as the floor toms, only shallower).
-constexpr std::array<DrumInfo, 7> kExtraDrumTypes { {
+constexpr std::array<DrumInfo, 8> kExtraDrumTypes { {
     { "tom8", "Tom 8\"", 8, true, 7, true, 6, -1, -1, -1, 0, nullptr, 8.0, 4, 2.0, 0.0 },
     { "floor12", "Floor Tom 12\"", 12, true, 9, true, 7, -1, -1, -1, 0, nullptr, 0.0, 0, 4.0, 0.0 },
     { "floor13", "Floor Tom 13\"", 13, true, 10, true, 8, -1, -1, -1, 0, nullptr, 0.0, 0, 4.0, 0.0 },
@@ -147,6 +148,9 @@ constexpr std::array<DrumInfo, 7> kExtraDrumTypes { {
     { "roto8", "Roto-Tom 8\"", 8, true, 4.9, false, 19, -1 },
     { "roto10", "Roto-Tom 10\"", 10, true, 4.9, false, 20, -1 },
     { "roto12", "Roto-Tom 12\"", 12, true, 4.9, false, 21, -1 },
+    // the copper snare 14" x 7" (Kris, 2026-12-12; docs/ENGINE.md, "The copper snare"): fitted to recordings at its
+    // medium tuning (main mode about 211 Hz), wires on and off; Tune -4 .. +4 as every drum; 10 lugs, no Size, no wood hoops
+    { "snarecu", "Copper Snare", 14, true, 7, false, 22, 23, -1, -1, 0, nullptr, 0.0, 10, -1, -1 },
 } };
 
 // A drum type by key: a default kit drum's (kDrums) or an added one's (kExtraDrumTypes); null: none.
@@ -279,7 +283,7 @@ struct RowTrim
     const char* row;   // a kRows id, or an added type's row (<type>, <type>_rim: the roto-toms)
     double db;
 };
-constexpr std::array<RowTrim, 12> kRowTrims { {
+constexpr std::array<RowTrim, 13> kRowTrims { {
     { "tom2_rim", -6.0 },   // -3.7 dBFS before, +2.3 with the 6 dB; -6.0 (was -5.5) with the louder rim shot ring (kRimRing, 2026-12-05)
     { "tom3_rim", -8.0 },   // -1.4 dBFS before, +4.6 with the 6 dB
     { "tom5_rim", -3.5 },   // -6.8 dBFS before, -0.7 with the 6 dB; -3.5 (was -2.5) with its pan at R 58 (2026-11-27)
@@ -294,6 +298,9 @@ constexpr std::array<RowTrim, 12> kRowTrims { {
     { "roto8_rim", -2.5 },
     { "roto10_rim", -6.0 },
     { "roto12_rim", -5.5 },
+    // the copper snare's rim shot (2026-12-12): at Tune +4 -1.6 dBFS (worst of 4 hits at 127; at Tune 0 and -4, and its
+    // head and cross stick, under -3)
+    { "snarecu_rim", -2.0 },
 } };
 
 // Extra trims (dB) that follow Shell Resonance (Kris, 2026-11-28): the shell makes the drums

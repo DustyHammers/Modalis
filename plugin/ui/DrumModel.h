@@ -150,6 +150,7 @@ struct DrumSpec
     double headR = 0;
     bool snaresOff = false; // a snare: its throw-off's lever down (the SNARES switch off)
     bool woodHoops = false; // a snare: maple wood hoops; a rack or floor tom: purpleheart (their HOOPS switches)
+    bool copper = false;    // the copper snare (mockup CU_C): rose gold copper shell, stainless hoops, cylinder lugs, flip-down throw-off
     bool calf = false;      // its HEADS at CALFTONE (Kris, 2026-12-05): the batter head's mesh light yellow-brown
     bool felt = false;      // a kick: its BEATER at FELT, the fleece beater on its pedal
     double beaterDrop = 0;  // a kick: its pedal's beater lowered this far (inches; its Beater Height)
@@ -241,6 +242,7 @@ struct DrumLook
     double diameter, depth; // inches, as drawn and as the spec line under the DRUM box says
     int lugs;
     double shellDiameter = 0; // the gong drum's shell, under its larger head (0: the diameter)
+    bool copper = false;      // the copper snare (Kris, 2026-12-12, mockup CU_C)
 };
 const DrumLook& drumLook (int drum);
 // A bass drum's head at 18" (its Size switch; Kris, 2026-12-06): drawn 18 x 18 with 8 lugs a side, on the

@@ -83,6 +83,9 @@ constexpr Rgb kHot { 255, 238, 215 };
 // blocks in two tones and the toms' purpleheart (shade B, darker and browner)
 constexpr Rgb kMaple { 196, 146, 96 }, kMapleDark { 132, 88, 54 };
 constexpr Rgb kPurpleheart { 118, 62, 92 };
+// the copper snare (Kris, 2026-12-12, mockups CU_A-CU_C): its shell light rose gold, brushed; stainless hardware
+constexpr Rgb kCopperBody { 255, 172, 132 }, kCopperDark { 222, 134, 100 }, kCopperHi { 255, 222, 200 };
+constexpr Rgb kSteel { 204, 207, 210 };   // brushed stainless: hoops, lugs, throw-off
 constexpr Rgb kCalf { 236, 206, 140 };     // calftone head, light yellow-brown (Kris, 2026-12-05, colour A)
 constexpr Rgb kRingFill { 92, 90, 88 };    // the calftone bass drum head's black felt and plastic ring
 constexpr Rgb kRingEdge { 210, 206, 200 };
@@ -494,6 +497,7 @@ struct DrumBuilder
     // the Snare at PICCOLO (14" x 3": the only snare drawn under 4" deep; Kris, 2026-11-28, mockup
     // 91): single lugs, each taking both hoops' rods; die-cast hoops only
     bool piccolo = false;
+    bool copper = false;   // the copper snare (spec.copper)
     Palette palAt (double x) const { return fin == Finish::fade ? fadeAt (x) : fin == Finish::violet ? violetAt (x) : pal; }
     V3 C, a, u, v;
     double r, d;
@@ -507,6 +511,7 @@ struct DrumBuilder
           woodTom ((spec.kind == Kind::tom || spec.kind == Kind::floor) && spec.woodHoops),
           piccolo (spec.kind == Kind::snare && spec.r > 6.0 && spec.d < 4.0)
     {
+        copper = spec.kind == Kind::snare && spec.copper;
         C = s.C;
         basis (s.axis, a, u, v);
         if (s.kind == Kind::kick && s.lugs > 0)
@@ -632,6 +637,37 @@ struct DrumBuilder
 
     void shell()
     {
+        if (copper)
+        {
+            // seamless copper, brushed round the shell (lines round it, no grain, no seam), shaded by the light
+            const double cov = 0.30;
+            for (double h = cov + 0.14; h < d - cov - 0.05; h += 0.28)
+            {
+                for (int i = 0; i < 120; ++i)
+                {
+                    const double t0 = 2 * kPi * i / 120, t1 = 2 * kPi * (i + 1) / 120, tm = 0.5 * (t0 + t1);
+                    const V3 n = normalAt (tm), P = ringPoint (r, -h, t0);
+                    if (! vis (P, n)) continue;
+                    const double l = std::clamp (dot (n, kLight), 0.0, 1.0), sd = std::abs (dot (n, cam.r));
+                    const double streak = 0.85 + 0.15 * std::sin (7.3 * h + 3.1 * std::sin (5 * tm));
+                    Rgb c = kCopperDark + (kCopperBody - kCopperDark) * (0.55 + 0.45 * l);
+                    c = c + (kCopperHi - c) * std::max (0.0, l - 0.6) * 1.6;
+                    line (P, ringPoint (r, -h, t1), c * ((0.9 + 0.3 * l) * (1 - 0.25 * sd * sd * sd * sd) * streak), 1.4f);
+                }
+            }
+            for (int e = 0; e < 2; ++e)
+            {
+                const double off = e == 0 ? 0.0 : -d;
+                for (int i = 0; i < 96; ++i)
+                {
+                    const double t0 = 2 * kPi * i / 96, t1 = 2 * kPi * (i + 1) / 96;
+                    const V3 P = ringPoint (r, off, t0);
+                    if (vis (P, normalAt (t0)) || (e == 0 && vis (C, a)))
+                        line (P, ringPoint (r, off, t1), kCopperDark * (e == 0 ? 1.3 : 1.0));
+                }
+            }
+            return;
+        }
         // the hoops cover the shell's ends (not the gong drum's: its hoop stands off the shell)
         // a wood hoop reaches further down over the shell: the grain stops under its lower edge
         // (Kris, 2026-12-05: green lines showed through the wood hoops)
@@ -1099,7 +1135,52 @@ struct DrumBuilder
         {
             const bool face = vis (C + off * a, sgn * a);
             farEnd = ! face;
-            if (woodSnare)
+            if (copper)
+            {
+                // the stainless hoop (Kris, 2026-12-12): a solid flat band about 1/2" thick, the same height
+                // all round, its top about 1/4" above the head, set wide of the shell; its outer edge segmented
+                // (flat facets, a facet centred on each rod and one between); the rods recessed into its top
+                const int NF = 2 * std::max (3, s.lugs);
+                const double ph = 2 * kPi * 0.5 / std::max (3, s.lugs) - kPi / NF;
+                const double rI = 0.06, rO = 1.0, hT = 0.27, hB = -0.23, ch = 0.06;
+                auto at = [&] (double rr, double h, double t) { return C + (off + sgn * h) * a + (r + rr) * normalAt (t); };
+                auto outside = [&] (V3 p, V3 q) {
+                    const Pt a0 = cam.project (p), b0 = cam.project (q);
+                    return farEnd && ! insideConvex (shellOutline, { 0.5f * (a0.x + b0.x), 0.5f * (a0.y + b0.y) });
+                };
+                for (int k = 0; k < NF; ++k)
+                {
+                    const double t0 = 2 * kPi * k / NF + ph, t1 = 2 * kPi * (k + 1) / NF + ph, tm = 0.5 * (t0 + t1);
+                    const V3 nm = normalAt (tm);
+                    const Rgb c = kSteel * (0.72 + 0.38 * std::max (0.0, dot (nm, kLight)));
+                    const bool fv = vis (at (rO, 0.0, tm), nm);
+                    if (face)
+                    {
+                        const int seg = 6;
+                        for (int q = 0; q < seg; ++q)
+                        {
+                            const double ta = t0 + (t1 - t0) * q / seg, tb = t0 + (t1 - t0) * (q + 1) / seg;
+                            line (at (rI, hT - 0.03, ta), at (rI, hT - 0.03, tb), c * (0.9 * bright), 1);   // the inner edge (round)
+                            line (at (rI + 0.1, hT, ta), at (rI + 0.1, hT, tb), c * (0.55 * bright), 1);    // its small round-over
+                        }
+                        line (at (rO - ch, hT, t0), at (rO - ch, hT, t1), c * (1.0 * bright), 2);           // the top's outer edge (flat)
+                        line (at (rO - ch, hT, t0), at (rO - 0.35, hT, t0), c * (0.45 * bright), 1);       // the facet's corner, a short crease
+                    }
+                    const bool fo = fv || outside (at (rO, hT - ch, t0), at (rO, hB + ch, t1));
+                    if (fo || face)
+                        line (at (rO, hT - ch, t0), at (rO, hT - ch, t1), c * (0.95 * bright), fo ? 2 : 1);
+                    if (fo && ! face)
+                        line (at (rO - ch, hT, t0), at (rO - ch, hT, t1), c * (0.8 * bright), 1);
+                    if (fo)
+                    {
+                        line (at (rO, hB + ch, t0), at (rO, hB + ch, t1), c * (0.9 * bright), 1);       // the face's lower edge
+                        line (at (rO - ch, hB, t0), at (rO - ch, hB, t1), c * (0.55 * bright), 1);      // the chamfer under it
+                        line (at (rO, hT - ch, t0), at (rO, hB + ch, t0), c * (0.85 * bright), 1);      // the facet's corner
+                        line (at (rO, 0.02, t0 + 0.05 * (t1 - t0)), at (rO, 0.02, t1 - 0.05 * (t1 - t0)), c * (0.35 * bright), 1);   // brushing
+                    }
+                }
+            }
+            else if (woodSnare)
             {
                 // the Snare's maple wood hoops, segmented (Kris, 2026-12-05, from his photo of a stave hoop): blocks round the hoop, each with a flat
                 // outer face (the facets), seams between them, a darker accent band along the face,
@@ -1252,10 +1333,51 @@ struct DrumBuilder
                 // the wood hoops' rod heads sit on the hoop's top: seen all round where it faces the camera;
                 // a roto-tom's all round (no shell hides them)
                 const bool roto = s.kind == Kind::roto;
-                if (f < -0.35 && ! ((woodSnare || purpleTom) && face) && ! roto)
+                if (f < -0.35 && ! ((woodSnare || purpleTom || copper) && face) && ! roto)
                     continue;
-                const bool sideLayer = f <= 0.1 && ! ((woodSnare || purpleTom) && face) && ! roto;
+                const bool sideLayer = f <= 0.1 && ! ((woodSnare || purpleTom || copper) && face) && ! roto;
                 const Rgb cc = chromeCol (n);
+                if (copper)
+                {
+                    // the rod recessed in the hoop's top (a counterbore, the rod head low in it), down through
+                    // the hoop into a cylinder lug: a short stainless cylinder standing out from the shell (one at
+                    // each end of the drum per rod), its round end facing out
+                    const Rgb sc = kSteel * (0.75 + 0.35 * std::max (0.0, dot (n, kLight)));
+                    const double rr = 0.55, hT = 0.27, hB = -0.23, sink = 0.2;
+                    const V3 hc = C + off * a + (r + rr) * n + hT * ax;
+                    auto circ = [&] (V3 c0, V3 e1, V3 e2, double rad, int np, Rgb col, bool side) {
+                        std::vector<V3> pts;
+                        for (int i = 0; i <= np; ++i) { const double x = 2 * kPi * i / np; pts.push_back (c0 + rad * (std::cos (x) * e1 + std::sin (x) * e2)); }
+                        poly (pts, col * bright, 1, side);
+                    };
+                    if (face || f > -0.35)
+                    {
+                        circ (hc, n, tg, 0.24, 18, sc * 0.55, sideLayer);                 // the hole's rim
+                        circ (hc - sink * ax, 0.22 * n, 0.22 * tg, 1.0, 18, sc * 0.3, sideLayer);   // the counterbore's floor
+                        circ (hc - (sink - 0.12) * ax, n, tg, 0.14, 7, sc * 0.95, sideLayer);       // the rod's head, its top below the hoop's
+                        circ (hc - (sink - 0.12) * ax, n, tg, 0.07, 9, sc * 0.6, sideLayer);        // its key socket
+                    }
+                    if (f < -0.2)
+                        continue;
+                    const double Hl = 1.1, cr = 0.36, co = 0.92;   // the lug's centre from the shell's end, radius, how far out
+                    const V3 lc = C + off * a + r * n - Hl * ax;
+                    const double fl = dot (cam.pos - (lc + co * n), n);
+                    if (fl > 0)
+                    {
+                        circ (lc + co * n, tg, ax, cr, 22, sc * 1.0, sideLayer);              // the round end
+                        circ (lc + (co - 0.05) * n, tg, ax, cr * 0.72, 22, sc * 0.6, sideLayer); // its chamfer
+                    }
+                    for (int q = 0; q < 4; ++q)                                            // the barrel's sides
+                    {
+                        const double x = kPi * 0.5 * q + 0.25 * kPi;
+                        const V3 e = cr * (std::cos (x) * tg + std::sin (x) * ax);
+                        line (lc + 0.04 * n + e, lc + co * n + e, sc * (0.7 * bright), 1, sideLayer);
+                    }
+                    circ (lc + 0.04 * n, tg, ax, cr * 1.05, 22, sc * 0.5, sideLayer);          // where it meets the shell
+                    // the rod from under the hoop into the lug's top
+                    line (C + off * a + (r + rr) * n + hB * ax, lc + rr * n + cr * 0.85 * ax, kChromeD * (0.95 * bright), 2, sideLayer);
+                    continue;
+                }
                 if (woodSnare || purpleTom)
                 {
                     // the rod comes up through a hole in the hoop's top and stands proud of it
@@ -1438,6 +1560,12 @@ struct DrumBuilder
     {
         const int nl = std::max (3, s.lugs);
         const double ts = 2 * kPi * frontGap() / nl;
+        if (copper)
+        {
+            copperThrowOff (ts, s.snaresOff);
+            butt (ts + kPi);
+            return;
+        }
         throwOff (ts, s.snaresOff);
         butt (ts + kPi);
     }
@@ -1558,6 +1686,74 @@ struct DrumBuilder
             poly (cord, kChromeD * (0.75 * bright));
         }
     }
+    // the copper snare's throw-off (Kris's photos, 2026-12-12): a stainless block on the shell with a knurled
+    // tension knob on top; in front of it a flat stainless plate, a rounded rectangle with a round top, hinged at its
+    // foot: standing up against the block with the snares on, flipped down and out with them off; under it the slide
+    // to the clamp below the bottom hoop
+    void copperThrowOff (double ts, bool off)
+    {
+        const Local L = localAt (ts);
+        if (! vis (L.at (0, 0.5 * d, 0), L.n))
+            return;
+        const Rgb st = kSteel * (0.75 + 0.35 * std::max (0.0, dot (L.n, kLight))) * bright, stD = kChromeD * bright;
+        const double bTop = 2.95, bBot = 4.35;                        // the block, from the batter edge: low, behind the plate's top, its knob just above the plate (Kris, mockup CU_B)
+        box (L, -0.5, 0.5, bTop, bBot, 0.0, 0.62, st * 0.9, true);
+        {   // the knurled knob on the block's top, its axis along the shell
+            const double kx = 0.0, ko = 0.32, kr = 0.27, h0 = bTop, h1 = bTop - 0.5;
+            circle (L.at (kx, h0, ko), L.tg, L.n, kr, st);
+            circle (L.at (kx, h1, ko), L.tg, L.n, kr, st);
+            for (int i = 0; i < 14; ++i)
+            {
+                const double t = 2 * kPi * i / 14;
+                const V3 e = kr * (std::cos (t) * L.tg + std::sin (t) * L.n);
+                line (L.at (kx, h0, ko) + e, L.at (kx, h1, ko) + e, st * 0.75);
+            }
+        }
+        // the plate: hinged at (H = hp, o = op), 1.3" wide, 3.1" tall, round top; up (on) or down and out (off)
+        const double hp = d - 0.85, op = 0.78, Lp = 3.1, wp = 0.65;
+        const double phi = off ? 1.95 : 0.0;                          // radians it swings out from upright
+        // along the plate from the hinge: (H, o) = (-cos phi, sin phi); its face's normal: (sin phi, cos phi)
+        auto P = [&] (double x, double along, double lift) {
+            return L.at (x, hp - along * std::cos (phi) + lift * std::sin (phi), op + along * std::sin (phi) + lift * std::cos (phi));
+        };
+        auto outline = [&] (double inset, double lift, Rgb c) {
+            std::vector<V3> pts;
+            const double w = wp - inset, top = Lp - inset;
+            pts.push_back (P (-w, inset, lift));
+            pts.push_back (P (w, inset, lift));
+            for (int i = 0; i <= 12; ++i)
+            {
+                const double t = kPi * i / 12;
+                pts.push_back (P (w * std::cos (t), top - w + w * std::sin (t), lift));
+            }
+            poly (pts, c, 1, false, true);
+        };
+        outline (0.0, 0.0, st);
+        outline (0.0, 0.08, st * 0.8);
+        outline (0.16, 0.08, st * 0.5);
+        // the hinge's barrel across the foot, and the slot under it
+        for (double rr2 : { 0.12 })
+            for (double x : { -wp + 0.05, wp - 0.05 })
+                circle (L.at (x, hp, op), L.n, L.ax, rr2, st * 0.9, 10);
+        line (L.at (-wp + 0.05, hp - 0.12, op), L.at (wp - 0.05, hp - 0.12, op), st * 0.8);
+        line (L.at (-wp + 0.05, hp + 0.12, op), L.at (wp - 0.05, hp + 0.12, op), st * 0.8);
+        // the slide down to the clamp under the bottom hoop, its two screws
+        box (L, -0.38, 0.38, bBot, d + 0.3, 0.1, 0.5, stD);
+        box (L, -0.75, 0.75, d + 0.3, d + 0.85, 0.05, 0.7, st, true);
+        for (double x : { -0.5, 0.5 })
+            circle (L.at (x, d + 0.62, 0.72), L.tg, -1.0 * L.ax, 0.11, st * 0.9, 12);
+        for (double x : { -0.3, 0.3 })
+        {
+            std::vector<V3> cord;
+            for (int i = 0; i <= 12; ++i)
+            {
+                const double f = i / 12.0;
+                const double o = 0.35 - 2.4 * f, H = d + 0.85 + (off ? 0.55 : 0.12) * std::sin (kPi * f) - 0.7 * f;
+                cord.push_back (L.at (x * (1 - 0.6 * f), H, o));
+            }
+            poly (cord, kChromeD * (0.75 * bright));
+        }
+    }
     void butt (double tb)
     {
         const Local L = localAt (tb);
@@ -1573,6 +1769,8 @@ struct DrumBuilder
     // drum and the octobans have none (Kris).
     void vent()
     {
+        if (copper)
+            return;   // the copper snare's vent is its cut-out logo (not drawn: no brand names)
         if (s.kind == Kind::octo || s.kind == Kind::gong)
             return;
         const int nl = std::max (3, s.lugs);
@@ -2327,6 +2525,7 @@ DrumLook typeLook (const std::string& type)
     if (type == "roto8") return { Kind::roto, 8, 4.9, 5 };
     if (type == "roto10") return { Kind::roto, 10, 4.9, 6 };
     if (type == "roto12") return { Kind::roto, 12, 4.9, 6 };
+    if (type == "snarecu") return { Kind::snare, 14, 7, 10, 0, true };
     return defaultLook (4);
 }
 
@@ -2410,6 +2609,7 @@ void pageLook (const DrumLook& look, double side, bool small, DrumSpec& spec, Ca
     spec.headR = look.shellDiameter > 0 ? look.diameter / 2 : 0.0;
     spec.d = look.depth + depthOffIn;
     spec.lugs = look.lugs;
+    spec.copper = look.copper;
     spec.riser = look.kind == Kind::kick && small ? 2.0 : 0.0;   // the 18" bass drum, raised
     V3 a, u, v;
     basis (spec.axis, a, u, v);
@@ -2575,6 +2775,7 @@ std::vector<KitItem> buildLayout()
             s.headR = look.shellDiameter > 0 ? look.diameter / 2 : 0.0;
             s.d = look.depth;
             s.lugs = look.lugs;
+            s.copper = look.copper;
         };
         const int di = defaultIndex (slot.key);
         if (slot.placed)
