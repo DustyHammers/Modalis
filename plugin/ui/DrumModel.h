@@ -113,6 +113,13 @@ public:
     float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
     // On screen, the flex moves a point at most this far (design units) per unit of displacement.
     float flexReach = 0;
+    // The spokes (the lines between rings) kept at least this far apart on screen at rest (design
+    // units; 0: all drawn): toward the centre, between rings where they fall closer, every other one
+    // stops, then every other of those, so they never knot at the centre (the view sets it).
+    float minGap = 0;
+    // The rings kept at least this far apart on screen at rest (design units, where they are closest:
+    // across a head seen at an angle; 0: every ringStep-th drawn): every other one, or more, left out.
+    float minRingGap = 0;
 
 private:
     friend struct DrumBuilder;

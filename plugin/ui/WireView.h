@@ -138,6 +138,8 @@ public:
     // How many times the pixels the KIT page's cymbals are drawn at, for a still drawing made at
     // this many device pixels per design unit.
     static int kitSupersample (float scale) noexcept;
+    // How many times the pixels the KIT page's drums are drawn at (1: the other pages).
+    int drumSupersample() const noexcept;
     const juce::Image& frameForTest() const noexcept { return frame; }
     double lastStillMs() const noexcept { return stillMs; }
     double lastFrameMs() const noexcept { return frameMs; }
@@ -238,6 +240,7 @@ private:
     struct HeadWork
     {
         wire::Canvas canvas;
+        wire::Canvas fine; // the head drawn at kitSupersample() times the pixels, then averaged down into canvas
         std::vector<wire::Segment> segs;
         std::vector<wire::HeadMesh::Flash> flashes;
         std::array<ActiveHit, 16> hits {};
@@ -319,6 +322,8 @@ private:
     int pw = 0, ph = 0;                // their size in pixels
     wire::Canvas canvas;
     std::vector<float> mask;
+    wire::Canvas fineCanvas;      // drawDrumLines: a drum at kitSupersample() times the pixels
+    std::vector<float> fineMask;
     std::vector<wire::Segment> segs;
     std::vector<wire::HeadMesh::Flash> flashes;
 

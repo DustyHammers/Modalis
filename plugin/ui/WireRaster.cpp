@@ -7,6 +7,36 @@
 namespace tympanis::ui::wire
 {
 
+void Canvas::maxDownsampled (const Canvas& fine, int x0, int y0, int bw, int bh, int n)
+{
+    const float inv = 1.0f / (float) (n * n);
+    for (int y = std::max (0, -y0); y < bh && y + y0 < h; ++y)
+    {
+        if ((y + 1) * n > fine.h)
+            break;
+        for (int x = std::max (0, -x0); x < bw && x + x0 < w; ++x)
+        {
+            if ((x + 1) * n > fine.w)
+                break;
+            float r = 0.0f, g = 0.0f, b = 0.0f;
+            for (int v = 0; v < n; ++v)
+            {
+                const float* f = fine.pixel (x * n, y * n + v);
+                for (int u = 0; u < n; ++u, f += 3)
+                {
+                    r += f[0];
+                    g += f[1];
+                    b += f[2];
+                }
+            }
+            float* d = pixel (x + x0, y + y0);
+            d[0] = std::max (d[0], r * inv);
+            d[1] = std::max (d[1], g * inv);
+            d[2] = std::max (d[2], b * inv);
+        }
+    }
+}
+
 void Canvas::reset (int width, int height, float originX, float originY, float scale)
 {
     w = std::max (1, width);
