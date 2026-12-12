@@ -334,6 +334,89 @@ void kitSlotChecks()
         check(replaced && head >= 0 && finite(y) && peak(y) > 0.01,
               "a 12\" roto-tom in the Snare's slot after the Snare was at PICCOLO plays (no piccolo engine taken)");
     }
+    // every drum type into the Snare's, Kick 1's, Tom 1's and Floor Tom 1's slots, each first set off its defaults
+    // (every Size, Snares, Heads, Hoops and Beater switch on, a velocity map with a rim shot threshold), then every
+    // row of the new drum played at velocity 1, 64 and 127, then the slot's own drum back and played: no crash, output
+    // finite, the new drum's head sounds (Kris, 2026-12-12: "a more thorough check")
+    {
+        std::vector<std::string> types;
+        for (const auto& t : tympanis::kDrums) types.push_back(t.key);
+        for (const auto& t : tympanis::kExtraDrumTypes) types.push_back(t.key);
+        Host h(44100, 256);
+        auto& p = *h.p;
+        int cases = 0, good = 0;
+        juce::String bad;
+        const auto offDefaults = [&](int d) {
+            const juce::String k(p.drumInfo(d).key);
+            for (const char* s : { "_size", "_heads", "_hoops", "_beater" })
+                if (auto* q = p.parameter(k + s)) q->setValueNotifyingHost(1.0f);
+            if (auto* q = p.parameter(k + "_snares")) q->setValueNotifyingHost(0.0f);
+            if (auto* q = p.parameter(k + "_wire_tension")) q->setValueNotifyingHost(1.0f);
+            tympanis::VelocityMap m;
+            m.rimFrom = 90;
+            p.setVelocityMap(d, m);
+        };
+        const auto playAll = [&](int d, bool& sounded) {
+            bool ok = true;
+            sounded = false;
+            for (size_t r = 0; r < p.rows().size(); ++r)
+            {
+                if (p.rows()[r].drum != d) continue;
+                if (p.getRowNote((int) r) == tympanis::kNoteNone) p.setRowNote((int) r, 120 - (int) p.rows()[r].art);
+                for (const int vel : { 1, 64, 127 })
+                {
+                    const auto y = h.play({ { p.getDrumChannel(d), p.getRowNote((int) r), vel } }, 8820, 256);
+                    ok = ok && finite(y);
+                    if (p.rows()[r].art == tympanis::Art::Head && vel == 127) sounded = peak(y) > 1e-3;
+                }
+            }
+            return ok;
+        };
+        for (const char* home : { "snare1", "kick1", "tom1", "tom5" })
+            for (const auto& t : types)
+            {
+                const int d = rowDrum(home);
+                offDefaults(d);
+                h.play({}, 2205, 256);   // applied
+                ++cases;
+                bool sounded = false, back = false;
+                const bool rep = p.replaceDrum(d, t.c_str());
+                const bool okNew = rep && playAll(d, sounded);
+                offDefaults(d);
+                h.play({}, 2205, 256);
+                const bool rep2 = p.replaceDrum(d, home);
+                const bool okBack = rep2 && playAll(d, back);
+                if (okNew && sounded && okBack && back) ++good;
+                else bad << " " << home << "->" << t.c_str() << (rep ? "" : "(no replace)") << (okNew ? "" : "(not finite)") << (sounded ? "" : "(silent)") << (back ? "" : "(back silent)");
+            }
+        check(good == cases, "every drum type into the Snare's, Kick 1's, Tom 1's and Floor Tom 1's slots off their defaults, every row played, "
+                             "then back: no crash, finite, heads sound (" + juce::String(good) + " / " + juce::String(cases) + ")" + bad);
+    }
+    // a bass drum at 18" stays 18" when the kit is rebuilt (an edit elsewhere: new engines, Size applied again)
+    {
+        Host a(44100, 256), b(44100, 256);
+        for (Host* hh : { &a, &b }) { hh->p->parameter("kick1_size")->setValueNotifyingHost(1.0f); hh->play({}, 2205, 256); }
+        const int added = b.p->addDrum("tom8");
+        const auto ya = a.play({ { 10, 36, 110 } }, 22050, 256), yb = b.play({ { 10, 36, 110 } }, 22050, 256);
+        double e = 0, d2 = 0;
+        for (size_t i = 0; i < ya.size() && i < yb.size(); ++i) { e += (double) ya[i] * ya[i]; d2 += (double) (ya[i] - yb[i]) * (ya[i] - yb[i]); }
+        check(added >= 0 && d2 < 1e-6 * e, "Kick 1 at 18\" plays the same after a drum is added elsewhere (the kit rebuilt): its Size applied again");
+    }
+    // a drum put in a slot plays with the standard velocity map: the old drum's rim shot threshold doesn't carry over
+    {
+        Host a(44100, 256), b(44100, 256);
+        tympanis::VelocityMap m;
+        m.rimFrom = 90;
+        a.p->setVelocityMap(rowDrum("snare1"), m);
+        a.p->replaceDrum(rowDrum("snare1"), "tom8");
+        b.p->replaceDrum(rowDrum("snare1"), "tom8");
+        int ra = -1;
+        for (size_t r = 0; r < a.p->rows().size(); ++r)
+            if (a.p->rows()[r].drum == rowDrum("snare1") && a.p->rows()[r].art == tympanis::Art::Head) ra = (int) r;
+        for (Host* hh : { &a, &b }) { hh->p->setRowNote(ra, 38); hh->set("snare1_hit_variation", 0.0f); }
+        const auto ya = a.play({ { 10, 38, 120 } }, 22050, 256), yb = b.play({ { 10, 38, 120 } }, 22050, 256);
+        check(ra >= 0 && ya == yb, "a drum put in the Snare's slot plays with the standard velocity map (the Snare's rim shot threshold not kept)");
+    }
 
     // kit edits while the host plays (Kris, 2026-12-12: REAPER crashed changing a drum: the audio thread read the new
     // slot's engine numbers against the old kit while it was rebuilt). One thread plays blocks with hits as a host
