@@ -291,7 +291,10 @@ private:
     std::array<std::string, tympanis::kMaxDrums> slotKey, slotName, slotType;
     std::vector<tympanis::NoteRow> rowsNow;
     std::deque<std::string> rowText;                  // the rows' ids and names (stable addresses)
-    std::mutex structureLock;                         // held by processBlock (try) and by the swap
+    // held by processBlock (try) and by every kit edit (adding, removing, replacing a drum, a session or kit
+    // file): an edit changes the slots, their settings and the audio thread's pointers to them, then rebuilds the
+    // kit; recursive, as an edit's rebuild takes it again (Kris, 2026-12-12: REAPER crashed changing a drum)
+    std::recursive_mutex structureLock;
     std::atomic<int> kitVersionNow { 0 };
     std::array<tympanis::Pose, tympanis::kMaxDrums> drumPoses {};
     std::array<tympanis::Pose, tympanis::kNumKitCymbals> cymbalPoses {};
