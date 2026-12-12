@@ -339,9 +339,11 @@ void reportDifference(TympanisProcessor& a, TympanisProcessor& b, const std::vec
 
 void kitSlotChecks()
 {
-    // kit edits while the host plays (Kris, 2026-12-12: REAPER crashed changing the Snare to the copper snare: the
-    // audio thread read the new slots' engine numbers against the old kit while it was rebuilt). One thread plays
-    // blocks with snare hits as a host does; this one replaces, adds and removes drums meanwhile.
+    // kit edits while the host plays (Kris, 2026-12-12: REAPER crashed changing a drum: the audio thread read the new
+    // slot's engine numbers against the old kit while it was rebuilt). One thread plays blocks with hits as a host
+    // does; this one replaces, adds and removes drums meanwhile (the roto-toms and the copper snare: their engines come last).
+    for (const auto& [swapTo, added, what] : { std::tuple<const char*, const char*, const char*> { "roto12", "roto8", "the Snare to a 12\" roto-tom and back, an 8\" roto-tom added and removed" },
+                                              { "snarecu", "snarecu", "the Snare to the copper snare and back, a copper snare added and removed" } })
     {
         Host h(44100, 256);
         auto& p = *h.p;
@@ -367,9 +369,9 @@ void kitSlotChecks()
         int edits = 0;
         for (int i = 0; i < 40; ++i)
         {
-            edits += p.replaceDrum(sn, "snarecu") ? 1 : 0;
+            edits += p.replaceDrum(sn, swapTo) ? 1 : 0;
             p.parameter(juce::String(p.drumInfo(sn).key) + "_decay")->setValueNotifyingHost(i % 2 ? 0.3f : 0.7f);
-            const int a = p.addDrum("snarecu");
+            const int a = p.addDrum(added);
             edits += a >= 0 ? 1 : 0;
             edits += p.replaceDrum(sn, "snare1") ? 1 : 0;
             if (a >= 0) edits += p.removeDrum(a) ? 1 : 0;
@@ -378,7 +380,7 @@ void kitSlotChecks()
         stop = true;
         audio.join();
         check(edits == 160 && blocks.load() > 0 && finiteOut.load(),
-              "kit edits while playing (the Snare to the copper snare and back, a copper snare added and removed, 40 times, "
+              "kit edits while playing (" + juce::String(what) + ", 40 times, "
               "blocks on another thread): no crash, finite output (" + juce::String(blocks.load()) + " blocks)");
     }
 

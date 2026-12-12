@@ -628,7 +628,7 @@ void TympanisProcessor::rebuildKit()
         // configureKit and the row trims read the slots and rows: the new ones, while building. The audio thread reads
         // them too (applyParameters, the MIDI rows), against the kit it plays: the old one until the swap below. So the
         // lock is held while they are swapped in (a block or so of silence), or it reads the new engine numbers against
-        // the old kit (Kris, 2026-12-12: REAPER crashed changing the Snare to the copper snare, whose engines come last)
+        // the old kit (Kris, 2026-12-12: REAPER crashed changing a drum while playing)
         const std::lock_guard<std::recursive_mutex> lockWhileBuilding(structureLock);
         const juce::ScopedValueSetter<bool> building(buildingKit, true);
         std::swap(slots, newSlots);
