@@ -93,7 +93,7 @@ target_link_libraries(ModalisPackBake
 )
 
 # The kit's engine drums (tools/bake_kit.py KIT): Snare 3 and snare3_off are the Snare at PICCOLO; the roto-toms last.
-set(MODALIS_BAKE_KEYS kit kick1 kick2 snare1 snare2 snare4 snare4_off tom1 tom2 tom3 tom4 tom5 tom6 gong octo1 octo2 octo3 octo4 snare3 snare3_off roto8 roto10 roto12)
+set(MODALIS_BAKE_KEYS kit kick1 kick2 snare1 snare2 snare4 snare4_off tom1 tom2 tom3 tom4 tom5 tom6 gong octo1 octo2 octo3 octo4 snare3 snare3_off roto8 roto10 roto12 snarecu snarecu_off snarecu_lo snarecu_lo_off snarecu_hi snarecu_hi_off)
 set(MODALIS_RESOURCES)
 foreach(key ${MODALIS_BAKE_KEYS})
     set(json "${CMAKE_CURRENT_SOURCE_DIR}/resources/bake/${key}.bake.json")

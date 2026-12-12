@@ -144,6 +144,8 @@ juce::String drumSpecLine (int d, double depthIn = -1)
     const juce::String lugs = "  " + juce::String (kDot) + "  " + juce::String (look.lugs) + " LUGS";
     if (look.kind == wire::Kind::roto) // no shell: the head and its tuning rods (Kris, 2026-12-11)
         return sizeText (look.diameter) + " ROTO-TOM  " + juce::String (kDot) + "  " + juce::String (look.lugs) + " RODS";
+    if (look.copper) // the copper snare (Kris, 2026-12-12)
+        return sizeText (look.diameter) + " " + kTimes + " " + sizeText (look.depth) + " COPPER" + lugs;
     if (look.shellDiameter > 0) // the gong drum: its head is larger than its shell
         return sizeText (look.diameter) + " HEAD ON A " + sizeText (look.shellDiameter) + " " + kTimes + " " + sizeText (look.depth) + " SHELL" + lugs;
     return sizeText (look.diameter) + " " + kTimes + " " + sizeText (look.depth) + lugs;
@@ -3642,10 +3644,18 @@ const std::vector<AddEntry>& addEntries()
         { 15, "12\" FLOOR TOM", "floor12", false }, { 16, "13\" FLOOR TOM", "floor13", false },   { 17, "14\" FLOOR TOM", "floor14", false },
         { 18, "16\" FLOOR TOM", "tom5", false },    { 19, "18\" FLOOR TOM", "tom6", false },
         { 20, "8\" ROTO-TOM", "roto8", false },     { 21, "10\" ROTO-TOM", "roto10", false },     { 22, "12\" ROTO-TOM", "roto12", false },
+        { 23, "14\" COPPER SNARE", "snarecu", false },
     };
     return e;
 }
 
+GroupedList::Group addGroup (const char* header, std::initializer_list<int> entries)
+{
+    GroupedList::Group g { header, {}, true };
+    for (const int i : entries)
+        g.items.push_back ({ addEntries()[(size_t) i].id, addEntries()[(size_t) i].label });
+    return g;
+}
 GroupedList::Group addGroup (const char* header, int from, int to)
 {
     GroupedList::Group g { header, {}, true };
@@ -3653,6 +3663,8 @@ GroupedList::Group addGroup (const char* header, int from, int to)
         g.items.push_back ({ addEntries()[(size_t) i].id, addEntries()[(size_t) i].label });
     return g;
 }
+// SNARE DRUMS: the 14", the piccolo, the copper snare (Kris, 2026-12-12), the Popcorn Snare
+GroupedList::Group snareGroup() { return addGroup ("SNARE DRUMS", { 2, 3, 23, 4 }); }
 
 // A slot's entry (its type and Size switch), or -1.
 int entryOf (const TympanisProcessor& p, int d)
@@ -3673,7 +3685,7 @@ int entryOf (const TympanisProcessor& p, int d)
 std::vector<GroupedList::Group> kindGroups (int entry)
 {
     if (entry <= 1) return { addGroup ("BASS DRUMS", 0, 1) };
-    if (entry <= 4) return { addGroup ("SNARE DRUMS", 2, 4) };
+    if (entry <= 4 || entry == 23) return { snareGroup() };
     if (entry <= 8) return { addGroup ("OCTOBANS", 5, 8) };
     if (entry == 9) return { addGroup ("PERCUSSION", 9, 9) };
     if (entry <= 14) return { addGroup ("RACK TOMS", 10, 14) };
@@ -4305,7 +4317,7 @@ class AddPanel final : public juce::Component
 public:
     AddPanel (const Assets& a, bool drumsFull, bool cymbalsFull)
     {
-        std::vector<GroupedList::Group> c1 { addGroup ("BASS DRUMS", 0, 1), addGroup ("SNARE DRUMS", 2, 4), addGroup ("PERCUSSION", 5, 9) };
+        std::vector<GroupedList::Group> c1 { addGroup ("BASS DRUMS", 0, 1), snareGroup(), addGroup ("PERCUSSION", 5, 9) };
         // FLOOR TOMS: the 16" and 18" only (Kris, 2026-12-11); the 12", 13" and 14" in a floor tom's place come by
         // replacing a floor tom (SELECTED's list), taking its position
         std::vector<GroupedList::Group> c2 { addGroup ("RACK TOMS", 10, 14), addGroup ("FLOOR TOMS", 18, 19), addGroup ("ROTO-TOMS", 20, 22) };

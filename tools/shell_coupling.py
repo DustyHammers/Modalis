@@ -5,7 +5,8 @@ For each tom and snare (and the snares' wires-off models) the coupling puts the 
 9 dB under the drum (rms) at setting 0.5: coupling = 0.35 x rms(drum) / rms(shell bank at
 coupling 1), from the drum's full-velocity head hit through modalis_render (48 kHz, 3 s,
 variation and snare buzz off). The bass drums (3.0), the gong drum and the octobans (2.4) are
-set by ear, not by this rule.
+set by ear, not by this rule. The copper snare (Kris, 2026-12-12): the rule less 15 dB (its 2 mm copper shell
+about 5.5x maple's mass per area: the head moves it about 15 dB less), with copper's modes and Q.
 
     tools/shell_coupling.py [--render build/tools/modalis_render/modalis_render] [--check]
 
@@ -20,21 +21,23 @@ from scipy.signal import lfilter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RULE = ["snare1", "snare2", "snare4", "snare4_off", "tom1", "tom2", "tom3", "tom4", "tom5", "tom6",
-        "snare3", "snare3_off"]
+        "snare3", "snare3_off",
+        "snarecu", "snarecu_off", "snarecu_lo", "snarecu_lo_off", "snarecu_hi", "snarecu_hi_off"]
+COPPER_DB = -15.0
 
 
 def specs():
     text = open(os.path.join(ROOT, "plugin/dsp/Shell.h")).read()
     out = {}
-    for key, d, dep, wall, lugs, c in re.findall(
-            r'\{ "(\w+)", ([\d.]+), ([\d.]+), ([\d.]+), (\d+), ([\d.]+) \}', text):
-        out[key] = (float(d), float(dep), float(wall), int(lugs), float(c))
+    for key, d, dep, wall, lugs, c, cu in re.findall(
+            r'\{ "(\w+)", ([\d.]+), ([\d.]+), ([\d.]+), (\d+), ([\d.]+)(, true)? \}', text):
+        out[key] = (float(d), float(dep), float(wall), int(lugs), float(c), bool(cu))
     return out
 
 
-def modes(d, dep, wall, lugs):
+def modes(d, dep, wall, lugs, copper=False):
     # Shell.h's modes, coupling 1
-    E, rho, nu = 6.5e9, 650.0, 0.3
+    E, rho, nu = (125e9, 8900.0, 0.35) if copper else (6.5e9, 650.0, 0.3)
     cb = math.sqrt(E / (12 * rho * (1 - nu * nu)))
     R, L, h = d * 0.0254 / 2, dep * 0.0254, wall / 1000
     base = cb * h / (2 * math.pi * R * R) / math.sqrt(1 + 0.012 * lugs)
@@ -44,7 +47,8 @@ def modes(d, dep, wall, lugs):
         for fac, g in ((1.0, 1.0), (math.sqrt(1 + 24 * (1 - nu) * R * R / (n * n * L * L)), 0.5)):
             f = f0 * fac
             if 120 <= f <= 6000:
-                out.append((f, 1 / (0.018 + 4e-6 * f), g / math.sqrt(n - 1)))
+                Q = 1 / (0.0015 + 4e-7 * f) if copper else 1 / (0.018 + 4e-6 * f)
+                out.append((f, Q, g / math.sqrt(n - 1)))
     return out
 
 
@@ -58,7 +62,7 @@ def main():
     bad = 0
     with tempfile.TemporaryDirectory() as tmp:
         for key in RULE:
-            d, dep, wall, lugs, c = sp[key]
+            d, dep, wall, lugs, c, cu = sp[key]
             seq = {"sample_rate": sr, "duration": 3.0, "variation": False, "noiseless": False,
                    "restrike_damp": True, "snare_buzz": 0.0, "drums": {key: {}},
                    "events": [[0.05, key, 1.0, "head"]]}
@@ -68,11 +72,11 @@ def main():
                             "--out", os.path.join(tmp, "s.wav"), "--raw", raw], check=True, capture_output=True)
             x = np.fromfile(raw)
             s = np.zeros_like(x)
-            for f, Q, g in modes(d, dep, wall, lugs):
+            for f, Q, g in modes(d, dep, wall, lugs, cu):
                 r, w = math.exp(-math.pi * f / (Q * sr)), 2 * math.pi * f / sr
                 s += g * lfilter([(1 - r * r) / 2, 0, -(1 - r * r) / 2], [1, -2 * r * math.cos(w), r * r], x)
-            k = 0.35 * math.sqrt(np.mean(x ** 2)) / math.sqrt(np.mean(s ** 2))
-            db = 20 * math.log10(c / k)
+            k = 0.35 * math.sqrt(np.mean(x ** 2)) / math.sqrt(np.mean(s ** 2)) * (10 ** (COPPER_DB / 20) if cu else 1.0)
+            db = 20 * math.log10(c / k) if c > 0 else float("inf")
             ok = abs(db) <= 1.0
             bad += not ok
             print(f"{key:11s} rule {k:5.2f}   Shell.h {c:5.2f}   {db:+.2f} dB  {'ok' if ok else 'FAR'}")

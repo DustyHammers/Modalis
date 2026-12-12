@@ -56,6 +56,16 @@ KIT = [
     ('roto8',   'TOM_950_Roto_8tom'),
     ('roto10',  'TOM_951_Roto_10tom'),
     ('roto12',  'TOM_952_Roto_12tom'),
+    # the copper snare 14" x 7" (Kris, 2026-12-12): fitted to recordings of the drum at two tunings, wires on
+    # and off; three tuning points (docs/ENGINE.md, "The copper snare"): LOW and HIGH as fitted, MID their
+    # morph half way (Tune 0); the plugin plays the nearest and retunes the rest. Last, so every other drum
+    # keeps its index
+    ('snarecu',        'SNRE_961_Copper14x7_mid'),
+    ('snarecu_off',    'SNRE_961_Copper14x7_mid_off'),
+    ('snarecu_lo',     'SNRE_960_Copper14x7_low'),
+    ('snarecu_lo_off', 'SNRE_960_Copper14x7_low_off'),
+    ('snarecu_hi',     'SNRE_962_Copper14x7_high'),
+    ('snarecu_hi_off', 'SNRE_962_Copper14x7_high_off'),
 ]
 # The kit's catalog head diameters where they differ from the prototype's NATIVE_IN, which gives
 # every snare 14" (Kris, 2026-11-24: Snare 4 is a 10" snare). native_in is only the Size
@@ -79,7 +89,9 @@ NO_SYM = {'snare4_off'}
 # table (its default, 8, before).
 LUG_COUNTS = {'TOM_735': 8, 'SNRE': 8}
 ROTO_LUGS = {'TOM_950': 5, 'TOM_951': 6, 'TOM_952': 6}
-E.ModalDrum.LUGS = {**{k: LUG_COUNTS.get(k, v) for k, v in E.ModalDrum.LUGS.items()}, **ROTO_LUGS}
+# The copper snare: 10 lugs, as drawn (first, so its models don't take the other snares' 8)
+COPPER_LUGS = {'SNRE_960': 10, 'SNRE_961': 10, 'SNRE_962': 10}
+E.ModalDrum.LUGS = {**COPPER_LUGS, **{k: LUG_COUNTS.get(k, v) for k, v in E.ModalDrum.LUGS.items()}, **ROTO_LUGS}
 GRID_STEP = 0.01          # radius grid r = i / 100, i = 0 .. 95 (0 = centre, 0.95 = max strike_pos)
 GRID_N = 96
 SR = E.SR

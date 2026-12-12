@@ -34,6 +34,7 @@ struct Spec
     double wallMm;        // shell wall
     int lugs;
     double coupling;      // the bank's gain at setting 0.5 is coupling x the modes' own
+    bool copper = false;  // a seamless copper shell (the copper snare): copper's constants and loss, below
 };
 
 // KitMap.h's engine order. The snares' wires-off models (snare2, snare4_off, snare3_off) have their
@@ -50,6 +51,13 @@ inline constexpr Spec kSpecs[] = {
     { "octo1", 6, 17.5, 5, 4, 2.40 },      { "octo2", 6, 18.5, 5, 4, 2.40 },
     { "octo3", 6, 21, 5, 4, 2.40 },        { "octo4", 6, 23.5, 5, 4, 2.40 },
     { "snare3", 14, 3, 5, 8, 2.40 },       { "snare3_off", 14, 3, 5, 8, 4.10 },
+    // the copper snare 14 x 7" (Kris, 2026-12-12): a seamless copper shell, 2 mm wall, 10 lugs; its couplings
+    // the maple rule's less 15 dB (tools/shell_coupling.py: about 5.5x the mass per area, so the head moves it
+    // about 15 dB less), its rings far narrower and longer (Q about 500: copper's low loss, as the shell's own
+    // tones in the recordings, 883 and 1118 Hz, ring)
+    { "snarecu", 14, 7, 2, 10, 1.77, true },       { "snarecu_off", 14, 7, 2, 10, 2.49, true },
+    { "snarecu_lo", 14, 7, 2, 10, 2.21, true },    { "snarecu_lo_off", 14, 7, 2, 10, 3.61, true },
+    { "snarecu_hi", 14, 7, 2, 10, 1.47, true },    { "snarecu_hi_off", 14, 7, 2, 10, 1.60, true },
 };
 
 inline const Spec* findSpec(const std::string& key)
@@ -65,7 +73,8 @@ struct Mode { double f, Q, g; };   // Hz, Q, gain at setting 0.5 (the coupling i
 inline std::vector<Mode> modes(const Spec& s, double depthIn = 0, double diamIn = 0, int lugs = 0)
 {
     constexpr double kPi = 3.14159265358979323846;
-    constexpr double E = 6.5e9, rho = 650.0, nu = 0.3;
+    // maple, or copper (E 125 GPa, rho 8900 kg/m^3, nu 0.35)
+    const double E = s.copper ? 125e9 : 6.5e9, rho = s.copper ? 8900.0 : 650.0, nu = s.copper ? 0.35 : 0.3;
     const double cb = std::sqrt(E / (12 * rho * (1 - nu * nu)));
     const double R = (diamIn > 0 ? diamIn : s.diamIn) * 0.0254 / 2, L = (depthIn > 0 ? depthIn : s.depthIn) * 0.0254, h = s.wallMm / 1000;
     const double base = cb * h / (2 * kPi * R * R) / std::sqrt(1 + 0.012 * (lugs > 0 ? lugs : s.lugs));
@@ -79,7 +88,10 @@ inline std::vector<Mode> modes(const Spec& s, double depthIn = 0, double diamIn 
         {
             const double f = f0 * fac[m];
             if (f < 120 || f > 6000) continue;
-            out.push_back({ f, 1 / (0.018 + 4e-6 * f), s.coupling * g[m] / std::sqrt(n - 1.0) });
+            // Q: maple 1 / (0.018 + 4e-6 f); copper 1 / (0.0015 + 4e-7 f), about 530 at 1 kHz (the recordings' 883
+            // and 1118 Hz shell tones: Q 480-600)
+            const double Q = s.copper ? 1 / (0.0015 + 4e-7 * f) : 1 / (0.018 + 4e-6 * f);
+            out.push_back({ f, Q, s.coupling * g[m] / std::sqrt(n - 1.0) });
         }
     }
     return out;

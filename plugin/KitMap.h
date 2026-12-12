@@ -46,12 +46,13 @@ inline double kickStrikeScale(double dropIn, double headDiameterIn = 22.0)
     return (up - dropIn) / up;
 }
 
-constexpr std::array<EngineDrum, 22> kEngineDrums { {
+constexpr std::array<EngineDrum, 28> kEngineDrums { {
     { "kick1", 22 }, { "kick2", 22 }, { "snare1", 14 }, { "snare2", 14 }, { "snare4", 10 }, { "snare4_off", 10 },
     { "tom1", 10 }, { "tom2", 12 }, { "tom3", 13 }, { "tom4", 14 }, { "tom5", 16 }, { "tom6", 18 },
     { "gong", 22 }, { "octo1", 6 }, { "octo2", 6 }, { "octo3", 6 }, { "octo4", 6 },
     { "snare3", 14 }, { "snare3_off", 14 },
     { "roto8", 8 }, { "roto10", 10 }, { "roto12", 12 },
+    { "snarecu", 14 }, { "snarecu_off", 14 }, { "snarecu_lo", 14 }, { "snarecu_lo_off", 14 }, { "snarecu_hi", 14 }, { "snarecu_hi_off", 14 },
 } };
 
 // Where a drum or kit cymbal stands in the kit (the kit builder's edit mode; Kris, 2026-12-10): its
@@ -92,7 +93,39 @@ struct DrumInfo
     double playIn = 0;
     int lugs = 0;
     double depthDownOverride = -1, depthUpOverride = -1;
+    // Tuning points (the copper snare, Kris 2026-12-12): models fitted at other tunings, their wires-on and
+    // wires-off pairs, and where each sits on the Tune scale (semitones; engine / engineOff at 0). A new hit
+    // plays the point nearest the Tune, retuned by the rest (tunePointOf). -1: none.
+    int engineLo = -1, engineLoOff = -1, engineHi = -1, engineHiOff = -1;
+    double tuneLoSt = 0, tuneHiSt = 0;
 };
+
+// Every engine drum a drum plays (-1: none): its wires-on and wires-off models, the piccolo's pair, the
+// lower and higher tuning points' pairs; and which a field is, for the kit's rebuild.
+constexpr int kEnginesPerDrum = 8;
+inline std::array<int, kEnginesPerDrum> enginesOf(const DrumInfo& d)
+{
+    return { d.engine, d.engineOff, d.enginePic, d.enginePicOff, d.engineLo, d.engineLoOff, d.engineHi, d.engineHiOff };
+}
+inline int& engineField(DrumInfo& d, int w)
+{
+    int* f[kEnginesPerDrum] = { &d.engine, &d.engineOff, &d.enginePic, &d.enginePicOff, &d.engineLo, &d.engineLoOff, &d.engineHi, &d.engineHiOff };
+    return *f[w];
+}
+// A drum with tuning points: the point a hit at Tune `tune` plays (-1 lower, 0 the drum's own, +1 higher): the
+// nearest; and the Tune each point's models are set to so that the hit sounds at `tune`.
+inline bool hasTunePoints(const DrumInfo& d) { return d.engineLo >= 0 && d.engineHi >= 0; }
+inline int tunePointOf(const DrumInfo& d, double tune)
+{
+    if (! hasTunePoints(d)) return 0;
+    if (tune <= 0.5 * d.tuneLoSt) return -1;
+    if (tune >= 0.5 * d.tuneHiSt) return 1;
+    return 0;
+}
+inline double tuneForPoint(const DrumInfo& d, int point, double tune)
+{
+    return point < 0 ? tune - d.tuneLoSt : point > 0 ? tune - d.tuneHiSt : tune;
+}
 
 // A drum's type key (its catalog entry: a kDrums or kExtraDrumTypes key).
 inline std::string_view typeKey(const DrumInfo& d) { return d.type != nullptr ? d.type : d.key; }
@@ -137,7 +170,7 @@ inline double depthUpIn(const DrumInfo& d) { return d.depthUpOverride >= 0 ? d.d
 // model (an engine drum index): the 8" rack tom, Tom 1's 10" model at 8" (8" x 7", 4 lugs, its depth
 // down to 5"; the prototype, render Tom8_*), and the recorded 12", 13" and 14" toms in a floor tom's
 // place (Toms 2-4's models as they are; placed and drawn as the floor toms, only shallower).
-constexpr std::array<DrumInfo, 7> kExtraDrumTypes { {
+constexpr std::array<DrumInfo, 8> kExtraDrumTypes { {
     { "tom8", "Tom 8\"", 8, true, 7, true, 6, -1, -1, -1, 0, nullptr, 8.0, 4, 2.0, 0.0 },
     { "floor12", "Floor Tom 12\"", 12, true, 9, true, 7, -1, -1, -1, 0, nullptr, 0.0, 0, 4.0, 0.0 },
     { "floor13", "Floor Tom 13\"", 13, true, 10, true, 8, -1, -1, -1, 0, nullptr, 0.0, 0, 4.0, 0.0 },
@@ -147,6 +180,11 @@ constexpr std::array<DrumInfo, 7> kExtraDrumTypes { {
     { "roto8", "Roto-Tom 8\"", 8, true, 4.9, false, 19, -1 },
     { "roto10", "Roto-Tom 10\"", 10, true, 4.9, false, 20, -1 },
     { "roto12", "Roto-Tom 12\"", 12, true, 4.9, false, 21, -1 },
+    // the copper snare 14" x 7" (Kris, 2026-12-12; docs/ENGINE.md, "The copper snare"): fitted to recordings at
+    // two tunings, LOW (main mode 175.5 Hz) and HIGH (231 Hz), wires on and off; Tune 0 their morph half way
+    // (201.3 Hz), LOW at -2.38 st, HIGH at +2.38 st; 10 lugs, no Size, no wood hoops
+    { "snarecu", "Copper Snare", 14, true, 7, false, 22, 23, -1, -1, 0, nullptr, 0.0, 10, -1, -1,
+      24, 25, 26, 27, -2.3785, 2.3785 },
 } };
 
 // A drum type by key: a default kit drum's (kDrums) or an added one's (kExtraDrumTypes); null: none.

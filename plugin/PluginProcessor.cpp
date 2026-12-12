@@ -346,7 +346,7 @@ void TympanisProcessor::configureKit(Kit& kk)
     // the Snare struck alone was ringing along with itself through its wires-off model)
     for (const auto& info : activeDrums())
     {
-        const int es[] = { info.engine, info.engineOff, info.enginePic, info.enginePicOff };
+        const auto es = enginesOf(info);
         for (const int e : es)
         {
             if (e < 0) continue;
@@ -363,6 +363,8 @@ void TympanisProcessor::configureKit(Kit& kk)
         {
             kk.drum(info.engine).setWireSustain(Drum::kWireSustain);
             if (info.enginePic >= 0) kk.drum(info.enginePic).setWireSustain(Drum::kWireSustain);
+            for (const int e : { info.engineLo, info.engineHi })   // the copper snare's other tuning points
+                if (e >= 0) kk.drum(e).setWireSustain(Drum::kWireSustain);
             // Wire Tension's loose end: each snare the same share of the way toward its own
             // wires-off sound as the Snare at kWireLooseDb (about 62 %; Kris, 2026-11-30: "same
             // thing" for the piccolo and the Popcorn Snare)
@@ -421,6 +423,9 @@ void TympanisProcessor::configureKit(Kit& kk)
             kk.drum(info.engine).setWireShares(wireShares(kitData->drums[(size_t) kk.modelOf(info.engine)], kitData->drums[(size_t) kk.modelOf(info.engineOff)]));
         if (info.enginePic >= 0)
             kk.drum(info.enginePic).setWireShares(wireShares(kitData->drums[(size_t) kk.modelOf(info.enginePic)], kitData->drums[(size_t) kk.modelOf(info.enginePicOff)]));
+        for (const auto [on, off] : { std::pair { info.engineLo, info.engineLoOff }, std::pair { info.engineHi, info.engineHiOff } })
+            if (on >= 0)
+                kk.drum(on).setWireShares(wireShares(kitData->drums[(size_t) kk.modelOf(on)], kitData->drums[(size_t) kk.modelOf(off)]));
     }
 }
 
@@ -549,8 +554,8 @@ void TympanisProcessor::rebuildKit()
         {
             const DrumInfo* type = findDrumType(typeKey(slots[d]));
             const DrumInfo& t = type != nullptr ? *type : slots[d];
-            const int ms[4] = { t.engine, t.engineOff, t.enginePic, t.enginePicOff };
-            for (int w = 0; w < 4; ++w)
+            const auto ms = enginesOf(t);
+            for (int w = 0; w < kEnginesPerDrum; ++w)
                 if (ms[w] >= 0) uses.push_back({ d, w, ms[w] });
         }
     std::vector<Kit::Instance> instances;
@@ -574,11 +579,12 @@ void TympanisProcessor::rebuildKit()
     // the slots' infos with their engine drums, and the rows
     auto newSlots = slots;
     for (size_t d = 0; d < (size_t) kMaxDrums; ++d)
-        newSlots[d].engine = newSlots[d].engineOff = newSlots[d].enginePic = newSlots[d].enginePicOff = -1;
+        for (int w = 0; w < kEnginesPerDrum; ++w)
+            engineField(newSlots[d], w) = -1;
     for (size_t u = 0; u < uses.size(); ++u)
     {
         auto& info = newSlots[uses[u].slot];
-        (uses[u].which == 0 ? info.engine : uses[u].which == 1 ? info.engineOff : uses[u].which == 2 ? info.enginePic : info.enginePicOff) = instanceOf[u];
+        engineField(info, uses[u].which) = instanceOf[u];
     }
     std::vector<NoteRow> newRows;
     std::deque<std::string> newText;
@@ -598,6 +604,7 @@ void TympanisProcessor::rebuildKit()
                         if (r.drum == (int) t) arts[(int) r.art] = true;
                 }
             if (! fromTable) arts[0] = arts[1] = true;
+            if (! fromTable && drumKind(slots[d]) == KitKind::snare) arts[2] = true;   // an added snare: its cross stick too
             for (int a = 0; a < kArtsPerDrum; ++a)
                 if (arts[a])
                 {
@@ -818,7 +825,7 @@ void TympanisProcessor::applyRowTrims(Kit& kk, int d, double shell)
             static const char* const suffix[] = { "", "_rim", "_side" };
             const std::string typeRow = std::string(typeKey(info)) + suffix[(int) r.art];
             const double g = std::pow(10.0, rowTrimDb(typeRow.c_str(), shell) / 20.0);
-            for (const int e : { info.engine, info.engineOff, info.enginePic, info.enginePicOff })
+            for (const int e : enginesOf(info))
                 if (e >= 0) kk.drum(e).setArtTrim(r.art, g);
         }
 }
@@ -831,7 +838,7 @@ void TympanisProcessor::applyParameters()
         auto& p = drumParams[d];
         // the drum's engine drums: one, or the wires-on and wires-off models, which share every
         // setting (Kris, 2026-11-26); the Snare's at both sizes (Kris, 2026-11-28)
-        const int engines[4] = { slots[d].engine, slots[d].engineOff, slots[d].enginePic, slots[d].enginePicOff };
+        const auto engines = enginesOf(slots[d]);
         auto each = [&](auto&& f) {
             for (const int e : engines)
                 if (e >= 0) f(kit->drum(e));
@@ -841,7 +848,25 @@ void TympanisProcessor::applyParameters()
             p.last[i] = v;
             return true;
         };
-        if (const float v = p.tune->load(); changed(0, v)) each([&](Drum& dr) { dr.setTune(v); });
+        if (const float v = p.tune->load(); changed(0, v))
+        {
+            if (hasTunePoints(slots[d]))
+            {
+                // the copper snare: each tuning point's models set so a hit on them sounds at the Tune; new hits
+                // play the nearest point, and only its models ring along with the kit; what rings keeps ringing
+                const auto& si = slots[d];
+                const int pt = tunePointOf(si, v);
+                const std::pair<int, int> pairs[3] = { { si.engineLo, si.engineLoOff }, { si.engine, si.engineOff }, { si.engineHi, si.engineHiOff } };
+                for (int k = 0; k < 3; ++k)
+                    for (const int e : { pairs[k].first, pairs[k].second })
+                    {
+                        kit->drum(e).setTune(tuneForPoint(si, k - 1, v));
+                        kit->setSymActive(e, k - 1 == pt);
+                    }
+            }
+            else
+                each([&](Drum& dr) { dr.setTune(v); });
+        }
         // Lug Detune: the splits and their character together (see kLugDetuneScale)
         if (const float v = p.lug->load(); changed(1, v))
         {
@@ -925,6 +950,8 @@ void TympanisProcessor::applyParameters()
             {
                 kit->drum(slots[d].engine).setWireTension(v);
                 if (slots[d].enginePic >= 0) kit->drum(slots[d].enginePic).setWireTension(v);
+                for (const int e : { slots[d].engineLo, slots[d].engineHi })
+                    if (e >= 0) kit->drum(e).setWireTension(v);
             }
         // the Snares switch: off, the snare rings along with the kit at kWiresOffSym (its ring and
         // buzz very low; Kris, 2026-11-29), at both sizes
@@ -1338,7 +1365,11 @@ void TympanisProcessor::renderDrums(juce::AudioBuffer<float>& buffer, juce::Midi
                 // the Snares switch (and the Snare's Size) picks the model a new hit plays; what
                 // rings keeps ringing
                 const bool off = dp.snares != nullptr && dp.snares->load() < 0.5f;
-                const int e = dp.piccolo ? (off ? info.enginePicOff : info.enginePic) : (off ? info.engineOff : info.engine);
+                // (the copper snare: the tuning point nearest its Tune)
+                const int pt = tunePointOf(info, dp.tune->load());
+                const int e = pt < 0 ? (off ? info.engineLoOff : info.engineLo)
+                            : pt > 0 ? (off ? info.engineHiOff : info.engineHi)
+                            : dp.piccolo ? (off ? info.enginePicOff : info.enginePic) : (off ? info.engineOff : info.engine);
                 if (dp.strike != nullptr && vt.strikeOn.load(std::memory_order_relaxed))
                     kit->drum(e).setStrikePos(juce::jlimit(0.0f, VelocityMap::kStrikeMax,
                                                           dp.strike->load() + vt.strike[(size_t) vin].load(std::memory_order_relaxed)));
