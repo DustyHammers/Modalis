@@ -492,6 +492,25 @@ void kitSlotChecks()
         check(d >= 15 && notes && range && q.parameter(k + "_snares") != nullptr && q.parameter(k + "_wire_tension") != nullptr
                   && q.parameter(k + "_heads") != nullptr && q.parameter(k + "_shell") != nullptr && q.parameter(k + "_hoops") == nullptr,
               "the copper snare added: head, rim shot and cross stick rows with notes; Tune -4 .. +4 st; snares, wire tension, heads and shell settings, no hoops");
+        {
+            // in the Snare's place: the Snare's Wood Hoops on first, the copper snare takes none of it (no setting, the
+            // cross stick as the copper's own)
+            Host w(44100, 256);
+            auto& p2 = *w.p;
+            p2.parameter("snare1_hoops")->setValueNotifyingHost(1.0f);
+            const bool replaced = p2.replaceDrum(rowDrum("snare1"), "snarecu");
+            auto sideOf = [](Host& hh) {
+                int rr = -1;
+                for (size_t i = 0; i < hh.p->rows().size(); ++i)
+                    if (hh.p->rows()[i].drum == rowDrum("snare1") && hh.p->rows()[i].art == tympanis::Art::Side) rr = (int) i;
+                return rr < 0 ? std::vector<float>() : hh.play({ { 10, hh.p->getRowNote(rr), 110 } }, 22050, 256);
+            };
+            Host c(44100, 256);
+            c.p->replaceDrum(rowDrum("snare1"), "snarecu");
+            const auto yw = sideOf(w), yc = sideOf(c);
+            check(replaced && p2.parameter("snare1_hoops") == nullptr && ! yw.empty() && yw == yc,
+                  "the copper snare in the Snare's place: no Wood Hoops setting, and the Snare's wood hoops don't reach its cross stick");
+        }
         if (notes && tu != nullptr)
         {
             q.parameter(k + "_snares")->setValueNotifyingHost(0.0f);   // wires off: the pitch clean

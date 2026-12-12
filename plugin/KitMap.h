@@ -317,7 +317,7 @@ struct RowTrim
     const char* row;   // a kRows id, or an added type's row (<type>, <type>_rim: the roto-toms)
     double db;
 };
-constexpr std::array<RowTrim, 12> kRowTrims { {
+constexpr std::array<RowTrim, 13> kRowTrims { {
     { "tom2_rim", -6.0 },   // -3.7 dBFS before, +2.3 with the 6 dB; -6.0 (was -5.5) with the louder rim shot ring (kRimRing, 2026-12-05)
     { "tom3_rim", -8.0 },   // -1.4 dBFS before, +4.6 with the 6 dB
     { "tom5_rim", -3.5 },   // -6.8 dBFS before, -0.7 with the 6 dB; -3.5 (was -2.5) with its pan at R 58 (2026-11-27)
@@ -332,6 +332,9 @@ constexpr std::array<RowTrim, 12> kRowTrims { {
     { "roto8_rim", -2.5 },
     { "roto10_rim", -6.0 },
     { "roto12_rim", -5.5 },
+    // the copper snare's rim shot (2026-12-12): its click turned to add to the ring (round 6), the hardest at HIGH
+    // -0.5 dBFS (Shell Resonance 0.5; LOW -2.9)
+    { "snarecu_rim", -3.0 },
 } };
 
 // Extra trims (dB) that follow Shell Resonance (Kris, 2026-11-28): the shell makes the drums

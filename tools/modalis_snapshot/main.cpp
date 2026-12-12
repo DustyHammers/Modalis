@@ -218,7 +218,9 @@ int main (int argc, char** argv)
             save (*e, dir.getChildFile ("copper-settings-bottom.png"));
         }
         processor.removeDrum (cu);
+        processor.parameter ("snare1_hoops")->setValueNotifyingHost (1.0f);   // the Snare on wood hoops first
         processor.replaceDrum (drumOf ("snare1"), "snarecu");
+        shot ("copper-tuning-in-snare-slot.png", Content::tuningPage, drumOf ("snare1"));
         shot ("copper-kit.png", Content::kitPage, drumOf ("snare1"));
         shot ("copper-kit-big.png", Content::kitPage, drumOf ("snare1"), 3072);
         return 0;

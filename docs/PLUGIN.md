@@ -36,7 +36,9 @@ A type for the kit builder, `snarecu` ("Copper Snare", 14" COPPER SNARE in + ADD
 - **Rows:** HEAD, RIM SHOT and SIDE STICK, given the next free notes when added (as every added drum but the roto-toms).
 - **Its settings:** Tune -4 .. +4 st (0 = 201.3 Hz, between the two recorded tunings; each recorded tuning played unshifted at -2.38 and +2.38), Lug Detune, Decay, Shell Resonance (a copper shell), Heads (Standard / Calftone), Snares (on / off), Wire Tension, Strike Position, Hit Variation, Level, Pan, Velocity Sensitivity, the velocity map. No Wood Hoops and no Size (Kris).
 - **Engines:** six (`kEnginesPerDrum` 8 in `plugin/KitMap.h`: the head and wires-off pair, the Snare's piccolo pair, and the low and high tuning points' pairs). A hit plays the point nearest Tune; every setting reaches all six. Only the playing point's banks ring along with the kit.
-- **Level:** no row trims (every row at velocity 127 below -3 dBFS at Tune -2.38, 0 and +2.38, Shell Resonance 0 and 0.5).
+- **Level:** the rim shot row -3.0 dB (`kRowTrims`: with its click turned to add to the ring, its hardest hit at HIGH reached -0.5 dBFS); every row at velocity 127 below -3 dBFS at Tune -2.38, 0 and +2.38, Shell Resonance 0 and 0.5.
+- **Wire Tension:** its loose end 9 dB on all three tuning points (`kWireLooseCopperDb`; the Snare 5.5), with the models' tighter wires (`docs/ENGINE.md`).
+- **HOOPS:** none, also when it takes the Snare's slot (the tuning view goes by the drum's type).
 
 ## Host parameters (2) and the drums' settings (171)
 

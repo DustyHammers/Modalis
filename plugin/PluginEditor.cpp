@@ -2366,7 +2366,9 @@ void Content::layoutTuningRows()
     const juce::String key (info.key);
     tuningPiccolo = piccoloChosen (drum);
     // which rows the drum has (Kris, 2026-12-05: a row that does nothing on a drum is left out)
-    hoopsShown = key == "snare1" && ! tuningPiccolo;           // the Snare's HOOPS at STANDARD (the piccolo: die-cast only)
+    // the Snare's HOOPS at STANDARD (the piccolo: die-cast only); by type, so another type in the Snare's slot (the
+    // copper snare: no wood hoops, Kris 2026-12-12) has none
+    hoopsShown = tympanis::typeKey (info) == "snare1" && ! tuningPiccolo;
     // by the slot's own info (the default kit's table by slot read past its end for an added drum in slot 16 on)
     tomHoopsShown = hasTomWoodHoops (info);                     // the toms' HOOPS
     headsShown = hasHeadChoice (info);
@@ -2477,7 +2479,7 @@ void Content::resetParams (bool wholeKit)
         snaresRow->reset();
         wireRow->reset();
     }
-    if (juce::String (processor.drumInfo (drum).key) == "snare1")
+    if (hoopsShown)
         hoopsRow->reset();
     if (tomHoopsShown)
         tomHoopsRow->reset();

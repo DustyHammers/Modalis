@@ -23,6 +23,10 @@ constexpr double kLugDetuneScale = 8.0;
 // Wire Tension's loose end, dB (Drum::setWireLooseDb): the piccolo and the Popcorn Snare taken the
 // same share of the way toward their wires-off sound as the Snare at Drum::kWireLooseDb (5.5)
 constexpr double kWireLoosePiccoloDb = 16.5, kWireLoosePopcornDb = 18.0;
+// the copper snare's (Kris, 2026-12-12: "at fully loose they are not behaving as the other snares where more wire off
+// tone occurs"): with its tight wires (tools in docs/ENGINE.md, "The copper snare") 9 dB takes it about as far toward
+// its wires-off sound as the Snare goes
+constexpr double kWireLooseCopperDb = 9.0;
 double lugShare(const char* key)
 {
     const juce::String k(key);
@@ -370,6 +374,9 @@ void TympanisProcessor::configureKit(Kit& kk)
             // thing" for the piccolo and the Popcorn Snare)
             if (typeKey(info) == "snare4") kk.drum(info.engine).setWireLooseDb(kWireLoosePopcornDb);
             if (info.enginePic >= 0) kk.drum(info.enginePic).setWireLooseDb(kWireLoosePiccoloDb);
+            if (hasTunePoints(info))
+                for (const int e : { info.engine, info.engineLo, info.engineHi })
+                    if (e >= 0) kk.drum(e).setWireLooseDb(kWireLooseCopperDb);
         }
     // stray long rings evened out (Kris, 2026-11-30; the models as recorded, the plugin's playing):
     for (const auto& info : activeDrums())
