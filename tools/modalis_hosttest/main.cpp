@@ -317,6 +317,24 @@ void reportDifference(TympanisProcessor& a, TympanisProcessor& b, const std::vec
 
 void kitSlotChecks()
 {
+    // a drum put in the Snare's slot while the Snare is at PICCOLO (Kris, 2026-12-12: REAPER crashed in Drum::strike):
+    // the slot's "piccolo" flag stayed set, so the new drum's hits played the piccolo's engine, which it doesn't have
+    {
+        Host h(44100, 256);
+        auto& p = *h.p;
+        p.parameter("snare1_size")->setValueNotifyingHost(1.0f);           // PICCOLO
+        h.play({ { 10, 38, 100 } }, 4410, 256);                             // applied
+        const int sn = rowDrum("snare1");
+        const bool replaced = p.replaceDrum(sn, "roto12");
+        int head = -1;
+        for (size_t r = 0; r < p.rows().size(); ++r)
+            if (p.rows()[r].drum == sn && p.rows()[r].art == tympanis::Art::Head) head = (int) r;
+        if (head >= 0 && p.getRowNote(head) == tympanis::kNoteNone) p.setRowNote(head, 38);
+        const auto y = head >= 0 ? h.play({ { 10, p.getRowNote(head), 110 } }, 22050, 256) : std::vector<float>();
+        check(replaced && head >= 0 && finite(y) && peak(y) > 0.01,
+              "a 12\" roto-tom in the Snare's slot after the Snare was at PICCOLO plays (no piccolo engine taken)");
+    }
+
     // kit edits while the host plays (Kris, 2026-12-12: REAPER crashed changing a drum: the audio thread read the new
     // slot's engine numbers against the old kit while it was rebuilt). One thread plays blocks with hits as a host
     // does; this one replaces, adds and removes drums meanwhile (the roto-toms: their engines come last).
