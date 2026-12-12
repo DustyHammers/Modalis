@@ -328,6 +328,10 @@ void TympanisProcessor::bindSlot(size_t d)
     p.hoops = drumSettings.raw(pid(d, "hoops"));   // null but on the Snare
     p.heads = hasHeadChoice(slots[d]) ? drumSettings.raw(pid(d, "heads")) : nullptr;
     p.beaterType = slots[d].strikePos ? nullptr : drumSettings.raw(pid(d, "beater"));
+    // the Size switch's state is the slot's drum's: a drum put where the Snare was at PICCOLO starts at Standard,
+    // where a bass drum was at 18" at 22" (applyParameters sets them again from Size; Kris, 2026-12-12: REAPER
+    // crashed in Drum::strike, the new drum's hits taking the piccolo's engine, which it doesn't have)
+    p.piccolo = p.kick18 = false;
 }
 
 // The engine kit's fixed settings for the kit's drums (each drum's engine drums by its info).
@@ -474,7 +478,9 @@ void TympanisProcessor::setSlot(size_t d, const DrumInfo& type, const juce::Stri
     slotActive[d] = true;
     makeSlotSettings(d);
     bindSlot(d);
-    velMaps[d] = VelocityMap {};
+    // the new drum's velocity map is the standard one, and so are the audio thread's tables (they kept the old drum's
+    // curves and rim shot threshold)
+    setVelocityMap((int) d, VelocityMap {});
 }
 
 // The default kit: kDrums in slots 0 .. 14, their rows' notes and channels the defaults.
@@ -637,7 +643,10 @@ void TympanisProcessor::rebuildKit()
         rowsNow = std::move(newRows);
         rowText.swap(newText);
         for (auto& p : drumParams)
+        {
             for (float& v : p.last) v = std::numeric_limits<float>::quiet_NaN();
+            p.piccolo = p.kick18 = false;   // as applied to the old engines: Size applies them again
+        }
         lastBuzz = -1;
         if (preparedRate > 0)
         {
@@ -810,7 +819,10 @@ void TympanisProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     }
     lastBuzz = -1;
     for (auto& p : drumParams)
+    {
         for (float& v : p.last) v = std::numeric_limits<float>::quiet_NaN();
+        p.piccolo = p.kick18 = false;   // as applied to the old engines: Size applies them again
+    }
     applyParameters();
     kit->snapGains();     // start at the set levels, no ramp from unity
 }
@@ -1348,6 +1360,7 @@ void TympanisProcessor::renderDrums(juce::AudioBuffer<float>& buffer, juce::Midi
                 // rings keeps ringing
                 const bool off = dp.snares != nullptr && dp.snares->load() < 0.5f;
                 const int e = dp.piccolo ? (off ? info.enginePicOff : info.enginePic) : (off ? info.engineOff : info.engine);
+                if (e < 0) break;                                             // no such model: nothing to play
                 if (dp.strike != nullptr && vt.strikeOn.load(std::memory_order_relaxed))
                     kit->drum(e).setStrikePos(juce::jlimit(0.0f, VelocityMap::kStrikeMax,
                                                           dp.strike->load() + vt.strike[(size_t) vin].load(std::memory_order_relaxed)));
