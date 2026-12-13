@@ -765,6 +765,40 @@ void kitSlotChecks()
         }
         check(ok, "the copper snare's rim shot: its tail 1.5-2.4 s at least 60 dB under its first 50 ms (" + tails.trim() + ")");
     }
+    // CALFTONE on the copper with its wires on (Kris, 2026-12-13, split 3; Drum::setCalfWireSplit): the hardest head
+    // hit's attack (0-60 ms) darker at 4-8 kHz than Standard by at least 6 dB (as now 3-5), the body below 1 kHz within 4 dB
+    {
+        auto bandE = [](const std::vector<float>& y, double t0, double t1, double flo, double fhi) {
+            const size_t s0 = (size_t) (t0 * 44100), n = (size_t) ((t1 - t0) * 44100);
+            double e = 0;
+            for (double fq = flo; fq < fhi; fq += 44100.0 / (double) n)
+            {
+                const double w = 2 * juce::MathConstants<double>::pi * fq / 44100, c = 2 * std::cos(w);
+                double q1 = 0, q2 = 0;
+                for (size_t i = 0; i < n && s0 + i < y.size(); ++i) { const double q0 = y[s0 + i] + c * q1 - q2; q2 = q1; q1 = q0; }
+                e += q1 * q1 + q2 * q2 - c * q1 * q2;
+            }
+            return 10 * std::log10(e + 1e-30);
+        };
+        auto hit = [&](bool calf) {
+            Host w(44100, 256);
+            const int dc = w.p->addDrum("snarecu");
+            const juce::String kc(w.p->drumInfo(dc).key);
+            int hr = -1;
+            for (size_t r2 = 0; r2 < w.p->rows().size(); ++r2)
+                if (w.p->rows()[r2].drum == dc && w.p->rows()[r2].art == tympanis::Art::Head) hr = (int) r2;
+            w.set("snare_buzz", 0.0f);
+            w.set((kc + "_hit_variation").toRawUTF8(), 0.0f);
+            w.set((kc + "_heads").toRawUTF8(), calf ? 1.0f : 0.0f);
+            return w.play({ { 0, w.p->getRowNote(hr), 127 } }, (int64_t) (0.3 * 44100), 256);
+        };
+        const auto st = hit(false), cf = hit(true);
+        const double d4 = bandE(cf, 0, 0.06, 2830, 5660) - bandE(st, 0, 0.06, 2830, 5660);
+        const double d8 = bandE(cf, 0, 0.06, 5660, 11310) - bandE(st, 0, 0.06, 5660, 11310);
+        const double dl = bandE(cf, 0, 0.06, 150, 1000) - bandE(st, 0, 0.06, 150, 1000);
+        std::printf("        copper snare, wires on, CALFTONE minus Standard (attack): 4 kHz %.1f dB, 8 kHz %.1f dB, 150-1000 Hz %.1f dB\n", d4, d8, dl);
+        check(d4 < -6 && d8 < -6 && dl > -4 && dl < 0.5, "the copper snare's CALFTONE with its wires on: the attack darker at 4-8 kHz (6 dB or more), the body within 4 dB");
+    }
 
     // poses and the kit file
     {
