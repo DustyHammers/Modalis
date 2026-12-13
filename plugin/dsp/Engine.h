@@ -137,6 +137,13 @@ public:
     };
     static constexpr HeadTone kCalfHead { 1.12, 200e6, 0.0003 };   // Kris, 2026-12-05: renders calfB (the firmer layer), ring 4
     void setCalf(bool on, const HeadTone& t);
+    // CALFTONE on a snare's wires-on model paired with its wires-off one (setWireRange; plugin only;
+    // Kris, 2026-12-13, the copper snare, "split 3"): each noise band split into the wires-off model's
+    // band (the drum's own contact and head noise: driven by the softer contact's force at the band and
+    // the heavier head, as a drum without wires) and the wires' excess over it, which follows the head's
+    // motion: its partials' energy change overall^(1 - local) x within an octave of the band^local (in
+    // dB, `local` of the way to the band's own; 0.5 for the copper). Off: every band by the overall change.
+    void setCalfWireSplit(bool on, double local) { calfSplit_ = on; calfLocal_ = local; }
     static constexpr double kStickMass = 0.012, kStickTip = 0.006, kStickVmin = 0.3, kStickVmax = 6.0;   // kg, m, m/s
     static constexpr double kBeaterMass = 0.06, kBeaterFace = 0.03, kBeaterVmin = 0.3, kBeaterVmax = 5.0;
     static constexpr double kPadP = 1.5, kPadLambda = 0.3, kPadPoisson = 0.4;
@@ -309,6 +316,9 @@ private:
     const WoodTone* wt_ = &kWoodTone;
     // the head type and the felt beater (setCalf, setFeltBeater), from the next hit
     bool calf_ = false, felt_ = false;
+    bool calfSplit_ = false;
+    double calfLocal_ = 0.5;
+    std::vector<double> calfE0_, calfE1_, calfFq_;   // per slot at the strike: head partial energy before / after CALFTONE, frequency
     HeadTone calfT_ = kCalfHead;
     // the softer contact's force at the last hit (unit impulse, per sample), and what the driven
     // modes play before the striker leaves (the one-shot ring, read by render)

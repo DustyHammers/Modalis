@@ -61,6 +61,7 @@ void Drum::init(const DrumData* data, const KitData* kit, bool restrikeDamp, boo
     const size_t K = (size_t) K_, S = d_->lug.slots.size(), nb = d_->bands.size();
     z_.assign(K, 0); zrm_.assign(K, 0);
     F_.assign(K, 0); D_.assign(K, 0); gw_.assign(K, 1); dmul_.assign(K, 1); wireFac_.assign(K, 1);
+    calfE0_.assign(K, 0); calfE1_.assign(K, 0); calfFq_.assign(K, 0);
     zt_.assign(S, 0); zrmt_.assign(S, 0);
     pblk_.assign(K, 0); ptw_.assign(S, 0); wblk_.assign(K, 0); mag_.assign(K, 0); act_.assign(K, 0);
     gr_.assign(std::max({ K, S, (size_t) 64 }), 0); gi_ = gr_; hr_ = gr_; hi_ = gr_;
@@ -625,6 +626,7 @@ void Drum::strike(double vel, Art art)
     };
     const auto modePole = [&](double f, double d) { return std::exp(C(-d, 2 * kPi * f) / sr_); };
     double eRec = 0, eNew = 0;   // the head partials' energy before and after (a snare's wires follow it)
+    if (calfSplit_) std::fill(calfE0_.begin(), calfE0_.end(), 0.0), std::fill(calfE1_.begin(), calfE1_.end(), 0.0);
 
     // ---- layer interpolation
     const int nl = (int) L.size();
@@ -710,6 +712,7 @@ void Drum::strike(double vel, Art art)
             }
             eRec += a0 * a0;
             eNew += amp[k] * amp[k];
+            calfE0_[k] = a0 * a0; calfE1_[k] = amp[k] * amp[k]; calfFq_[k] = (1 - fr) * A.freq[k] + fr * B.freq[k];
         }
         else if (driven)
         {
@@ -836,7 +839,26 @@ void Drum::strike(double vel, Art art)
             nd = std::exp(pchip3(ldA, ld, ldC, rs));
             lL = lD = 1.0;
         }
-        env_[j] += gain * pk * noiseMix_ * lL * sn * (art == Art::Rim ? rimRing_ : 1.0);   // the wires follow the harder-driven head
+        double snEff = sn;
+        if (ranged && calfSplit_ && (calfHead || driven) && j < offA->noisePeak.size())
+        {
+            // CALFTONE, the band split (setCalfWireSplit): the wires-off band driven as a drum without wires,
+            // the wires' excess over it by the head's motion, overall and near the band
+            const double pf = std::exp((1 - fr) * std::log(offA->noisePeak[j] + 1e-12) + fr * std::log(offB->noisePeak[j] + 1e-12));
+            const double P = pk * pk, Pof = std::min(pf * pf, P), Pex = P - Pof;
+            const double sOff = (driven ? Fmag(bandfc_[j]) : 1.0) / mu;
+            double sW = eRec > 0 ? std::sqrt(eNew / eRec) : 1.0;
+            if (calfLocal_ > 0)
+            {
+                double e0 = 0, e1 = 0;
+                const double lo = bandfc_[j] * 0.5, hi = bandfc_[j] * 2.0;
+                for (size_t k = 0; k < K; ++k)
+                    if (calfFq_[k] >= lo && calfFq_[k] <= hi) { e0 += calfE0_[k]; e1 += calfE1_[k]; }
+                if (e0 > 0) sW = std::pow(sW, 1 - calfLocal_) * std::pow(std::sqrt(e1 / e0), calfLocal_);
+            }
+            snEff = P > 0 ? std::sqrt((Pof * sOff * sOff + Pex * sW * sW) / P) : sn;
+        }
+        env_[j] += gain * pk * noiseMix_ * lL * snEff * (art == Art::Rim ? rimRing_ : 1.0);   // the wires follow the harder-driven head
         nd_[j] = nd * lD / wireSus_;
     }
     noiseActive_ = true;
