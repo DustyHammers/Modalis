@@ -1,0 +1,95 @@
+# How the models were fitted
+
+The scripts that made every model in `resources/models/` are in `tools/fit/`. They are kept as they were run, and none was changed for the repo. They are a record and a starting point for refits, not a build step: CI runs none of them.
+
+No audio is in the repo.
+- The ddrum source files decode again with `tools/fit/sp/cdd4.py`.
+- Kris's own recordings (the copper snare, the shelved Main Snare refit) are kept outside the repo.
+
+The method for each drum, its rounds and Kris's choices are in the project docs:
+- `ddrum4-SP-modal-drums-findings.md`
+- `ddrum4-SP-no-recorded-audio.md`
+- `tympanis-side-sticks-and-tom-rim-shots.md`
+- `modalis-roto-toms-prototype.md`
+- `modalis-copper-snare.md`
+- `modalis-main-snare-refit.md`
+
+This file maps each locked model to the commands that made it.
+
+## Layout
+
+| Folder | What |
+|---|---|
+| `tools/fit/sp/` | The SP kit (kicks, toms, gong drum, octobans, Snares 1-4), November 2026. Also: the decoder (`cdd4.py`, `extract.py`); the analysis library (`modal.py`, md5 a998932f); the prototype engine as it was at each step (`engine_v*.py`, md5 in the name); evaluation and render scripts. `ddscan/` lists the soundbank's files and layers. `bank.cpp` is the first C++ resonator-bank benchmark. |
+| `tools/fit/roto/` | The roto-toms (2026-12-11): their decoder (`cdd4.py`, with the layer-table fix; `cdd4_before_layerfix.py` the one before), fit, build, band refine, renders. |
+| `tools/fit/copper/` | The copper snare (2026-12-11 .. 13), one folder per round (below). |
+| `tools/fit/main_snare_refit/` | The Main Snare refit from Kris's recordings (2026-12-13), **shelved** (Kris: cancelled for now). Nothing of it is in the plugin. |
+
+**Running them.** They were run from a working folder with three subfolders:
+- `wav/`: one file per velocity layer, `<NAME>_v<n>.wav`, 44.1 kHz, v1 the hardest;
+- `ana/`: per-layer analyses;
+- `models/`: model JSON.
+
+Most scripts add `/home/claude/work` (the folder that held `tools/fit/sp/` and `engine.py`) or `/home/claude/work/kit79/prototype` to `sys.path`. To run them again, put `tools/fit/sp/` and a copy of `prototype/engine.py` at such a place, or change that line. Python 3 with numpy, scipy and soundfile.
+
+**Velocity layers.** In the ddrum files, v1 is the hardest layer. Every layer is peak-normalised as stored, so the plugin's Velocity Range sets the levels.
+
+`band_refit.py` is the 2026-11-24 version. It differs from the 2026-11-23 one only in giving the rim shot and side stick models (`RIM*`) the snares' 1 s noise cap, so the snare heads come out the same either way.
+
+## The SP kit (ddrum4 soundbank, DRY files)
+
+**Every drum, first:**
+1. `cdd4.py` / `extract.py`: decode each CDD4 file to its velocity layers (`wav/`).
+2. `pipeline.py wav/<NAME>_v*.wav`: analyse each layer into `ana/`. The analysis uses subband ESPRIT on the time-warped (glide-removed) signal, 16 to 128 modes, the noise bands and the 20 ms click.
+3. `build_models.py <NAME>`: build `models/<NAME>.json`. Mode slots are shared across the layers (96), with each layer's own f/d/A/phase per slot, the glide and the noise bands.
+
+**Every drum, last:** `transient_fit.py models/<NAME>.json`. This replaces each layer's recorded 20 ms click with a modelled contact transient (pulses, short modes, a noise burst), so no recorded audio is left in any model. It was the last step on all of them, before the side sticks were merged and the tom rim shots built. Backups were in `models_preclick_removal_backup/`.
+
+| Model | After the first build |
+|---|---|
+| `KICK_705_SPkick2_DRY7S`, `KICK_707_SPkick2_DRY7S` | v2 `fix_models2.py`, `fix_collinear.py` (glide refit, fundamental cluster decay matched). v3 `rebuild_glidew.py <NAME> <f_inf>` (glide on the fundamental only), then `hf_band_match.py <NAME>`. v4 `kick_refit_t0.py <NAME>` (amplitudes from the first sample, the first 10 ms ×12). Then `transient_fit.py`. |
+| `TOM_729`..`TOM_734` (Toms 1-4, Floor Toms 1-2) | v2 `fix_models2.py`, `fix_collinear.py`. Then `transient_fit.py`. Then `build_tom_rim.py <NAME>` for the rim shot, which has no source: the head at r 0.9, plus Snare 2's rim-only slots and hoop crack scaled to the tom's diameter. |
+| `TOM_735_SPgongtom1_DRY7S` (Gong Drum) | `rebuild_gong2.py` (two-stage glide), then `rebuild_gong4.py` (glide on the fundamental and the 88 Hz partial only). Then `transient_fit.py`. |
+| `TOM_736`, `738`, `739` (Octobans 1, 3, 4) | v2 `fix_models2.py`, `fix_collinear.py`. Then `transient_fit.py`. |
+| `TOM_737` (Octoban 2) | v2, then `RST=0 W0=1 oct_refit3.py <NAME>` (`oct_refit_lib.py`): strong partials re-fitted per band, the order consistent across layers. Then `transient_fit.py`. |
+| `SNRE_722_SPsnare2_shared` (the Snare, wires off) | **Head:** the first build as is (v1, approved). **Rim shot:** `build_rim.py` (RIM_723, 4 layers). Then `build_shared_snare2.py` puts head and rim shot on one bank, `rim_click.py` adds the hoop modes (click gain 0), then `transient_fit.py`. **Side stick:** no recording. It was derived from Snare 1's (modes under 1.5 kHz ×0.963, the head-pitch ratio; the hoop and stick above unchanged), then merged with `merge_art.py`. **The derivation itself was done inline; no script was kept.** |
+| `SNRE_720_SPsnare1_shared` (the Snare, wires on), `SNRE_724_SPsnare3_shared`, `SNRE_725_SPsnare4_shared` | **Head:** `RST=0 W0=1 RCAP=1 RCAPW=0.2 band_refit.py <NAME>`, then `noise_match.py <NAME>`. **Rim shot:** `build_rim_gen.py <RIM> <layers> <f_main>`, then `build_shared_gen.py <HEAD> <RIM> <OUT>`, then `rim_click_gen.py <RIM> <OUT>`, then `transient_fit.py`. **Side stick, Snares 1 and 3** (RIM_719, RIM_725): `build_rim_gen.py`, then `band_refit.py` (RCAP=1 RCAPW=0.2), then `noise_match_v9.py`, then `transient_fit.py`, then `merge_art.py <SHARED> <SIDE> side`. **Side stick, Snare 4:** derived from Snare 3's (×1.080 under 1.5 kHz, inline, no script), then `merge_art.py`. |
+| `SNRE_724_SPsnare3_off_derived`, `SNRE_725_SPsnare4_off_derived` | `tools/snares_off.py` (in the repo; CI checks it): the wires-off model from the wires-on one, by Snare 1 / Snare 2's on/off change. |
+
+The plugin plays some models differently from the files: the piccolo's glide off and ring caps, the copper's Wire Tension range, ring caps and Calftone split. Those settings are in `plugin/PluginProcessor.cpp` (`configureKit`) and `docs/ENGINE.md`.
+
+## The roto-toms (`TOM_950`, `951`, `952`)
+
+1. `roto/cdd4.py`: decode. Each file is one hit at one velocity.
+2. `roto/fit.py`: the head (glide removed, ESPRIT, ridge least squares, 96 modes; residual as noise bands and contact burst).
+3. `roto/build.py`: the softer layers derived from the hit (glide ∝ v², −3 dB/octave above 2 f_main × (1 − v), a softer contact), and the rim shot synthesized (the head at r 0.9, plus Tom 1's hoop ring and crack scaled to the size, no shell).
+4. `roto/refine.py`: per-1/3-octave band match through the engine over 0–600 ms.
+5. **Ring C** (Kris): the head slots' decay rates ÷1.6, every layer, head and rim. This was applied inline, with no script kept. The fitted versions before it were kept as `*_ringA.json`.
+
+## The copper snare (`SNRE_960_Copper14x7`, `_off`), round 7e (v3e)
+
+The folders follow the rounds:
+- `first/`: the first prep and measurements, two mics;
+- `pipe/`: LOW/HIGH tunings, morph, derived articulations, tighten; PR #89, closed;
+- `fix2/`: W2–W4, even pitch;
+- `med/`: the medium tuning, **the models in the repo**;
+- `wires/`: the wire studies, and the Wire Tension range reference `tension3.py` / `tension3_build.py`;
+- `rim/`: the rim shot ring caps;
+- `shell/`: the Shell Resonance check.
+
+The models in the repo, in order:
+1. `med/prep_med.py SRC wav`: left mic only; 70 Hz high-pass and 100/150 Hz notches; 44.1 kHz; each take starts 0.5 ms before 10 % of its peak; each normalised.
+2. `sp/pipeline.py wav/*.wav`, then `med/build_models_n.py <ON> <OFF>`, then `RST=0 W0=1 sp/band_refit.py <ON> <OFF>` (no RCAP). The wires-off glide set to 0.
+3. `med/run_rest.sh`: `noise_match_v9.py`, `build_rim_gen.py <RIM> 1 211.0`, `build_shared_gen.py`, `rim_click_gen.py`, `transient_fit.py`, and `med/derive_arts2.py` (rim shot velocities and cross stick from Snare 1's data).
+4. `med/side_level.py`: the cross stick 1.2 dB under the head.
+5. **Wires off:** `med/hf_cap.py wav/<OFF>_v1.wav <OFF_shared>.json --noise`.
+6. **Wires on:** `med/add_wires.py <OFF_capped> <ON_fit> <OUT>`: the wires-off drum plus the wires-on fit's noise bands, with the head damped by the wires.
+
+## The Main Snare refit (shelved)
+
+`main_snare_refit/run_fit.sh <workspace>` runs the copper's chain on Kris's six recordings: head, rim shot and cross stick, wires on and off, five velocities each. The cross stick is fitted from its recording, and the three articulations share one bank (`build_shared3.py`). `ladders.py` renders the refit against the current Snare.
+
+## Not kept
+
+- The intermediate files: decoded layers, `ana/` analyses, the stand-alone head, rim and side models, and the backups named in the project docs. They exist only in the working folder they were made in.
+- The inline steps marked above: Snare 2's and Snare 4's derived side sticks, and the roto-toms' ring C. Each is a one-line scale, described above and in the project docs.
