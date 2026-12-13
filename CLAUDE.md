@@ -41,7 +41,9 @@ Modalis (named Tympanis until 2026-12-08; the repo was renamed with it) is a phy
 | `tools/snares_off.py` | Derives the Popcorn Snare's and the piccolo's wires-off models from the Snare's wires-on / wires-off pair (`--check`) |
 | `tools/ui/make_background.py` | Makes `resources/ui/MODALIS_Background.png` |
 | `tools/ref_check.py` | C++ vs Python port check (numbers only) |
+| `tools/fit/` | The fitting scripts every model was made with, as run (a record, not a build step; `docs/FITTING.md`) |
 | `docs/ENGINE.md` | Engine, bake, port notes, checks |
 | `docs/PLUGIN.md` | Parameters, MIDI map, output, open decisions |
 | `docs/UI.md` | Editor: pages, assets, wireframes, hits |
+| `docs/FITTING.md` | Which commands made each locked model, from the ddrum files and Kris's recordings |
 | `docs/BUILDS.md` | Mac builds in CI: triggers, artifacts, installing (no releases: private) |
