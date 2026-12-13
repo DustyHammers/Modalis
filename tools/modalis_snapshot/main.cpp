@@ -195,6 +195,37 @@ int main (int argc, char** argv)
         return 0;
     }
 
+    // The copper snare (Kris, 2026-12-12, mockup CU_C): added to the kit and in the main snare's place
+    if (argc > 2 && juce::String (argv[2]) == "copper")
+    {
+        auto shot = [&] (const char* name, int page, int d, int w = 1536) {
+            auto e = open (page, d, w);
+            save (*e, dir.getChildFile (name));
+        };
+        const int cu = processor.addDrum ("snarecu");
+        shot ("copper-drum.png", Content::drumPage, cu);
+        shot ("copper-drum-big.png", Content::drumPage, cu, 3072);
+        shot ("copper-tuning.png", Content::tuningPage, cu);
+        {
+            auto e = open (Content::kitPage, cu);
+            e->content().setEditingForTest (true, false);
+            e->content().openAddMenuForTest();
+            save (*e, dir.getChildFile ("copper-edit-add.png"));
+        }
+        {
+            auto e = open (Content::settingsPage, cu);
+            e->content().setSettingsScrollForTest (10000);
+            save (*e, dir.getChildFile ("copper-settings-bottom.png"));
+        }
+        processor.removeDrum (cu);
+        processor.parameter ("snare1_hoops")->setValueNotifyingHost (1.0f);   // the Snare on wood hoops first
+        processor.replaceDrum (drumOf ("snare1"), "snarecu");
+        shot ("copper-tuning-in-snare-slot.png", Content::tuningPage, drumOf ("snare1"));
+        shot ("copper-kit.png", Content::kitPage, drumOf ("snare1"));
+        shot ("copper-kit-big.png", Content::kitPage, drumOf ("snare1"), 3072);
+        return 0;
+    }
+
     // The kit builder: kits other than the default (MODALIS_SNAPSHOT=kit-builder: these only)
     if (argc > 2 && juce::String (argv[2]) == "kit-builder")
     {

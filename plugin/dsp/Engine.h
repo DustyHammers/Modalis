@@ -221,6 +221,25 @@ public:
     // the loose end's dB per drum (kWireLooseDb by default): the plugin takes each snare the same
     // share of the way toward its own wires-off sound as the Snare (render 93 b)
     void setWireLooseDb(double db) { looseDb_ = db; }
+    // A smooth Wire Tension range (plugin only; Kris, 2026-12-13, the copper snare, sweep B): t 0 is
+    // tighter than recorded ("tight 1"), the model as fitted falls where it does on the knob (the
+    // t -> s table), t 1 is nearly the wires-off model (`off`, the same slots and layers). At each
+    // strike, per slot and per noise band, three anchors (in log), A at s 0, the fit at s 0.5, C at
+    // s 1, and a monotone cubic through them (pchip3, as scipy's PchipInterpolator):
+    //  - a slot's decay rate: A x kRangeBodyTight under 600 Hz; C under 1.5 kHz x (off / on)^(1 - kRangeKept),
+    //    the wires' damping of the head let go but kRangeKept of it (Wire Tension's fully loose share);
+    //  - a band's level: A kRangeTightDb down under 1 kHz; C, where the wires add to the wires-off
+    //    model's band, the wires-off band plus kRangeLooseDb less of the wires' excess (power);
+    //  - a band's decay rate: A x (1 + k), k kRangeTightK under 1 kHz, to 4 kHz, above (the low buzz
+    //    shortest); C, where the wires add, exp(w ln on + (1 - w) ln(off x the wire sustain)), w the
+    //    excess's share (the wires' tail not lengthened).
+    // The other Wire Tension (the shares, the loose dB and decay) is then off for this drum; the wire
+    // sustain applies as before. tools: the copper's `tension3.py` (reference) builds the table.
+    void setWireRange(const DrumData* off, std::vector<double> t, std::vector<double> s);
+    static constexpr double kRangeBodyTight = 1.12, kRangeKept = 0.075, kRangeTightDb = 2.0, kRangeLooseDb = 14.0;
+    static constexpr double kRangeTightK[3] = { 0.8, 0.5, 0.35 };
+    // The monotone cubic through (0, v0), (0.5, v1), (1, v2) at s, as scipy's PchipInterpolator
+    static double pchip3(double v0, double v1, double v2, double s);
     // A ring cap: from the next strike of articulation art, the partials from lo to hi Hz ring for at
     // most t60 seconds (their decay rate raised to 6.91 / t60 where it is lower). The plugin caps
     // the long, stray rings of the piccolo and the Popcorn Snare (Kris, 2026-11-30). None by default.
@@ -322,6 +341,9 @@ private:
     std::vector<double> tubefac_;
     std::vector<double> wireShare_, wireFac_; // wire tension: per slot, the share; the decay-rate factor (1: as recorded)
     double wireT_ = 0, wireSus_ = 1, looseDb_ = kWireLooseDb;
+    const DrumData* rangeOff_ = nullptr;               // setWireRange: the wires-off model (null: off)
+    std::vector<double> rangeT_, rangeS_;              // its t -> s table
+    double rangeS() const;                             // s at the Wire Tension set
     struct RingCap { Art art; double lo, hi, dmin; };
     std::vector<RingCap> ringCaps_;
     bool evenFund_ = false;

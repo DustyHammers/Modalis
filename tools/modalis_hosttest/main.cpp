@@ -24,7 +24,7 @@
 //                                      (optional "session": a saved session's file, loaded first)
 //                                      (optional "add_drums": [[type, name], ...]: drums added, e.g. the
 //                                      roto-toms, their rows on notes from 65 up; events "<name>",
-//                                      "<name>_rim", settings "<name>_<setting>")
+//                                      "<name>_rim", "<name>_side" (a side stick row), settings "<name>_<setting>")
 #include "PluginProcessor.h"
 #include "SessionState.h"
 #include "dsp/Shell.h"
@@ -187,6 +187,28 @@ double mainPeakHz(const std::vector<float>& y, double sr, double lo, double hi)
         if (re * re + im * im > best) { best = re * re + im * im; bestF = f; }
     }
     return bestF;
+}
+// The energy-weighted (geometric) centre of a hit's spectrum between lo and hi Hz over its first 0.5 s: the pitch of
+// a main mode that is a cluster (the snares' two heads), where the strongest single peak can jump within it.
+double clusterHz(const std::vector<float>& y, double sr, double lo, double hi)
+{
+    const int n = (int) std::min<size_t>(y.size(), (size_t) (0.5 * sr));
+    double sw = 0, sl = 0;
+    for (double f = lo; f <= hi; f += 0.5)
+    {
+        double re = 0, im = 0;
+        const double w = 2 * 3.14159265358979323846 * f / sr;
+        for (int i = 0; i < n; ++i)
+        {
+            const double win = 0.5 - 0.5 * std::cos(2 * 3.14159265358979323846 * i / (n - 1));
+            re += y[(size_t) i] * win * std::cos(w * i);
+            im -= y[(size_t) i] * win * std::sin(w * i);
+        }
+        const double e = re * re + im * im;
+        sw += e;
+        sl += e * std::log(f);
+    }
+    return sw > 0 ? std::exp(sl / sw) : 0.0;
 }
 // The drum a row plays (KitMap.h index).
 int rowDrum(const char* rowId) { return kRows[(size_t) rowIndex(rowId)].drum; }
@@ -420,7 +442,9 @@ void kitSlotChecks()
 
     // kit edits while the host plays (Kris, 2026-12-12: REAPER crashed changing a drum: the audio thread read the new
     // slot's engine numbers against the old kit while it was rebuilt). One thread plays blocks with hits as a host
-    // does; this one replaces, adds and removes drums meanwhile (the roto-toms: their engines come last).
+    // does; this one replaces, adds and removes drums meanwhile (the roto-toms and the copper snare: their engines come last).
+    for (const auto& [swapTo, added, what] : { std::tuple<const char*, const char*, const char*> { "roto12", "roto8", "the Snare to a 12\" roto-tom and back, an 8\" roto-tom added and removed" },
+                                              { "snarecu", "snarecu", "the Snare to the copper snare and back, a copper snare added and removed" } })
     {
         Host h(44100, 256);
         auto& p = *h.p;
@@ -446,9 +470,9 @@ void kitSlotChecks()
         int edits = 0;
         for (int i = 0; i < 40; ++i)
         {
-            edits += p.replaceDrum(sn, "roto12") ? 1 : 0;
+            edits += p.replaceDrum(sn, swapTo) ? 1 : 0;
             p.parameter(juce::String(p.drumInfo(sn).key) + "_decay")->setValueNotifyingHost(i % 2 ? 0.3f : 0.7f);
-            const int a = p.addDrum("roto8");
+            const int a = p.addDrum(added);
             edits += a >= 0 ? 1 : 0;
             edits += p.replaceDrum(sn, "snare1") ? 1 : 0;
             if (a >= 0) edits += p.removeDrum(a) ? 1 : 0;
@@ -457,7 +481,7 @@ void kitSlotChecks()
         stop = true;
         audio.join();
         check(edits == 160 && blocks.load() > 0 && finiteOut.load(),
-              "kit edits while playing (the Snare to a 12\" roto-tom and back, an 8\" roto-tom added and removed, 40 times, "
+              "kit edits while playing (" + juce::String(what) + ", 40 times, "
               "blocks on another thread): no crash, finite output (" + juce::String(blocks.load()) + " blocks)");
     }
 
@@ -595,6 +619,151 @@ void kitSlotChecks()
             check(finite(yh) && finite(yr) && peak(yh) > 0.01 && peak(yr) > 0.01 && yh != yr && std::abs(fh / f0[i] - 1) < 0.04 && std::abs(oct - 12) < 0.6,
                   juce::String(types[i]) + ": head and rim shot play on notes given them; the head near its recorded pitch; Tune -6 .. +6 spans an octave");
         }
+    }
+
+    // the copper snare (Kris, 2026-12-12): added with notes on its head, rim shot and cross stick; the snares'
+    // settings, heads and Shell Resonance, no hoops; Tune 0 its medium tuning (main mode about 211 Hz), -4 .. +4 st
+    {
+        Host r(44100, 256);
+        auto& q = *r.p;
+        const int d = q.addDrum("snarecu");
+        const juce::String k(d >= 0 ? q.drumInfo(d).key : "");
+        int rows[3] = { -1, -1, -1 };
+        for (size_t rr = 0; rr < q.rows().size(); ++rr)
+            if (q.rows()[rr].drum == d) rows[(int) q.rows()[rr].art] = (int) rr;
+        auto* tu = q.parameter(k + "_tune");
+        const bool range = tu != nullptr && std::abs(tu->convertFrom0to1(0.0f) + 4.0f) < 1e-4f && std::abs(tu->convertFrom0to1(1.0f) - 4.0f) < 1e-4f;
+        bool notes = true;
+        for (const int rr : rows) notes = notes && rr >= 0 && q.getRowNote(rr) != tympanis::kNoteNone;
+        check(d >= 15 && notes && range && q.parameter(k + "_snares") != nullptr && q.parameter(k + "_wire_tension") != nullptr
+                  && q.parameter(k + "_heads") != nullptr && q.parameter(k + "_shell") != nullptr && q.parameter(k + "_hoops") == nullptr,
+              "the copper snare added: head, rim shot and cross stick rows with notes; Tune -4 .. +4 st; snares, wire tension, heads and shell settings, no hoops");
+        {
+            // in the Snare's place: the Snare's Wood Hoops on first, the copper snare takes none of it (no setting, the
+            // cross stick as the copper's own)
+            Host w(44100, 256);
+            auto& p2 = *w.p;
+            p2.parameter("snare1_hoops")->setValueNotifyingHost(1.0f);
+            const bool replaced = p2.replaceDrum(rowDrum("snare1"), "snarecu");
+            auto sideOf = [](Host& hh) {
+                int rr = -1;
+                for (size_t i = 0; i < hh.p->rows().size(); ++i)
+                    if (hh.p->rows()[i].drum == rowDrum("snare1") && hh.p->rows()[i].art == tympanis::Art::Side) rr = (int) i;
+                return rr < 0 ? std::vector<float>() : hh.play({ { 10, hh.p->getRowNote(rr), 110 } }, 22050, 256);
+            };
+            Host c(44100, 256);
+            c.p->replaceDrum(rowDrum("snare1"), "snarecu");
+            const auto yw = sideOf(w), yc = sideOf(c);
+            check(replaced && p2.parameter("snare1_hoops") == nullptr && ! yw.empty() && yw == yc,
+                  "the copper snare in the Snare's place: no Wood Hoops setting, and the Snare's wood hoops don't reach its cross stick");
+        }
+        if (notes && tu != nullptr)
+        {
+            q.parameter(k + "_snares")->setValueNotifyingHost(0.0f);   // wires off: the pitch clean
+            const int note = q.getRowNote(rows[0]);
+            auto pitchAt = [&](float st) {
+                tu->setValueNotifyingHost(tu->convertTo0to1(st));
+                const double expect = 211.0 * std::pow(2.0, st / 12.0);
+                return clusterHz(r.play({ { 10, note, 110 } }, 44100, 256), 44100, 0.89 * expect, 1.12 * expect);
+            };
+            const double mid = pitchAt(0.0f), dn = pitchAt(-4.0f), up = pitchAt(4.0f);
+            std::printf("        copper snare, wires off: Tune 0 %.1f Hz; -4 st %.1f Hz, +4 st %.1f Hz\n", mid, dn, up);
+            const auto st = [](double a, double b) { return 12 * std::log2(a / b); };
+            check(std::abs(st(mid, 211.0)) < 0.5 && std::abs(st(dn, mid) + 4) < 0.5 && std::abs(st(up, mid) - 4) < 0.5,
+                  "the copper snare's Tune: Tune 0 at its medium tuning (211 Hz), -4 and +4 st around it");
+            tu->setValueNotifyingHost(tu->convertTo0to1(0.0f));
+            const auto off = r.play({ { 10, note, 110 } }, 44100, 256);
+            q.parameter(k + "_snares")->setValueNotifyingHost(1.0f);
+            const auto on = r.play({ { 10, note, 110 } }, 44100, 256);
+            const auto rim = r.play({ { 10, q.getRowNote(rows[1]), 110 } }, 44100, 256);
+            const auto side = r.play({ { 10, q.getRowNote(rows[2]), 110 } }, 44100, 256);
+            check(finite(on) && finite(rim) && finite(side) && on != off && on != rim && rim != side && peak(side) > 0.01,
+                  "the copper snare: wires on and off differ; head, rim shot and cross stick play");
+        }
+    }
+    // the copper snare's Wire Tension range (Kris, 2026-12-13; Drum::setWireRange): 0 tighter than as fitted, the fit at
+    // 0.237, 1 nearly wires off. The range's curve as scipy's PchipInterpolator; the wires' tail (2-12 kHz, 150-300 ms
+    // of a hard head hit, hit variation off) longest at the fit, shorter tighter, falling to near the wires-off
+    // model's at 1, with no step between neighbouring settings
+    {
+        bool cubic = true;
+        const struct { double v[3], s, y; } ref[] = {
+            { { 0, 1, 3 }, 0.1, 0.125333333333 }, { { 0, 1, 3 }, 0.8, 2.064 }, { { 1, 2, 1 }, 0.25, 1.75 }, { { 1, 2, 1 }, 0.8, 1.64 },
+            { { 0.5, 0, -2 }, 0.4, 0.1544 }, { { 0.5, 0, -2 }, 0.6, -0.2224 }, { { 0, 0, 0.7 }, 0.25, 0.0 }, { { 0, 0, 0.7 }, 0.8, 0.3024 },
+            { { 2, -1, 4 }, 0.1, 0.792 }, { { 2, -1, 4 }, 0.8, 0.944 }, { { 2, -1, 4 }, 0.5, -1.0 } };
+        for (const auto& c : ref) cubic = cubic && std::abs(tympanis::Drum::pchip3(c.v[0], c.v[1], c.v[2], c.s) - c.y) < 1e-9;
+        check(cubic, "the wire range's curve (Drum::pchip3) as scipy's PchipInterpolator");
+        // the 2-12 kHz energy from 150 to 300 ms, dB (Goertzel over the window's bins)
+        auto wireTail = [](const std::vector<float>& y) {
+            const size_t s0 = (size_t) (0.15 * 44100), n = (size_t) (0.15 * 44100);
+            double e = 0;
+            for (double fq = 2000; fq < 12000; fq += 44100.0 / (double) n)
+            {
+                const double w = 2 * juce::MathConstants<double>::pi * fq / 44100, c = 2 * std::cos(w);
+                double q1 = 0, q2 = 0;
+                for (size_t i = 0; i < n && s0 + i < y.size(); ++i) { const double q0 = y[s0 + i] + c * q1 - q2; q2 = q1; q1 = q0; }
+                e += q1 * q1 + q2 * q2 - c * q1 * q2;
+            }
+            return 10 * std::log10(e + 1e-30);
+        };
+        auto tailAt = [&](float t, bool wires) {
+            Host w(44100, 256);
+            const int dc = w.p->addDrum("snarecu");
+            const juce::String kc(w.p->drumInfo(dc).key);
+            int hr = -1;
+            for (size_t rr = 0; rr < w.p->rows().size(); ++rr)
+                if (w.p->rows()[rr].drum == dc && w.p->rows()[rr].art == tympanis::Art::Head) hr = (int) rr;
+            w.set("snare_buzz", 0.0f);
+            w.set((kc + "_hit_variation").toRawUTF8(), 0.0f);
+            w.set((kc + "_wire_tension").toRawUTF8(), t);
+            w.set((kc + "_snares").toRawUTF8(), wires ? 1.0f : 0.0f);
+            return wireTail(w.play({ { 10, w.p->getRowNote(hr), 127 } }, (int64_t) (0.35 * 44100), 256));
+        };
+        const double offT = tailAt(0.0f, false);
+        juce::String line;
+        std::vector<double> tl;
+        for (int i = 0; i <= 20; ++i)
+        {
+            const float t = i == 5 ? 0.237f : (float) i / 20.0f;   // (0.25 replaced by the fit's place)
+            tl.push_back(tailAt(t, true) - offT);
+            if (i % 4 == 0 || i == 5) line << juce::String(t, 3) << " " << juce::String(tl.back(), 1) << "  ";
+        }
+        bool shape = true, smooth = true;
+        for (int i = 1; i <= 5; ++i) shape = shape && tl[(size_t) i] > tl[(size_t) i - 1] - 0.3;     // tight .. the fit: longer
+        for (int i = 6; i <= 20; ++i) shape = shape && tl[(size_t) i] < tl[(size_t) i - 1] + 0.3;    // the fit .. loose: shorter
+        for (size_t i = 1; i < tl.size(); ++i) smooth = smooth && std::abs(tl[i] - tl[i - 1]) < 2.5;
+        std::printf("        copper snare's wire tail (2-12 kHz, 150-300 ms) over its wires-off model, dB, by Wire Tension: %s\n", line.trim().toRawUTF8());
+        check(shape && smooth && tl[5] - tl[0] > 2 && tl[20] < 3 && tl[20] > -1,
+              "the copper snare's Wire Tension: its wire tail longest at the fit (0.237), shorter at 0 (tighter), falling to within 3 dB of its "
+              "wires-off model at 1, no step over 2.5 dB between neighbouring 0.05 settings");
+    }
+    // the copper snare's rim shots (Kris, 2026-12-13, cap C): its stray 865 / 994 Hz rings capped, so the hardest
+    // rim shot's tail 1.5-2.4 s after the hit at least 60 dB under its first 50 ms, wires on and off (before: about 47)
+    {
+        juce::String tails;
+        bool ok = true;
+        for (const bool wires : { true, false })
+        {
+            Host w(44100, 256);
+            const int dc = w.p->addDrum("snarecu");
+            const juce::String kc(w.p->drumInfo(dc).key);
+            int rr = -1;
+            for (size_t r2 = 0; r2 < w.p->rows().size(); ++r2)
+                if (w.p->rows()[r2].drum == dc && w.p->rows()[r2].art == tympanis::Art::Rim) rr = (int) r2;
+            w.set("snare_buzz", 0.0f);
+            w.set((kc + "_hit_variation").toRawUTF8(), 0.0f);
+            w.set((kc + "_snares").toRawUTF8(), wires ? 1.0f : 0.0f);
+            const auto y = w.play({ { 0, w.p->getRowNote(rr), 127 } }, (int64_t) (2.5 * 44100), 256);
+            auto ms = [&](double t0, double t1) {
+                double e = 0; size_t n = 0;
+                for (size_t i = (size_t) (t0 * 44100); i < (size_t) (t1 * 44100) && i < y.size(); ++i, ++n) e += (double) y[i] * y[i];
+                return 10 * std::log10(e / (double) std::max<size_t>(n, 1) + 1e-30);
+            };
+            const double t = ms(1.5, 2.4) - ms(0.0, 0.05);
+            ok = ok && t < -60;
+            tails << (wires ? "wires on " : "wires off ") << juce::String(t, 1) << " dB  ";
+        }
+        check(ok, "the copper snare's rim shot: its tail 1.5-2.4 s at least 60 dB under its first 50 ms (" + tails.trim() + ")");
     }
 
     // poses and the kit file
@@ -3087,6 +3256,10 @@ int runChecks()
                 tympanis::Kit kit;
                 kit.init(kd, true, false);
                 kit.prepare(48000);
+                // only the default kit's snares ring along (the copper snare's models, not in it, would add
+                // their own sympathetic ring to the drum's sound and move the ratio)
+                for (int m = 0; m < (int) kEngineDrums.size(); ++m)
+                    if (std::string_view(kEngineDrums[(size_t) m].key).substr(0, 7) == "snarecu") kit.setSymActive(m, false);
                 if (call) kit.setShellResonance(e, setting);
                 kit.strike(e, 1.0, tympanis::Art::Head);
                 std::vector<double> y((size_t) n);
@@ -3538,6 +3711,31 @@ int runChecks()
                 if (std::getenv("MODALIS_ROTO_HITS") != nullptr) std::printf("        %s: %.2f dBFS\n", name.toRawUTF8(), 20 * std::log10(p));
                 if (p > worst) { worst = p; worstRow = name; }
                 if (p >= std::pow(10.0, -3.0 / 20.0)) over << " " << type << (art == tympanis::Art::Rim ? "_rim " : " ") << juce::String(20 * std::log10(p), 1) << ";";
+            }
+        // the copper snare's rows (added; Shell Resonance too), at Tune 0 and at the ends of its range
+        for (const float tune : { 0.0f, -4.0f, 4.0f })
+            for (const auto art : { tympanis::Art::Head, tympanis::Art::Rim, tympanis::Art::Side })
+            {
+                Host h(44100, 512);
+                const int d = h.p->addDrum("snarecu");
+                int row = -1;
+                for (size_t rr = 0; rr < h.p->rows().size(); ++rr)
+                    if (h.p->rows()[rr].drum == d && h.p->rows()[rr].art == art) row = (int) rr;
+                if (row < 0) continue;
+                const juce::String k(h.p->drumInfo(d).key);
+                if (shellSet > 0) h.set((k + "_shell").toRawUTF8(), (float) shellSet);
+                if (auto* tu = h.p->parameter(k + "_tune")) tu->setValueNotifyingHost(tu->convertTo0to1(tune));
+                h.p->setRowNote(row, 70);
+                const int hits = std::getenv("MODALIS_ROTO_HITS") != nullptr ? std::atoi(std::getenv("MODALIS_ROTO_HITS")) : 4;
+                std::vector<std::tuple<int64_t, int, int>> ev;
+                for (int i = 0; i < hits; ++i) ev.push_back({ (int64_t) i * 44100, 70, 127 });
+                const auto y = h.play(ev, hits * 44100, 512);
+                const double p = std::max(peak(y), peak(h.lastRight));
+                const char* an = art == tympanis::Art::Rim ? "_rim" : art == tympanis::Art::Side ? "_side" : "";
+                const juce::String name = "Copper Snare" + juce::String(an) + " (Tune " + juce::String(tune, 2) + ")";
+                if (std::getenv("MODALIS_ROTO_HITS") != nullptr) std::printf("        %s: %.2f dBFS\n", name.toRawUTF8(), 20 * std::log10(p));
+                if (p > worst) { worst = p; worstRow = name; }
+                if (p >= std::pow(10.0, -3.0 / 20.0)) over << " snarecu" << an << " (" << juce::String(tune, 2) << ") " << juce::String(20 * std::log10(p), 1) << ";";
             }
         check(worst < std::pow(10.0, -3.0 / 20.0), "headroom" + (shellSet > 0 ? ", Shell Resonance " + juce::String(shellSet, 1) : juce::String())
               + ": every row's velocity-127 hit peaks below -3 dBFS (loudest "
@@ -4001,7 +4199,8 @@ int runRender(const std::string& seqPath, const std::string& outPath, const std:
         h.p->setStateInformation(mb.getData(), (int) mb.getSize());
     }
     // "add_drums": [[type, name], ...]: drums added to the kit (the kit builder's types, e.g. "roto8"), their head and
-    // rim shot rows given notes from 65 up (two each); events name them "<name>" and "<name>_rim", and params and
+    // rim shot rows given notes from 65 up (two each; three with a side stick row, "<name>_side", e.g. the copper
+    // snare); events name them "<name>" and "<name>_rim", and params and
     // automation "<name>_<setting>" (e.g. "roto8_tune")
     std::map<std::string, std::string> addedKey;   // name -> the slot's key (drum16, ...)
     if (const auto* ad = seq.find("add_drums"))
@@ -4013,14 +4212,17 @@ int runRender(const std::string& seqPath, const std::string& outPath, const std:
             const int d = h.p->addDrum(type);
             if (d < 0) { std::cerr << "cannot add " << type << "\n"; return 1; }
             addedKey[name] = h.p->drumInfo(d).key;
+            bool side = false;
             for (size_t r = 0; r < h.p->rows().size(); ++r)
-                if (h.p->rows()[r].drum == d && h.p->rows()[r].art != tympanis::Art::Side)
+                if (h.p->rows()[r].drum == d)
                 {
-                    const int nn = next + (h.p->rows()[r].art == tympanis::Art::Rim ? 1 : 0);
+                    const auto art = h.p->rows()[r].art;
+                    const int nn = next + (art == tympanis::Art::Rim ? 1 : art == tympanis::Art::Side ? 2 : 0);
                     h.p->setRowNote((int) r, nn);
-                    note[h.p->rows()[r].art == tympanis::Art::Rim ? name + "_rim" : name] = nn;
+                    note[art == tympanis::Art::Rim ? name + "_rim" : art == tympanis::Art::Side ? name + "_side" : name] = nn;
+                    side = side || art == tympanis::Art::Side;
                 }
-            next += 2;
+            next += side ? 3 : 2;
         }
     }
     const auto settingId = [&addedKey](std::string id) {
