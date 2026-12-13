@@ -145,7 +145,7 @@ juce::String drumSpecLine (int d, double depthIn = -1)
     if (look.kind == wire::Kind::roto) // no shell: the head and its tuning rods (Kris, 2026-12-11)
         return sizeText (look.diameter) + " ROTO-TOM  " + juce::String (kDot) + "  " + juce::String (look.lugs) + " RODS";
     if (look.copper) // the copper snare (Kris, 2026-12-12)
-        return sizeText (look.diameter) + " " + kTimes + " " + sizeText (look.depth) + " COPPER" + lugs;
+        return sizeText (look.diameter) + " " + kTimes + " " + sizeText (look.depth) + " COPPER SHELL  " + juce::String (kDot) + "  STAINLESS STEEL HOOPS" + lugs;
     if (look.shellDiameter > 0) // the gong drum: its head is larger than its shell
         return sizeText (look.diameter) + " HEAD ON A " + sizeText (look.shellDiameter) + " " + kTimes + " " + sizeText (look.depth) + " SHELL" + lugs;
     return sizeText (look.diameter) + " " + kTimes + " " + sizeText (look.depth) + lugs;
@@ -3484,8 +3484,23 @@ void Content::paintCommon (juce::Graphics& g)
         const juce::String sep = "  " + kDot + "  ";
         if (inkBounds (specFont, spec).getWidth() > (float) kDrumBox.getWidth() && spec.contains (sep))
         {
-            drawAt (g, specFont, spec.upToLastOccurrenceOf (sep, false, false), kLeftColumnMidX, kSpecLineY, palette::secondary, Anchor::centre);
-            drawAt (g, specFont, spec.fromLastOccurrenceOf (sep, false, false), kLeftColumnMidX, kSpecLineY + 19.0f, palette::secondary, Anchor::centre);
+            // split at the last separator; if its first part is still too wide (the copper snare's), at the
+            // first; a part still too wide closes its letters up to fit (Kris, 2026-12-13)
+            juce::String l1 = spec.upToLastOccurrenceOf (sep, false, false), l2 = spec.fromLastOccurrenceOf (sep, false, false);
+            if (inkBounds (specFont, l1).getWidth() > (float) kDrumBox.getWidth())
+            {
+                l1 = spec.upToFirstOccurrenceOf (sep, false, false);
+                l2 = spec.fromFirstOccurrenceOf (sep, false, false);
+            }
+            auto fitted = [&] (const juce::String& t) {
+                float track = 2.4f;
+                auto f = assets.font (kRowSize, track);
+                while (inkBounds (f, t).getWidth() > (float) kDrumBox.getWidth() && track > 0.6f)
+                    f = assets.font (kRowSize, track -= 0.2f);
+                return f;
+            };
+            drawAt (g, fitted (l1), l1, kLeftColumnMidX, kSpecLineY, palette::secondary, Anchor::centre);
+            drawAt (g, fitted (l2), l2, kLeftColumnMidX, kSpecLineY + 19.0f, palette::secondary, Anchor::centre);
         }
         else
             drawAt (g, specFont, spec, kLeftColumnMidX, kSpecLineY, palette::secondary, Anchor::centre);

@@ -86,6 +86,7 @@ constexpr Rgb kPurpleheart { 118, 62, 92 };
 // the copper snare (Kris, 2026-12-12, mockups CU_A-CU_C): its shell light rose gold, brushed; stainless hardware
 constexpr Rgb kCopperBody { 255, 172, 132 }, kCopperDark { 222, 134, 100 }, kCopperHi { 255, 222, 200 };
 constexpr Rgb kSteel { 204, 207, 210 };   // brushed stainless: hoops, lugs, throw-off
+constexpr float kCopperHardwareWidth = 1.6f;   // its lines' width x (mockup CU_D A, Kris 2026-12-13)
 constexpr Rgb kCalf { 236, 206, 140 };     // calftone head, light yellow-brown (Kris, 2026-12-05, colour A)
 constexpr Rgb kRingFill { 92, 90, 88 };    // the calftone bass drum head's black felt and plastic ring
 constexpr Rgb kRingEdge { 210, 206, 200 };
@@ -1949,14 +1950,34 @@ struct DrumBuilder
             return std::move (out);
         }
         shell();
+        const size_t hw0 = out.segments.size();
         hardware();
+        const size_t hw1 = out.segments.size();
         vent();
         // the gong drum: only its shell hides the hardware behind it (its wider head would hide
         // the lugs at the sides, Kris 2026-11-24)
         out.bodyHull = s.kind == Kind::gong ? hull (0.0, 0.0, -d) : hull (0.25, 0.55, -d - 0.55);
         headMesh();
+        const size_t sp0 = out.segments.size();
         if (s.kind == Kind::snare)
             snareParts();
+        if (copper)
+        {
+            // the stainless hardware (hoops, lugs, rods, throw-off) bright neutral steel and 1.6 x bolder, to stand
+            // out against the copper at small sizes (Kris, 2026-12-13, mockup CU_D, option A)
+            auto bolder = [this] (size_t i0, size_t i1) {
+                for (size_t i = i0; i < i1; ++i)
+                {
+                    auto& g = out.segments[i];
+                    const float m = std::max ({ g.c.r, g.c.g, g.c.b, 1.0f }), k = std::min (1.25f, 250.0f / m);
+                    const float n = (g.c.r + g.c.g + g.c.b) / 3 * k;
+                    g.c = { n, n * 1.01f, n * 1.03f };
+                    g.width *= kCopperHardwareWidth;
+                }
+            };
+            bolder (hw0, hw1);
+            bolder (sp0, out.segments.size());
+        }
         out.silhouette = s.kind == Kind::gong ? hull2 (rh + 0.5, hh + 0.2, r + 0.9, -d - 0.6) : hull (0.9, 0.6, -d - 0.6);
         // What it hides on the KIT page: the shell and the hoops at its ends, not the whole
         // silhouette (0.9" past the shell all along: a dark band beside the shell between the
@@ -2635,9 +2656,26 @@ double deepestOffIn (int drum)
     return info != nullptr && info->depth ? depthUpIn (*info) : 0.0;
 }
 
+// The outline to frame a drum by: the copper snare's both ways, its throw-off's plate up (snares on) and
+// swung down and out (off), so the plate is never cut and the drum doesn't move when the snares change
+// (Kris, 2026-12-13: the plate clipped on the TUNING page with the snares off)
+DrumDrawing frameOutline (const DrumSpec& s, const Camera& c)
+{
+    DrumDrawing p = drawOutline (s, c);
+    if (s.kind == Kind::snare && s.copper)
+    {
+        DrumSpec o = s;
+        o.snaresOff = ! s.snaresOff;
+        const DrumDrawing q = drawOutline (o, c);
+        p.x0 = std::min (p.x0, q.x0); p.x1 = std::max (p.x1, q.x1);
+        p.y0 = std::min (p.y0, q.y0); p.y1 = std::max (p.y1, q.y1);
+    }
+    return p;
+}
+
 double fitLook (const DrumSpec& s, const Camera& c, double maxW, double maxH)
 {
-    const DrumDrawing p = drawOutline (s, c);
+    const DrumDrawing p = frameOutline (s, c);
     return std::min (maxW / std::max (1.0, (double) (p.x1 - p.x0)), maxH / std::max (1.0, (double) (p.y1 - p.y0)));
 }
 
@@ -2669,7 +2707,7 @@ Framed frameDrum (int drum, Pt centre, double maxW, double maxH, double depthOff
     pageDrum (drum, fr.spec, cam, depthOffIn);
     setWoodHoops (fr.spec, woodHoops);
     // measure at F = 1000, then scale and centre (the projection is linear in F, cx and cy)
-    const DrumDrawing probe = drawOutline (fr.spec, cam);
+    const DrumDrawing probe = frameOutline (fr.spec, cam);
     double k = 0;
     if (scale == Scale::kit)
     {

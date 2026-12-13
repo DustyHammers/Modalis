@@ -226,6 +226,28 @@ int main (int argc, char** argv)
         return 0;
     }
 
+    // The copper snare's drawing (Kris, 2026-12-13): wires on and off, the plugin's sizes (copper-ui)
+    if (argc > 2 && juce::String (argv[2]) == "copper-ui")
+    {
+        auto shot = [&] (const juce::String& name, int page, int d, int w) {
+            auto e = open (page, d, w);
+            save (*e, dir.getChildFile (name));
+        };
+        processor.replaceDrum (drumOf ("snare1"), "snarecu");
+        const int cu = drumOf ("snare1");
+        const juce::String key (processor.drumInfo (cu).key);
+        for (const int w : { 960, 1536 })
+            for (const bool wires : { true, false })
+            {
+                processor.parameter ((key + "_snares").toRawUTF8())->setValueNotifyingHost (wires ? 1.0f : 0.0f);
+                const juce::String sfx = juce::String (wires ? "on" : "off") + "-" + juce::String (w) + ".png";
+                shot ("copper-tuning-" + sfx, Content::tuningPage, cu, w);
+                shot ("copper-drum-" + sfx, Content::drumPage, cu, w);
+                shot ("copper-kit-" + sfx, Content::kitPage, cu, w);
+            }
+        return 0;
+    }
+
     // The kit builder: kits other than the default (MODALIS_SNAPSHOT=kit-builder: these only)
     if (argc > 2 && juce::String (argv[2]) == "kit-builder")
     {
