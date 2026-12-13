@@ -737,6 +737,34 @@ void kitSlotChecks()
               "the copper snare's Wire Tension: its wire tail longest at the fit (0.237), shorter at 0 (tighter), falling to within 3 dB of its "
               "wires-off model at 1, no step over 2.5 dB between neighbouring 0.05 settings");
     }
+    // the copper snare's rim shots (Kris, 2026-12-13, cap C): its stray 865 / 994 Hz rings capped, so the hardest
+    // rim shot's tail 1.5-2.4 s after the hit at least 60 dB under its first 50 ms, wires on and off (before: about 47)
+    {
+        juce::String tails;
+        bool ok = true;
+        for (const bool wires : { true, false })
+        {
+            Host w(44100, 256);
+            const int dc = w.p->addDrum("snarecu");
+            const juce::String kc(w.p->drumInfo(dc).key);
+            int rr = -1;
+            for (size_t r2 = 0; r2 < w.p->rows().size(); ++r2)
+                if (w.p->rows()[r2].drum == dc && w.p->rows()[r2].art == tympanis::Art::Rim) rr = (int) r2;
+            w.set("snare_buzz", 0.0f);
+            w.set((kc + "_hit_variation").toRawUTF8(), 0.0f);
+            w.set((kc + "_snares").toRawUTF8(), wires ? 1.0f : 0.0f);
+            const auto y = w.play({ { 0, w.p->getRowNote(rr), 127 } }, (int64_t) (2.5 * 44100), 256);
+            auto ms = [&](double t0, double t1) {
+                double e = 0; size_t n = 0;
+                for (size_t i = (size_t) (t0 * 44100); i < (size_t) (t1 * 44100) && i < y.size(); ++i, ++n) e += (double) y[i] * y[i];
+                return 10 * std::log10(e / (double) std::max<size_t>(n, 1) + 1e-30);
+            };
+            const double t = ms(1.5, 2.4) - ms(0.0, 0.05);
+            ok = ok && t < -60;
+            tails << (wires ? "wires on " : "wires off ") << juce::String(t, 1) << " dB  ";
+        }
+        check(ok, "the copper snare's rim shot: its tail 1.5-2.4 s at least 60 dB under its first 50 ms (" + tails.trim() + ")");
+    }
 
     // poses and the kit file
     {

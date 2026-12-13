@@ -404,6 +404,17 @@ void TympanisProcessor::configureKit(Kit& kk)
             pd.addLayerGain(Art::Rim, 1, 400.0, 800.0, 7.5);
             pd.addLayerGain(Art::Rim, 1, 800.0, 1300.0, -5.0);
         }
+        // the copper snare's rim shots (Kris, 2026-12-13, cap C): its two stray rings, 865 and 994 Hz, rang
+        // 5-16 x as long as the modes around them (T60 5-14 s); now at most twice their neighbours' (the
+        // hardest rim shot layer's median T60 within a third of an octave), wires on and off. Every other
+        // overtone, and the head and cross stick, as before
+        if (typeKey(info) == "snarecu")
+            for (const int e : { info.engine, info.engineOff })
+                if (e >= 0)
+                {
+                    kk.drum(e).addRingCap(Art::Rim, 862.8, 868.0, 1.808);
+                    kk.drum(e).addRingCap(Art::Rim, 991.32, 997.28, 1.68);
+                }
     }
     for (const auto& info : activeDrums())                         // the bass drums: half the air on the wires
     {
