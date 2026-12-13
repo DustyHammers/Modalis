@@ -3620,7 +3620,7 @@ const std::vector<AddEntry>& addEntries()
 {
     static const std::vector<AddEntry> e {
         { 0, "22\" BASS DRUM", "kick1", false },    { 1, "18\" BASS DRUM", "kick1", true },
-        { 2, "14\" SNARE", "snare1", false },       { 3, "14\" PICCOLO SNARE", "snarepic", false },  { 4, "10\" POPCORN SNARE", "snare4", false },
+        { 2, "14\" SNARE", "snare1", false },       { 3, "13\" PICCOLO SNARE", "snarepic", false },  { 4, "10\" POPCORN SNARE", "snare4", false },
         { 5, "OCTOBAN 1  6\" x 17.5\"", "octo1", false }, { 6, "OCTOBAN 2  6\" x 18.5\"", "octo2", false },
         { 7, "OCTOBAN 3  6\" x 21\"", "octo3", false },   { 8, "OCTOBAN 4  6\" x 23.5\"", "octo4", false },
         { 9, "22\" GONG DRUM", "gong", false },
@@ -3648,8 +3648,8 @@ GroupedList::Group addGroup (const char* header, int from, int to)
         g.items.push_back ({ addEntries()[(size_t) i].id, addEntries()[(size_t) i].label });
     return g;
 }
-// SNARE DRUMS: the 14", the piccolo, the copper snare (Kris, 2026-12-12), the Popcorn Snare
-GroupedList::Group snareGroup() { return addGroup ("SNARE DRUMS", { 2, 3, 23, 4 }); }
+// SNARE DRUMS by size: the 14", the copper snare (Kris, 2026-12-12), the 13" piccolo (Kris, 2026-12-13), the Popcorn Snare
+GroupedList::Group snareGroup() { return addGroup ("SNARE DRUMS", { 2, 23, 3, 4 }); }
 
 // A slot's entry (its type and Size switch), or -1.
 int entryOf (const TympanisProcessor& p, int d)

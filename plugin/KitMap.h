@@ -8,7 +8,7 @@
 // Snares On/Off switch (Kris, 2026-11-26): the switch picks which one a new hit plays, and every
 // other setting is shared. The Snare's are Snare 1's and Snare 2's models (each exactly as
 // before); the Popcorn Snare's are Snare 4's and its derived wires-off model (tools/snares_off.py).
-// The piccolo, 14 x 3" (Snare 3, wires on, and its derived wires-off model), is a drum of its own
+// The piccolo, 13 x 3" as drawn (Snare 3, wires on, and its derived wires-off model), is a drum of its own
 // (Kris, 2026-12-13): + ADD's PICCOLO SNARE, not in the default kit. Until then it was the Snare's
 // PICCOLO size behind a Size switch (2026-11-28). Neither snare resizes (no Size); the piccolo has
 // die-cast hoops only.
@@ -147,8 +147,9 @@ constexpr std::array<DrumInfo, 9> kExtraDrumTypes { {
     // the copper snare 14" x 7" (Kris, 2026-12-12; docs/ENGINE.md, "The copper snare"): fitted to recordings at its
     // medium tuning (main mode about 211 Hz), wires on and off; Tune -4 .. +4 as every drum; 10 lugs, no Size, no wood hoops
     { "snarecu", "Copper Snare", 14, true, 7, false, 22, 23, nullptr, 0.0, 10, -1, -1 },
-    // the piccolo snare 14" x 3" (Kris, 2026-11-28; a drum of its own since 2026-12-13): Snare 3's model, wires on, and
-    // its derived wires-off model (tools/snares_off.py); 8 lugs, die-cast hoops, no Size
+    // the piccolo snare (Kris, 2026-11-28; a drum of its own since 2026-12-13): Snare 3's model, wires on, and its derived
+    // wires-off model (tools/snares_off.py), played as baked (14"); drawn and named 13" x 3" (Kris, 2026-12-13: the UI only,
+    // plugin/ui/DrumModel.cpp); 8 lugs, die-cast hoops, no Size
     { "snarepic", "Piccolo Snare", 14, true, 3, false, 17, 18, nullptr, 0.0, 8, -1, -1 },
 } };
 
