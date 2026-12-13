@@ -8,10 +8,10 @@
 // Snares On/Off switch (Kris, 2026-11-26): the switch picks which one a new hit plays, and every
 // other setting is shared. The Snare's are Snare 1's and Snare 2's models (each exactly as
 // before); the Popcorn Snare's are Snare 4's and its derived wires-off model (tools/snares_off.py).
-// The Snare has two sizes behind its Size switch (Kris, 2026-11-28): STANDARD, 14 x 6.5" (Snare 1
-// and 2), and PICCOLO, 14 x 3" (Snare 3, wires on, and its derived wires-off model): the switch
-// picks which pair a new hit plays, one main snare or the other, never both; every other setting
-// is shared, but Wood Hoops is the Standard's only (the piccolo has die-cast hoops).
+// The piccolo, 14 x 3" (Snare 3, wires on, and its derived wires-off model), is a drum of its own
+// (Kris, 2026-12-13): + ADD's PICCOLO SNARE, not in the default kit. Until then it was the Snare's
+// PICCOLO size behind a Size switch (2026-11-28). Neither snare resizes (no Size); the piccolo has
+// die-cast hoops only.
 //
 // The default notes follow General MIDI (Kris, 2026-11-24, "default to GM for now"): GM's bass
 // drums, snare, side stick and six toms where GM has the sound (the Snare's rim shot on GM's
@@ -80,10 +80,6 @@ struct DrumInfo
     bool depth;          // Size (the shell's depth) plays: Toms 1-4 and the floor toms; greyed out on the others
     int engine;          // its engine drum (index into kEngineDrums); the wires-on model on the snares
     int engineOff;       // the wires-off model behind the Snares switch, or -1 (no switch)
-    // The Snare's PICCOLO size, behind its Size switch: its wires-on and wires-off models, or -1
-    // (no Size switch: Size is the shell's depth in inches)
-    int enginePic = -1, enginePicOff = -1;
-    double depthPicIn = 0;   // the piccolo's shell depth (inches), as drawn
     // The kit builder (Kris, 2026-12-10). A drum in the kit is a slot holding a drum type: its key is
     // the slot's own (settings ids, rows), its type the catalog entry it was made from (null: key is
     // the type, as in the default kit). A type may play its model at another head diameter (playIn >
@@ -104,7 +100,7 @@ constexpr int kMaxDrums = 24;
 constexpr int kArtsPerDrum = 3;
 
 // The Size parameter is the shell's depth (Kris, 2026-11-25): its default -4 .. +2 inches, in 1" steps.
-// The Snare's Size is its STANDARD / PICCOLO switch instead (Kris, 2026-11-28; enginePic).
+// The snares have none (the piccolo a drum of its own since 2026-12-13; a STANDARD / PICCOLO switch before).
 // The floor toms only go shallower (Kris, 2026-11-28), and further: their 16" down to 8" (Kris, 2026-12-06;
 // 10" before, the same depth ratio, 1.6, as a rack tom at its shallowest). The bass drums' Size is their head's
 // diameter, a 22" / 18" switch (Kris, 2026-12-06; PluginProcessor.cpp).
@@ -115,7 +111,7 @@ constexpr double kDepthDownIn = 4, kDepthUpIn = 2;
 // CATALOG_IN). Depths as drawn (plugin/ui/DrumModel.cpp drumLook, which must agree).
 constexpr std::array<DrumInfo, 15> kDrums { {
     { "kick1", "Kick 1", 22, false, 18, false, 0, -1 },         { "kick2", "Kick 2", 22, false, 18, false, 1, -1 },
-    { "snare1", "Snare", 14, true, 6.5, false, 2, 3, 17, 18, 3 },           { "snare4", "Popcorn Snare", 10, true, 5, false, 4, 5 },
+    { "snare1", "Snare", 14, true, 6.5, false, 2, 3 },                     { "snare4", "Popcorn Snare", 10, true, 5, false, 4, 5 },
     { "tom1", "Tom 1", 10, true, 10, true, 6, -1 },              { "tom2", "Tom 2", 12, true, 9, true, 7, -1 },
     { "tom3", "Tom 3", 13, true, 10, true, 8, -1 },              { "tom4", "Tom 4", 14, true, 11, true, 9, -1 },
     { "tom5", "Floor Tom 1", 16, true, 16, true, 10, -1 },       { "tom6", "Floor Tom 2", 18, true, 16, true, 11, -1 },
@@ -138,11 +134,11 @@ inline double depthUpIn(const DrumInfo& d) { return d.depthUpOverride >= 0 ? d.d
 // model (an engine drum index): the 8" rack tom, Tom 1's 10" model at 8" (8" x 7", 4 lugs, its depth
 // down to 5"; the prototype, render Tom8_*), and the recorded 12", 13" and 14" toms in a floor tom's
 // place (Toms 2-4's models as they are; placed and drawn as the floor toms, only shallower).
-constexpr std::array<DrumInfo, 8> kExtraDrumTypes { {
-    { "tom8", "Tom 8\"", 8, true, 7, true, 6, -1, -1, -1, 0, nullptr, 8.0, 4, 2.0, 0.0 },
-    { "floor12", "Floor Tom 12\"", 12, true, 9, true, 7, -1, -1, -1, 0, nullptr, 0.0, 0, 4.0, 0.0 },
-    { "floor13", "Floor Tom 13\"", 13, true, 10, true, 8, -1, -1, -1, 0, nullptr, 0.0, 0, 4.0, 0.0 },
-    { "floor14", "Floor Tom 14\"", 14, true, 11, true, 9, -1, -1, -1, 0, nullptr, 0.0, 0, 4.0, 0.0 },
+constexpr std::array<DrumInfo, 9> kExtraDrumTypes { {
+    { "tom8", "Tom 8\"", 8, true, 7, true, 6, -1, nullptr, 8.0, 4, 2.0, 0.0 },
+    { "floor12", "Floor Tom 12\"", 12, true, 9, true, 7, -1, nullptr, 0.0, 0, 4.0, 0.0 },
+    { "floor13", "Floor Tom 13\"", 13, true, 10, true, 8, -1, nullptr, 0.0, 0, 4.0, 0.0 },
+    { "floor14", "Floor Tom 14\"", 14, true, 11, true, 9, -1, nullptr, 0.0, 0, 4.0, 0.0 },
     // the roto-toms (Kris, 2026-12-11): their own models (engine drums 19-21), no shell (Size and Shell
     // Resonance left out), clear heads on a cast frame; depth: the frame as drawn, down to its lower hub
     { "roto8", "Roto-Tom 8\"", 8, true, 4.9, false, 19, -1 },
@@ -150,7 +146,10 @@ constexpr std::array<DrumInfo, 8> kExtraDrumTypes { {
     { "roto12", "Roto-Tom 12\"", 12, true, 4.9, false, 21, -1 },
     // the copper snare 14" x 7" (Kris, 2026-12-12; docs/ENGINE.md, "The copper snare"): fitted to recordings at its
     // medium tuning (main mode about 211 Hz), wires on and off; Tune -4 .. +4 as every drum; 10 lugs, no Size, no wood hoops
-    { "snarecu", "Copper Snare", 14, true, 7, false, 22, 23, -1, -1, 0, nullptr, 0.0, 10, -1, -1 },
+    { "snarecu", "Copper Snare", 14, true, 7, false, 22, 23, nullptr, 0.0, 10, -1, -1 },
+    // the piccolo snare 14" x 3" (Kris, 2026-11-28; a drum of its own since 2026-12-13): Snare 3's model, wires on, and
+    // its derived wires-off model (tools/snares_off.py); 8 lugs, die-cast hoops, no Size
+    { "snarepic", "Piccolo Snare", 14, true, 3, false, 17, 18, nullptr, 0.0, 8, -1, -1 },
 } };
 
 // A drum type by key: a default kit drum's (kDrums) or an added one's (kExtraDrumTypes); null: none.

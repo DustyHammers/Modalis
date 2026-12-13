@@ -226,6 +226,40 @@ int main (int argc, char** argv)
         return 0;
     }
 
+    // The piccolo, a drum of its own (Kris, 2026-12-13): the Snare's TUNING and DRUM pages without SIZE, + ADD's list,
+    // the piccolo added (TUNING, DRUM, KIT) and in the Snare's slot (piccolo)
+    if (argc > 2 && juce::String (argv[2]) == "piccolo")
+    {
+        auto shot = [&] (const juce::String& name, int page, int d, int w = 1536) {
+            auto e = open (page, d, w);
+            save (*e, dir.getChildFile (name));
+        };
+        const int sn = drumOf ("snare1");
+        shot ("snare-tuning.png", Content::tuningPage, sn);
+        shot ("snare-drum.png", Content::drumPage, sn);
+        {
+            auto e = open (Content::kitPage, sn);
+            e->content().setEditingForTest (true, false);
+            e->content().openAddMenuForTest();
+            save (*e, dir.getChildFile ("edit-add.png"));
+        }
+        const int pc = processor.addDrum ("snarepic");
+        shot ("piccolo-added-tuning.png", Content::tuningPage, pc);
+        shot ("piccolo-added-drum.png", Content::drumPage, pc);
+        shot ("piccolo-added-kit.png", Content::kitPage, pc);
+        {
+            auto e = open (Content::kitPage, pc);
+            e->content().setEditingForTest (true, false);
+            e->content().openEditSelMenuForTest();
+            save (*e, dir.getChildFile ("piccolo-selected-list.png"));
+        }
+        processor.removeDrum (pc);
+        processor.replaceDrum (sn, "snarepic");
+        shot ("piccolo-in-snare-slot-tuning.png", Content::tuningPage, sn);
+        shot ("piccolo-in-snare-slot-kit.png", Content::kitPage, sn);
+        return 0;
+    }
+
     // The copper snare's drawing (Kris, 2026-12-13): wires on and off, the plugin's sizes (copper-ui)
     if (argc > 2 && juce::String (argv[2]) == "copper-ui")
     {
@@ -741,20 +775,17 @@ int main (int argc, char** argv)
         for (auto* q : set) q->setValueNotifyingHost (q->getDefaultValue());
     }
     {
-        // the Snare's SIZE at PICCOLO (14 x 3", its own lugs), with HOOPS on WOOD: greyed, and drawn die-cast
-        auto* sz = processor.parameter ("snare1_size");
-        auto* wh = processor.parameter ("snare1_hoops");
-        sz->setValueNotifyingHost (1.0f);
-        wh->setValueNotifyingHost (1.0f);
+        // the piccolo (14 x 3", its own lugs, die-cast hoops), a drum of its own (Kris, 2026-12-13), in the Snare's slot
+        const int sn = drumOf ("snare1");
+        processor.replaceDrum (sn, "snarepic");
         const std::pair<int, const char*> shots[] = { { Content::tuningPage, "tuning-snare1-piccolo.png" }, { Content::drumPage, "drum-snare1-piccolo.png" },
                                                       { Content::kitPage, "kit-snare1-piccolo.png" } };
         for (const auto& [page, name] : shots)
         {
-            auto e = open (page, drumOf ("snare1"));
+            auto e = open (page, sn);
             save (*e, dir.getChildFile (name));
         }
-        wh->setValueNotifyingHost (wh->getDefaultValue());
-        sz->setValueNotifyingHost (sz->getDefaultValue());
+        processor.replaceDrum (sn, "snare1");
     }
     {
         // Size (the shell's depth) on Toms 1-4 at its lowest: the drawings follow it
