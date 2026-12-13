@@ -383,9 +383,49 @@ void Drum::setWireTension(double t)
     wireT_ = t;
     updateWireFac();
 }
+void Drum::setWireRange(const DrumData* off, std::vector<double> t, std::vector<double> s)
+{
+    rangeOff_ = off;
+    rangeT_ = std::move(t);
+    rangeS_ = std::move(s);
+    updateWireFac();
+}
+double Drum::rangeS() const
+{
+    // on the knob's steps (0.001, as the table): a float parameter's value lands exactly on a table point
+    const double t = std::round(clampd(wireT_, 0, 1) * 1000.0) / 1000.0;
+    if (rangeT_.size() < 2) return t;
+    for (size_t i = 1; i < rangeT_.size(); ++i)
+        if (t <= rangeT_[i])
+        {
+            if (t == rangeT_[i]) return rangeS_[i];
+            const double w = rangeT_[i] > rangeT_[i - 1] ? (t - rangeT_[i - 1]) / (rangeT_[i] - rangeT_[i - 1]) : 0.0;
+            return (1 - w) * rangeS_[i - 1] + w * rangeS_[i];
+        }
+    return rangeS_.back();
+}
+double Drum::pchip3(double v0, double v1, double v2, double s)
+{
+    // scipy's PchipInterpolator on x = 0, 0.5, 1: the slopes (Fritsch-Butland at the middle, scipy's
+    // three-point end condition), then the cubic Hermite on the segment
+    const double h = 0.5, d0 = (v1 - v0) / h, d1 = (v2 - v1) / h;
+    const auto sgn = [](double x) { return (x > 0) - (x < 0); };
+    const double mMid = (sgn(d0) != sgn(d1) || d0 == 0 || d1 == 0) ? 0.0 : 2.0 / (1.0 / d0 + 1.0 / d1);
+    const auto edge = [&](double dA, double dB) {   // dA the end segment's slope, dB the other's
+        double m = 1.5 * dA - 0.5 * dB;
+        if (sgn(m) != sgn(dA)) m = 0;
+        else if (sgn(dA) != sgn(dB) && std::fabs(m) > 3 * std::fabs(dA)) m = 3 * dA;
+        return m;
+    };
+    const double m0 = edge(d0, d1), m2 = edge(d1, d0);
+    const bool first = s <= 0.5;
+    const double ya = first ? v0 : v1, yb = first ? v1 : v2, ma = first ? m0 : mMid, mb = first ? mMid : m2;
+    const double x = clampd((first ? s : s - 0.5) / h, 0, 1), x2 = x * x, x3 = x2 * x;
+    return (2 * x3 - 3 * x2 + 1) * ya + (x3 - 2 * x2 + x) * h * ma + (-2 * x3 + 3 * x2) * yb + (x3 - x2) * h * mb;
+}
 void Drum::updateWireFac()
 {
-    const double lost = 1 - wireDampingKept(wireT_);
+    const double lost = rangeOff_ ? 0.0 : 1 - wireDampingKept(wireT_);   // a range (setWireRange): its own
     for (size_t k = 0; k < wireFac_.size(); ++k) wireFac_[k] = k < wireShare_.size() ? 1 - wireShare_[k] * lost : 1.0;
     magDirty_ = polesDirty_ = true;
 }
@@ -593,6 +633,12 @@ void Drum::strike(double vel, Art art)
     const double fr = lp - i;
     const Layer& A = L[(size_t) i];
     const Layer& B = L[(size_t) i2];
+    // Wire Tension's range (setWireRange): the wires-off model's same layers, s on its curve
+    const std::vector<Layer>* Loff = rangeOff_ ? &rangeOff_->arts[(size_t) art] : nullptr;
+    const bool ranged = Loff && Loff->size() == L.size() && (*Loff)[0].decay.size() == K;
+    const Layer* offA = ranged ? &(*Loff)[(size_t) i] : nullptr;
+    const Layer* offB = ranged ? &(*Loff)[(size_t) i2] : nullptr;
+    const double rs = ranged ? rangeS() : 0.5;
     // a cross stick on the wood hoops: its level matched to the die-cast one (setWoodHoops)
     const bool wood = wood_ && art == Art::Side;
     // the rim shot and the head on the wood hoops (kWoodTone; die-cast: as before)
@@ -701,6 +747,13 @@ void Drum::strike(double vel, Art art)
         F_[k] = (1 - fr) * A.freq[k] + fr * B.freq[k];
         D_[k] = (1 - fr) * A.decay[k] + fr * B.decay[k];
         gw_[k] = hasGw_ ? (1 - fr) * A.glideW[k] + fr * B.glideW[k] : 1.0;
+        if (ranged)
+        {
+            // Wire Tension's range: the slot's decay rate through its three anchors (setWireRange)
+            const double lA = F_[k] < 600 ? std::log(kRangeBodyTight) : 0.0;
+            const double lC = F_[k] < 1500 ? (1 - kRangeKept) * std::log(((1 - fr) * offA->decay[k] + fr * offB->decay[k]) / D_[k]) : 0.0;
+            D_[k] *= std::exp(pchip3(lA, 0.0, lC, rs));
+        }
         if (woodRim && woodKind_[k] == 1) D_[k] *= wt.hoopD;
         else if (woodHead && F_[k] > 1200) D_[k] *= wt.headD;
         // CALFTONE: the head's internal loss (not a rim shot's hoop partials)
@@ -761,9 +814,30 @@ void Drum::strike(double vel, Art art)
         const double sn = (calfHead || driven) ? (wires ? (eRec > 0 ? std::sqrt(eNew / eRec) : 1.0)
                                                          : (driven ? Fmag(bandfc_[j]) : 1.0) / mu)
                                                : 1.0;
-        env_[j] += gain * std::exp((1 - fr) * std::log(A.noisePeak[j] + 1e-12) + fr * std::log(B.noisePeak[j] + 1e-12)) * noiseMix_
-                   * looseL * sn * (art == Art::Rim ? rimRing_ : 1.0);   // the wires follow the harder-driven head
-        nd_[j] = ((1 - fr) * A.noiseDecay[j] + fr * B.noiseDecay[j]) * looseD / wireSus_;
+        double pk = std::exp((1 - fr) * std::log(A.noisePeak[j] + 1e-12) + fr * std::log(B.noisePeak[j] + 1e-12));
+        double nd = (1 - fr) * A.noiseDecay[j] + fr * B.noiseDecay[j];
+        double lL = looseL, lD = looseD;
+        if (ranged && j < offA->noisePeak.size())
+        {
+            // Wire Tension's range: the band's level and decay rate through their three anchors (setWireRange)
+            const double fc = bandfc_[j], k = fc < 1000 ? kRangeTightK[0] : fc < 4000 ? kRangeTightK[1] : kRangeTightK[2];
+            const double pf = std::exp((1 - fr) * std::log(offA->noisePeak[j] + 1e-12) + fr * std::log(offB->noisePeak[j] + 1e-12));
+            const double ndf = (1 - fr) * offA->noiseDecay[j] + fr * offB->noiseDecay[j];
+            const double lp = std::log(pk), ld = std::log(nd);
+            const double lpA = lp - (fc < 1000 ? kRangeTightDb / 20 * std::log(10.0) : 0.0), ldA = std::log(nd * (1 + k));
+            double lpC = lp, ldC = ld;
+            if (pk > pf)
+            {
+                const double w = std::pow(10.0, -kRangeLooseDb / 10);
+                lpC = 0.5 * std::log(pf * pf + w * (pk * pk - pf * pf));
+                ldC = w * ld + (1 - w) * std::log(ndf * wireSus_);
+            }
+            pk = std::exp(pchip3(lpA, lp, lpC, rs));
+            nd = std::exp(pchip3(ldA, ld, ldC, rs));
+            lL = lD = 1.0;
+        }
+        env_[j] += gain * pk * noiseMix_ * lL * sn * (art == Art::Rim ? rimRing_ : 1.0);   // the wires follow the harder-driven head
+        nd_[j] = nd * lD / wireSus_;
     }
     noiseActive_ = true;
 

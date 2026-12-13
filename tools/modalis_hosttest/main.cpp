@@ -681,6 +681,62 @@ void kitSlotChecks()
                   "the copper snare: wires on and off differ; head, rim shot and cross stick play");
         }
     }
+    // the copper snare's Wire Tension range (Kris, 2026-12-13; Drum::setWireRange): 0 tighter than as fitted, the fit at
+    // 0.237, 1 nearly wires off. The range's curve as scipy's PchipInterpolator; the wires' tail (2-12 kHz, 150-300 ms
+    // of a hard head hit, hit variation off) longest at the fit, shorter tighter, falling to near the wires-off
+    // model's at 1, with no step between neighbouring settings
+    {
+        bool cubic = true;
+        const struct { double v[3], s, y; } ref[] = {
+            { { 0, 1, 3 }, 0.1, 0.125333333333 }, { { 0, 1, 3 }, 0.8, 2.064 }, { { 1, 2, 1 }, 0.25, 1.75 }, { { 1, 2, 1 }, 0.8, 1.64 },
+            { { 0.5, 0, -2 }, 0.4, 0.1544 }, { { 0.5, 0, -2 }, 0.6, -0.2224 }, { { 0, 0, 0.7 }, 0.25, 0.0 }, { { 0, 0, 0.7 }, 0.8, 0.3024 },
+            { { 2, -1, 4 }, 0.1, 0.792 }, { { 2, -1, 4 }, 0.8, 0.944 }, { { 2, -1, 4 }, 0.5, -1.0 } };
+        for (const auto& c : ref) cubic = cubic && std::abs(tympanis::Drum::pchip3(c.v[0], c.v[1], c.v[2], c.s) - c.y) < 1e-9;
+        check(cubic, "the wire range's curve (Drum::pchip3) as scipy's PchipInterpolator");
+        // the 2-12 kHz energy from 150 to 300 ms, dB (Goertzel over the window's bins)
+        auto wireTail = [](const std::vector<float>& y) {
+            const size_t s0 = (size_t) (0.15 * 44100), n = (size_t) (0.15 * 44100);
+            double e = 0;
+            for (double fq = 2000; fq < 12000; fq += 44100.0 / (double) n)
+            {
+                const double w = 2 * juce::MathConstants<double>::pi * fq / 44100, c = 2 * std::cos(w);
+                double q1 = 0, q2 = 0;
+                for (size_t i = 0; i < n && s0 + i < y.size(); ++i) { const double q0 = y[s0 + i] + c * q1 - q2; q2 = q1; q1 = q0; }
+                e += q1 * q1 + q2 * q2 - c * q1 * q2;
+            }
+            return 10 * std::log10(e + 1e-30);
+        };
+        auto tailAt = [&](float t, bool wires) {
+            Host w(44100, 256);
+            const int dc = w.p->addDrum("snarecu");
+            const juce::String kc(w.p->drumInfo(dc).key);
+            int hr = -1;
+            for (size_t rr = 0; rr < w.p->rows().size(); ++rr)
+                if (w.p->rows()[rr].drum == dc && w.p->rows()[rr].art == tympanis::Art::Head) hr = (int) rr;
+            w.set("snare_buzz", 0.0f);
+            w.set((kc + "_hit_variation").toRawUTF8(), 0.0f);
+            w.set((kc + "_wire_tension").toRawUTF8(), t);
+            w.set((kc + "_snares").toRawUTF8(), wires ? 1.0f : 0.0f);
+            return wireTail(w.play({ { 10, w.p->getRowNote(hr), 127 } }, (int64_t) (0.35 * 44100), 256));
+        };
+        const double offT = tailAt(0.0f, false);
+        juce::String line;
+        std::vector<double> tl;
+        for (int i = 0; i <= 20; ++i)
+        {
+            const float t = i == 5 ? 0.237f : (float) i / 20.0f;   // (0.25 replaced by the fit's place)
+            tl.push_back(tailAt(t, true) - offT);
+            if (i % 4 == 0 || i == 5) line << juce::String(t, 3) << " " << juce::String(tl.back(), 1) << "  ";
+        }
+        bool shape = true, smooth = true;
+        for (int i = 1; i <= 5; ++i) shape = shape && tl[(size_t) i] > tl[(size_t) i - 1] - 0.3;     // tight .. the fit: longer
+        for (int i = 6; i <= 20; ++i) shape = shape && tl[(size_t) i] < tl[(size_t) i - 1] + 0.3;    // the fit .. loose: shorter
+        for (size_t i = 1; i < tl.size(); ++i) smooth = smooth && std::abs(tl[i] - tl[i - 1]) < 2.5;
+        std::printf("        copper snare's wire tail (2-12 kHz, 150-300 ms) over its wires-off model, dB, by Wire Tension: %s\n", line.trim().toRawUTF8());
+        check(shape && smooth && tl[5] - tl[0] > 2 && tl[20] < 3 && tl[20] > -1,
+              "the copper snare's Wire Tension: its wire tail longest at the fit (0.237), shorter at 0 (tighter), falling to within 3 dB of its "
+              "wires-off model at 1, no step over 2.5 dB between neighbouring 0.05 settings");
+    }
 
     // poses and the kit file
     {

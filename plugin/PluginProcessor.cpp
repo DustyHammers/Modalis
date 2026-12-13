@@ -23,6 +23,11 @@ constexpr double kLugDetuneScale = 8.0;
 // Wire Tension's loose end, dB (Drum::setWireLooseDb): the piccolo and the Popcorn Snare taken the
 // same share of the way toward their wires-off sound as the Snare at Drum::kWireLooseDb (5.5)
 constexpr double kWireLoosePiccoloDb = 16.5, kWireLoosePopcornDb = 18.0;
+// The copper snare's Wire Tension range (Drum::setWireRange; Kris, 2026-12-13, sweep B): the knob's
+// t at s = 0, 1/24 .. 1 on the range's curve, spaced so each step changes the sound alike (the
+// copper's tension3_build.py: band levels of a hard and a medium head hit in four windows, mean |dB|).
+// The model as fitted (s 0.5) falls at t 0.237. On the knob's steps (0.001): it plays the fit exactly there.
+const std::vector<double> kCopperRangeT { 0.000, 0.042, 0.078, 0.110, 0.137, 0.161, 0.181, 0.198, 0.211, 0.222, 0.230, 0.235, 0.237, 0.245, 0.265, 0.297, 0.341, 0.397, 0.466, 0.546, 0.638, 0.735, 0.829, 0.918, 1.000 };
 double lugShare(const char* key)
 {
     const juce::String k(key);
@@ -425,6 +430,13 @@ void TympanisProcessor::configureKit(Kit& kk)
             kk.drum(info.engine).setWireShares(wireShares(kitData->drums[(size_t) kk.modelOf(info.engine)], kitData->drums[(size_t) kk.modelOf(info.engineOff)]));
         if (info.enginePic >= 0)
             kk.drum(info.enginePic).setWireShares(wireShares(kitData->drums[(size_t) kk.modelOf(info.enginePic)], kitData->drums[(size_t) kk.modelOf(info.enginePicOff)]));
+        // the copper snare: its own smooth range, tight 1 .. nearly wires off (Kris, 2026-12-13)
+        if (info.engineOff >= 0 && typeKey(info) == "snarecu")
+        {
+            std::vector<double> s(kCopperRangeT.size());
+            for (size_t i = 0; i < s.size(); ++i) s[i] = (double) i / (double) (s.size() - 1);
+            kk.drum(info.engine).setWireRange(&kitData->drums[(size_t) kk.modelOf(info.engineOff)], kCopperRangeT, s);
+        }
     }
 }
 
