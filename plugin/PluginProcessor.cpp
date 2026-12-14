@@ -1677,18 +1677,19 @@ static juce::String poseText(const Pose& p)
 {
     juce::StringArray a;
     for (double v : { p.x, p.y, p.z, p.forward, p.sideways, p.turn }) a.add(juce::String(v, 3));
+    if (p.size != 1.0) a.add(juce::String(p.size, 3)); // its drawn size, when not its true size (a 7th value)
     return a.joinIntoString(" ");
 }
 
-static Pose poseFrom(const juce::var& v)
+static Pose poseFrom(const juce::var& v, bool cymbal = false)
 {
     Pose p;
     const auto t = juce::StringArray::fromTokens(v.toString(), " ", "");
-    if (t.size() != 6) return p;
+    if (t.size() != 6 && t.size() != 7) return p;
     p.placed = true;
-    double* f[] = { &p.x, &p.y, &p.z, &p.forward, &p.sideways, &p.turn };
-    for (int i = 0; i < 6; ++i) *f[i] = t[i].getDoubleValue();
-    return p;
+    double* f[] = { &p.x, &p.y, &p.z, &p.forward, &p.sideways, &p.turn, &p.size };
+    for (int i = 0; i < t.size(); ++i) *f[i] = t[i].getDoubleValue();
+    return inKitArea(p, cymbal); // a session or kit file from before the kit area (or edited by hand): inside it
 }
 
 void TympanisProcessor::getStateInformation(juce::MemoryBlock& destData)
@@ -1976,7 +1977,7 @@ void TympanisProcessor::readKitCymbals(const juce::ValueTree& root)
     {
         const auto t = all.getChildWithProperty("key", kKitCymbals[k].key);
         if (! t.isValid() || ! t.hasType("Cymbal")) continue;
-        cymbalPoses[k] = poseFrom(t.getProperty("pose"));
+        cymbalPoses[k] = poseFrom(t.getProperty("pose"), true);
         hatPedalPoses[k] = poseFrom(t.getProperty("pedal_pose"));
         auto& c = cymbals[k];
         auto& nm = *c.noteMap;
@@ -2040,22 +2041,25 @@ juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new TympanisPr
 
 // ---- Poses and the kit file (the kit builder)
 
-void TympanisProcessor::setDrumPose(int d, const Pose& p)
+void TympanisProcessor::setDrumPose(int d, const Pose& pose)
 {
+    const Pose p = pose.placed ? inKitArea(pose) : pose; // never out of the kit area (KitMap.h)
     if (! drumActive(d) || drumPoses[(size_t) d] == p) return;
     drumPoses[(size_t) d] = p;
     kitVersionNow.fetch_add(1);
 }
 
-void TympanisProcessor::setHatPedalPose(int k, const Pose& p)
+void TympanisProcessor::setHatPedalPose(int k, const Pose& pose)
 {
+    const Pose p = pose.placed ? inKitArea(pose) : pose;
     if (k < 0 || k >= kNumKitCymbals || hatPedalPoses[(size_t) k] == p) return;
     hatPedalPoses[(size_t) k] = p;
     kitVersionNow.fetch_add(1);
 }
 
-void TympanisProcessor::setKitCymbalPose(int k, const Pose& p)
+void TympanisProcessor::setKitCymbalPose(int k, const Pose& pose)
 {
+    const Pose p = pose.placed ? inKitArea(pose, true) : pose; // a cymbal: the back edge as ABOVE draws it
     if (k < 0 || k >= kNumKitCymbals || cymbalPoses[(size_t) k] == p) return;
     cymbalPoses[(size_t) k] = p;
     kitVersionNow.fetch_add(1);

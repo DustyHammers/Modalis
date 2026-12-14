@@ -61,6 +61,22 @@ public:
     CymbalTab& cymbalTabForTest() const { return *cymbalTab; }
     void openCymbalMenuForTest() { openCymbalMenu(); }
     void openDrumMenuForTest() { openDrumMenu(); }
+    tympanis::Pose poseOfCymbalForTest (int k) const { return poseOf ({ SelKind::cymbal, k }); }
+    tympanis::Pose poseOfDrumForTest (int d) const { return poseOf ({ SelKind::drum, d }); }
+    // every drum, kit cymbal drawn and hi-hat pedal with its pose as the edit mode reads it
+    std::vector<std::pair<juce::String, tympanis::Pose>> posesForTest() const
+    {
+        std::vector<std::pair<juce::String, tympanis::Pose>> v;
+        for (int d = 0; d < tympanis::kMaxDrums; ++d)
+            if (processor.drumActive (d)) v.push_back ({ processor.drumInfo (d).name, poseOf ({ SelKind::drum, d }) });
+        for (int k = 0; k < tympanis::kNumKitCymbals; ++k)
+            if (processor.isKitCymbalOn (k) && processor.getKitCymbalPreset (k) >= 0)
+            {
+                v.push_back ({ "cymbal " + juce::String (k + 1), poseOf ({ SelKind::cymbal, k }) });
+                v.push_back ({ "pedal " + juce::String (k + 1), poseOf ({ SelKind::pedal, k }) });
+            }
+        return v;
+    }
     // SETTINGS' MIDI MAP: its kit cymbals' boxes ((kit cymbal, slot); slot -1 the pedal CC), one's menu
     std::vector<std::pair<int, int>> cymGridCellsForTest() const { return gridCymCells; }
     void openCymGridMenuForTest (size_t box) { openCymGridMenu (box); }
@@ -242,7 +258,7 @@ private:
     std::unique_ptr<FooterButton> editKitButton, doneButton, behindButton, aboveButton, addButton, deleteButton, duplicateButton,
         saveKitButton, loadKitButton;
     std::unique_ptr<DropdownBox> editSelBox;
-    std::array<std::unique_ptr<PoseBox>, 6> poseBoxes;
+    std::array<std::unique_ptr<PoseBox>, 7> poseBoxes;   // the pose, then DRAWN SIZE
     std::unique_ptr<juce::Component> planView, handles;
     tympanis::Pose dragStartPose;
     juce::String shownCounts;
@@ -274,6 +290,8 @@ private:
     void setPoseOf (Sel s, const tympanis::Pose& p);
     void editClick (Sel s);
     void selectAll();
+    void editSetSize (double size);   // DRAWN SIZE for every one selected
+    EditTarget drawnOf (Sel s, EditTarget t) const;
     bool keyPressed (const juce::KeyPress& key) override;
     EditTarget targetOf (Sel s) const;
     int addCymbalAt (int preset, const tympanis::Pose& p);

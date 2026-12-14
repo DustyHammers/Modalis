@@ -226,6 +226,52 @@ int main (int argc, char** argv)
         return 0;
     }
 
+    // DRAWN SIZE (Kris, 2026-12-14): the KIT page as is, then the hats at 80 % and both crashes at 85 %; the edit
+    // panel with the hats selected; a floor tom at 85 % (it stays on the floor)
+    if (argc > 2 && juce::String (argv[2]) == "drawn-size")
+    {
+        const auto shoot = [&] (const char* name, bool edit, int cym) {
+            auto e = open (Content::kitPage, drumOf ("snare1"));
+            if (edit) e->content().setEditingForTest (true, false);
+            if (cym >= 0) e->content().showKitCymbal (cym, true);
+            e->content().refresh();
+            save (*e, dir.getChildFile (name));
+        };
+        shoot ("size-kit-before.png", false, -1);
+        shoot ("size-edit-before.png", true, 8);
+        const auto sized = [&] (int k, double sz) { auto p = processor.kitCymbalPose (k); auto e = open (Content::kitPage, drumOf ("snare1"));
+            p = e->content().poseOfCymbalForTest (k); p.size = sz; processor.setKitCymbalPose (k, p); };
+        sized (8, 0.80);
+        sized (6, 0.85);
+        sized (7, 0.85);
+        shoot ("size-kit-after.png", false, -1);
+        shoot ("size-edit-after.png", true, 8);
+        {
+            auto e = open (Content::kitPage, drumOf ("snare1"));
+            auto p = e->content().poseOfDrumForTest (drumOf ("tom6"));
+            p.size = 0.85;
+            processor.setDrumPose (drumOf ("tom6"), p);
+        }
+        shoot ("size-kit-floor-tom.png", false, -1);
+        {
+            // hits on the scaled pieces: the 16" crash (85 %) and Floor Tom 2 (85 %), then the kick (true size), 0.1 s in
+            auto e = open (Content::kitPage, drumOf ("snare1"));
+            auto& v = e->content().kitViewForTest();
+            v.strikeCymbal (6, 0.0f, 1.0f, false, false, 0.10, 0.5);
+            v.strike (drumOf ("tom6"), 1.0f, 0.5, 0.10);
+            v.strike (drumOf ("tom5"), 1.0f, 0.5, 0.10);
+            save2x (*e, dir.getChildFile ("size-hits-2x.png"));
+        }
+        {
+            // the edit mode's ring on Floor Tom 2 (85 %) and on the hats (80 %)
+            auto e = open (Content::kitPage, drumOf ("tom6"));
+            e->content().setEditingForTest (true, false);
+            e->content().refresh();
+            save (*e, dir.getChildFile ("size-edit-floor-tom.png"));
+        }
+        return 0;
+    }
+
     // The MIDI MAP with the kit cymbals (Kris, 2026-12-14): the default kit scrolled to its cymbals, then
     // PRIMAL STACK in kit cymbal 1's place
     if (argc > 2 && juce::String (argv[2]) == "midi-map")

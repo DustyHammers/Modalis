@@ -477,8 +477,10 @@ Camera Camera::orbit (V3 target, double elevDeg, double dist, double F, double c
 
 Pt Camera::project (V3 p) const noexcept
 {
-    const V3 d = p - pos;
-    const double z = std::max (1e-6, dot (d, f));
+    const V3 d = drawn (p) - pos;
+    // a point nearer than 1" in front of the camera (never in the kit area: KitMap.h) drawn as at 1", so no
+    // drawing reaches astronomically far off the page (1e-6 before)
+    const double z = std::max (1.0, dot (d, f));
     return { (float) (cx + F * dot (d, r) / z), (float) (cy - F * dot (d, u) / z) };
 }
 
@@ -2824,6 +2826,7 @@ std::vector<KitItem> buildLayout()
             item.spec.axis = poseAxis (slot.pose);
             shape (item.spec);
             item.depthBias = look.kind == Kind::tom ? -25 : 0;
+            item.drawScale = slot.pose.size;
         }
         else if (look.kind == Kind::kick && kicks == 1)
         {
@@ -2931,7 +2934,7 @@ DrumSpec kitSpec (const KitItem& item, double depthOffIn)
 
 namespace
 {
-const V3 kKitEye { 11, -95, 60 }, kKitAim { 11, 4, 22 };
+const V3 kKitEye { tympanis::kKitEyeX, tympanis::kKitEyeY, tympanis::kKitEyeZ }, kKitAim { tympanis::kKitAimX, tympanis::kKitAimY, tympanis::kKitAimZ };
 const double kKitFocal = 1480 * 0.95 * 0.932 * 0.88 * 106.0424 / 136.8211;   // 88 % of the old lens's at the new distance
 }
 

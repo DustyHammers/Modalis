@@ -23,7 +23,9 @@
 
 #include "dsp/KitData.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <string_view>
 
 namespace tympanis
@@ -64,11 +66,64 @@ struct Pose
 {
     bool placed = false;
     double x = 0, y = 0, z = 0, forward = 0, sideways = 0, turn = 0;
+    // its drawn size on the KIT page (Kris, 2026-12-14: to make up for the camera's perspective), 1 = its true
+    // size; the drawing only (the sound, the ABOVE plan and its stored size unchanged)
+    double size = 1.0;
     bool operator== (const Pose& o) const noexcept
     {
-        return placed == o.placed && x == o.x && y == o.y && z == o.z && forward == o.forward && sideways == o.sideways && turn == o.turn;
+        return placed == o.placed && x == o.x && y == o.y && z == o.z && forward == o.forward && sideways == o.sideways && turn == o.turn
+               && size == o.size;
     }
 };
+
+// The KIT camera's eye and aim, inches (DrumModel.cpp's kitCamera and kitEditCamera use these), and how far in
+// front of it a point is, along its view.
+constexpr double kKitEyeX = 11, kKitEyeY = -95, kKitEyeZ = 60, kKitAimX = 11, kKitAimY = 4, kKitAimZ = 22;
+inline double kitCameraDepth (double x, double y, double z) noexcept
+{
+    const double fx = kKitAimX - kKitEyeX, fy = kKitAimY - kKitEyeY, fz = kKitAimZ - kKitEyeZ;
+    return ((x - kKitEyeX) * fx + (y - kKitEyeY) * fy + (z - kKitEyeZ) * fz) / std::sqrt (fx * fx + fy * fy + fz * fz);
+}
+// ABOVE draws a cymbal this much further back per inch of height above kAboveBackFrom, as BEHIND shows it (Kris,
+// 2026-12-13; the editor's plan uses these)
+constexpr double kAboveBackPerIn = 0.9826, kAboveBackFrom = 16.84;
+
+// The kit area (Kris, 2026-12-14: no piece can go out of bounds, with room to use the whole plan; to-do 4o: a piece
+// dragged in BEHIND back past the camera froze the plugin). Every pose kept (a drag, a typed value, a kit file, a
+// session) is inside it, inches as Pose:
+// - left / right and forward: the ABOVE plan's grid (-62 .. 79, up to 68 forward);
+// - back: the plan's bottom edge (-53.5) as ABOVE draws the piece (a cymbal drawn further back the higher it hangs,
+//   so it can stand that much further back: one 50" up down to about -66);
+// - heights 0 .. 96;
+// - and, whatever those allow, its centre at least kKitMinDepth (30") in front of the KIT camera (the freeze's
+//   cause: a piece at or behind the camera drawn astronomically large), pushed forward if not.
+// A value that is not a number is taken as 0. The default kit lies well inside.
+constexpr double kDrawnSizeMin = 0.5, kDrawnSizeMax = 1.5; // a piece's drawn size (Pose::size), 50 .. 150 %
+constexpr double kKitXMin = -62.0, kKitXMax = 79.0, kKitYMin = -53.5, kKitYMax = 68.0, kKitZMin = 0.0, kKitZMax = 96.0;
+constexpr double kKitMinDepth = 30.0;
+// The nearest a piece's centre may come back (least y) at height z: a cymbal's as ABOVE draws it.
+inline double kitYMin (double z, bool cymbal) noexcept
+{
+    return cymbal ? std::min (kKitYMax, kKitYMin - kAboveBackPerIn * (z - kAboveBackFrom)) : kKitYMin;
+}
+inline Pose inKitArea (Pose p, bool cymbal = false) noexcept
+{
+    const auto lim = [] (double v, double lo, double hi) { return std::isfinite (v) ? std::clamp (v, lo, hi) : std::clamp (0.0, lo, hi); };
+    p.x = lim (p.x, kKitXMin, kKitXMax);
+    p.z = lim (p.z, kKitZMin, kKitZMax);
+    p.y = lim (p.y, kitYMin (p.z, cymbal), kKitYMax);
+    // in front of the camera: forward (y) until kKitMinDepth (the depth grows with y)
+    if (const double d = kitCameraDepth (p.x, p.y, p.z); d < kKitMinDepth)
+    {
+        const double perY = kitCameraDepth (p.x, p.y + 1.0, p.z) - d;
+        p.y = std::min (kKitYMax, p.y + (kKitMinDepth - d) / perY);
+    }
+    p.forward = lim (p.forward, -180.0, 180.0);
+    p.sideways = lim (p.sideways, -180.0, 180.0);
+    p.turn = lim (p.turn, -180.0, 180.0);
+    p.size = std::isfinite (p.size) ? std::clamp (p.size, kDrawnSizeMin, kDrawnSizeMax) : 1.0;
+    return p;
+}
 
 struct DrumInfo
 {

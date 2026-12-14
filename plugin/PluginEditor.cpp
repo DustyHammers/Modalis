@@ -2536,7 +2536,7 @@ void Content::pushKit()
             s.key = processor.drumInfo (d).key;
             const auto p = processor.drumPose (d);
             s.placed = p.placed;
-            s.pose = { p.x, p.y, p.z, p.forward, p.sideways, p.turn };
+            s.pose = { p.x, p.y, p.z, p.forward, p.sideways, p.turn, p.size };
         }
     wire::setKit (ks);
     std::vector<wire::KitCymbalPlace> cs ((size_t) kNumKitCymbals);
@@ -2544,7 +2544,7 @@ void Content::pushKit()
     {
         const auto p = processor.kitCymbalPose (k);
         cs[(size_t) k].placed = p.placed;
-        cs[(size_t) k].pose = { p.x, p.y, p.z, p.forward, p.sideways, p.turn };
+        cs[(size_t) k].pose = { p.x, p.y, p.z, p.forward, p.sideways, p.turn, p.size };
         const auto pp = processor.hatPedalPose (k);
         cs[(size_t) k].pedalPlaced = pp.placed;
         cs[(size_t) k].pedal = { pp.x, pp.y, 0, 0, 0, pp.turn };
@@ -3787,12 +3787,15 @@ const juce::Rectangle<int> kPlanArea (430, 170, 935, 808);
 const juce::Point<float> kPlanOrigin (410.0f, 452.0f);   // x 0, y 0 in the plan's own coordinates (840, 622 on the page; 600 before the offset)
 // ABOVE's cymbals drawn as BEHIND shows them (Kris, 2026-12-13): inches back per inch of height above kAboveBackFrom; the
 // sideways spread away from the camera's centre line (x kAboveCentreX) per inch of height above kAboveSpreadFrom
-constexpr double kAboveBackPerIn = 0.9826, kAboveBackFrom = 16.84, kAboveSpreadPerIn = 0.00956, kAboveSpreadFrom = 20.0, kAboveCentreX = 11.0;
+// (kAboveBackPerIn and kAboveBackFrom: KitMap.h, which the kit area's back edge follows)
+constexpr double kAboveSpreadPerIn = 0.00956, kAboveSpreadFrom = 20.0, kAboveCentreX = 11.0;
 const juce::Rectangle<int> kEditDone (36, 262, 277, 44), kEditBehind (36, 322, 134, 36), kEditAbove (179, 322, 134, 36),
     kEditAdd (36, 376, 277, 44), kEditSel (36, 494, 277, 46), kEditDelete (36, 814, 134, 40), kEditDuplicate (179, 814, 134, 40),
     kEditSave (36, 880, 134, 40), kEditLoad (179, 880, 134, 40);
-constexpr int kPoseRowTop = 557, kPoseRowStep = 40;
-const char* const kPoseLabels[] { "LEFT / RIGHT", "BACK / FRONT", "HEAD HEIGHT", "TILT FORWARD", "TILT SIDEWAYS", "TURN" };
+// the pose rows and, under them, DRAWN SIZE (Kris, 2026-12-14): seven rows 36 apart (six 40 apart before), clear of
+// DELETE / DUPLICATE (y 814)
+constexpr int kPoseRowTop = 557, kPoseRowStep = 36;
+const char* const kPoseLabels[] { "LEFT / RIGHT", "BACK / FRONT", "HEAD HEIGHT", "TILT FORWARD", "TILT SIDEWAYS", "TURN", "DRAWN SIZE" };
 
 // A drum type for + ADD and the selection's box: its label, its type key, and its Size switch on (the
 // 18" bass drum).
@@ -3874,6 +3877,8 @@ class PoseBox final : public juce::Component
 {
 public:
     PoseBox (const Assets& a, bool degreesIn) : assets (a), degrees (degreesIn) { setMouseCursor (juce::MouseCursor::UpDownResizeCursor); }
+    // DRAWN SIZE: a percentage, 1 a step, 50 .. 150 (kDrawnSizeMin .. Max)
+    void setPercent() { percent = true; degrees = true; }
     std::function<void (double)> onChange;   // the new value
     std::function<void()> onDragStart;
     void setValue (double v)
@@ -3923,11 +3928,14 @@ public:
 private:
     juce::String text() const
     {
+        if (percent)
+            return juce::String (juce::roundToInt (value)) + "%";
         return degrees ? juce::String (juce::roundToInt (value)) + juce::String::charToString (0x00b0) : juce::String (std::round (value * 10.0) / 10.0, 1) + "\"";
     }
     void set (double v)
     {
-        v = degrees ? juce::jlimit (-180.0, 180.0, v) : juce::jlimit (-120.0, 120.0, v);
+        v = percent ? juce::jlimit (kDrawnSizeMin * 100.0, kDrawnSizeMax * 100.0, std::round (v))
+                    : degrees ? juce::jlimit (-180.0, 180.0, v) : juce::jlimit (-120.0, 120.0, v);
         if (std::abs (v - value) < 1e-9)
             return;
         value = v;
@@ -3977,7 +3985,8 @@ private:
     }
 
     const Assets& assets;
-    const bool degrees;
+    bool degrees;
+    bool percent = false;
     double value = 0, start = 0;
     bool dragging = false;
     std::unique_ptr<juce::TextEditor> editor;
@@ -4569,6 +4578,15 @@ void Content::buildEditMode()
         auto b = std::make_unique<PoseBox> (assets, i >= 3);
         b->setBounds (213, kPoseRowTop + (int) i * kPoseRowStep, 100, 30);
         b->onDragStart = [this] { editDragStart(); };
+        if (i == 6)
+        {
+            // DRAWN SIZE: the same size for every one selected (the drawing only)
+            b->setPercent();
+            b->onChange = [this] (double v) { editSetSize (v / 100.0); };
+            addChildComponent (*b);
+            poseBoxes[i] = std::move (b);
+            continue;
+        }
         b->onChange = [this, i] (double v) {
             // the change to the one the handles are on, made to every one selected (TURN: the group swings)
             const auto& p = dragStartPose;
@@ -4734,6 +4752,40 @@ void Content::editDrag (double dx, double dy, double dz, double dTurn, double dF
     }
     const double t = dTurn * juce::MathConstants<double>::pi / 180;
     const auto half = [] (double v) { return std::round (v * 2.0) / 2.0; };
+    // the kit area (KitMap.h; Kris, 2026-12-14): a move stops where the first of the selection meets its edge, so
+    // a group keeps its shape (the processor keeps any one pose inside it too); each axis on its own, so a drag
+    // along an edge still slides
+    if (! std::isfinite (dx) || ! std::isfinite (dy) || ! std::isfinite (dz))
+        return;
+    {
+        const auto fits = [&] (double ax, double ay, double az) {
+            for (size_t i = 0; i < sels.size(); ++i)
+            {
+                const bool cym = sels[i].kind == SelKind::cymbal;
+                auto q = starts[i];
+                if (! (inKitArea (q, cym).x == q.x && inKitArea (q, cym).y == q.y && inKitArea (q, cym).z == q.z))
+                    continue;   // one already outside (never kept so): no edge for the others to stop at
+                q.x += ax;
+                q.y += ay;
+                q.z += az;
+                const auto c = inKitArea (q, cym);
+                if (std::abs (c.x - q.x) > 1e-9 || std::abs (c.y - q.y) > 1e-9 || std::abs (c.z - q.z) > 1e-9)
+                    return false;
+            }
+            return true;
+        };
+        const auto limit = [] (double want, auto&& ok) {
+            if (want == 0 || ok (want))
+                return want;
+            double lo = 0, hi = 1;
+            for (int it = 0; it < 30; ++it)
+                (ok (want * (lo + hi) / 2) ? lo : hi) = (lo + hi) / 2;
+            return want * lo;
+        };
+        dx = limit (dx, [&] (double v) { return fits (v, 0, 0); });
+        dz = limit (dz, [&] (double v) { return fits (dx, 0, v); });
+        dy = limit (dy, [&] (double v) { return fits (dx, v, dz); });
+    }
     for (size_t i = 0; i < sels.size(); ++i)
     {
         auto p = starts[i];
@@ -4752,6 +4804,22 @@ void Content::editDrag (double dx, double dy, double dz, double dTurn, double dF
         while (p.turn > 180) p.turn -= 360;
         while (p.turn < -180) p.turn += 360;
         setPoseOf (sels[i], p);
+    }
+}
+
+// DRAWN SIZE (Kris, 2026-12-14: a piece drawn larger or smaller than its true size, to make up for the KIT
+// camera's perspective): the size for every one selected, the drawing only.
+void Content::editSetSize (double size)
+{
+    std::vector<Sel> sels { leadSel() };
+    sels.insert (sels.end(), extraSel.begin(), extraSel.end());
+    for (const auto& s : sels)
+    {
+        if (s.kind == SelKind::pedal)
+            continue;
+        auto p = poseOf (s);
+        p.size = size;
+        setPoseOf (s, p);
     }
 }
 
@@ -4866,20 +4934,45 @@ EditTarget Content::targetOf (Sel s) const
     return t;
 }
 
+// A selection's place as BEHIND draws it (its DRAWN SIZE: Kris, 2026-12-14): a cymbal's ring that much smaller or
+// larger round its centre; a drum's round its head as drawn (scaled about its head's centre, a bass drum or floor
+// tom about the floor under it, as WireView::itemCamera draws it). The ABOVE plan keeps the true place and size.
+EditTarget Content::drawnOf (Sel s, EditTarget t) const
+{
+    if (! t.valid || s.kind == SelKind::pedal)
+        return t;
+    if (s.kind == SelKind::cymbal)
+    {
+        if (const int i = wire::positionOfKitCymbal (s.index); i >= 0)
+            t.r *= wire::cymbalPositions()[(size_t) i].drawScale;
+        return t;
+    }
+    if (const int k = wire::kitItemForDrum (s.index); k >= 0)
+    {
+        const auto& item = wire::kitLayout()[(size_t) k];
+        const auto& C = item.spec.C;
+        const bool floor = item.spec.kind == wire::Kind::kick || item.spec.kind == wire::Kind::floor;
+        const wire::V3 about = floor ? wire::V3 { C.x, C.y, 0 } : C;
+        t.C = about + item.drawScale * (t.C - about);
+        t.r *= item.drawScale;
+    }
+    return t;
+}
+
 // The panel's values, the selection's box, the handles and the plan, as the kit is now.
 void Content::refreshEdit()
 {
     if (! editing)
         return;
     const auto p = selectedPose();
-    const double v[] { p.x, p.y, p.z, p.forward, p.sideways, p.turn };
+    const double v[] { p.x, p.y, p.z, p.forward, p.sideways, p.turn, p.size * 100.0 };
     for (size_t i = 0; i < poseBoxes.size(); ++i)
         poseBoxes[i]->setValue (v[i]);
     EditTarget t;
     wire::HiHatPedalPlace hp;
     if (editPedal >= 0 && ! wire::kitCymbalPedal (editPedal, hp))
         editPedal = -1;   // its hats gone
-    for (size_t i = 2; i < 5; ++i)
+    for (size_t i : { 2, 3, 4, 6 })   // the pedal: on the floor, place and turn only, its true size
         poseBoxes[i]->setVisible (editing && page == kitPage && editPedal < 0);
     if (editPedal >= 0)
     {
@@ -4913,13 +5006,18 @@ void Content::refreshEdit()
         if (! ot.valid)
             extraSel.erase (extraSel.begin() + (long) i);
     }
+    std::vector<EditTarget> drawnOthers;
     for (const auto& s : extraSel)
+    {
         others.push_back (targetOf (s));
+        drawnOthers.push_back (drawnOf (s, others.back()));
+    }
     if (! extraSel.empty())
         editSelBox->setText (juce::String ((int) extraSel.size() + 1) + " SELECTED");
-    static_cast<KitHandles&> (*handles).setOthers (others);
+    // BEHIND rings what it draws (DRAWN SIZE); ABOVE, the plan, the true place and size
+    static_cast<KitHandles&> (*handles).setOthers (drawnOthers);
     static_cast<KitPlanView&> (*planView).setOthers (others);
-    static_cast<KitHandles&> (*handles).setTarget (t);
+    static_cast<KitHandles&> (*handles).setTarget (drawnOf (leadSel(), t));
     static_cast<KitPlanView&> (*planView).setTarget (t, kitShownCymbal >= 0, editPedal >= 0 ? 1000 + editPedal : kitShownCymbal >= 0 ? kitShownCymbal : drum);
     const juce::String counts = "DRUMS " + juce::String (processor.drumCount()) + " / " + juce::String (kMaxDrums) + "  " + kDot + "  CYMBALS "
                                 + juce::String (kitCymbalsShown()) + " / " + juce::String (kNumKitCymbals);
@@ -4934,9 +5032,9 @@ void Content::paintEditPanel (juce::Graphics& g)
 {
     drawAt (g, assets.font (11.5f, 2.6f), shownCounts, (float) kEditAdd.getCentreX(), 437.0f, palette::secondary, Anchor::centre);
     drawAt (g, assets.font (kRowSize, 3.0f), "SELECTED", (float) kEditSel.getCentreX(), 473.0f, palette::secondary, Anchor::centre);
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < 7; ++i)
     {
-        if (editPedal >= 0 && i >= 2 && i < 5)
+        if (editPedal >= 0 && i >= 2 && i != 5)
             continue;   // the pedal: on the floor, place and turn only
         const juce::String label = i == 2 && kitShownCymbal >= 0 ? juce::String ("HEIGHT") : juce::String (kPoseLabels[i]);
         drawAt (g, assets.font (11.5f, 2.6f), label, 36.0f, (float) (kPoseRowTop + i * kPoseRowStep + 9), palette::secondary);
