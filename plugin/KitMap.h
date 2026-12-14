@@ -23,7 +23,9 @@
 
 #include "dsp/KitData.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <string_view>
 
 namespace tympanis
@@ -69,6 +71,25 @@ struct Pose
         return placed == o.placed && x == o.x && y == o.y && z == o.z && forward == o.forward && sideways == o.sideways && turn == o.turn;
     }
 };
+
+// The kit area (Kris, 2026-12-14: no piece can go out of bounds; to-do 4o: a piece dragged in BEHIND back past the
+// throne froze the plugin). Every pose kept (a drag, a typed value, a kit file, a session) is inside it, inches as
+// Pose: left / right -60 .. 78 (the ABOVE plan's grid -62 .. 79.5), back to the throne's centre line (-41) and 66
+// forward (the plan's -54 .. 68.5), heights 0 .. 96; a value that is not a number taken as 0. The default kit lies
+// well inside (x -39 .. 54, y -26 .. 16, up to 53 high), and every piece stays 54" or more in front of the KIT
+// camera (eye at y -95).
+constexpr double kKitXMin = -60.0, kKitXMax = 78.0, kKitYMin = -41.0, kKitYMax = 66.0, kKitZMin = 0.0, kKitZMax = 96.0;
+inline Pose inKitArea (Pose p) noexcept
+{
+    const auto lim = [] (double v, double lo, double hi) { return std::isfinite (v) ? std::clamp (v, lo, hi) : std::clamp (0.0, lo, hi); };
+    p.x = lim (p.x, kKitXMin, kKitXMax);
+    p.y = lim (p.y, kKitYMin, kKitYMax);
+    p.z = lim (p.z, kKitZMin, kKitZMax);
+    p.forward = lim (p.forward, -180.0, 180.0);
+    p.sideways = lim (p.sideways, -180.0, 180.0);
+    p.turn = lim (p.turn, -180.0, 180.0);
+    return p;
+}
 
 struct DrumInfo
 {

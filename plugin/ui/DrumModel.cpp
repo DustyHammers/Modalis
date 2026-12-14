@@ -478,7 +478,9 @@ Camera Camera::orbit (V3 target, double elevDeg, double dist, double F, double c
 Pt Camera::project (V3 p) const noexcept
 {
     const V3 d = p - pos;
-    const double z = std::max (1e-6, dot (d, f));
+    // a point nearer than 1" in front of the camera (never in the kit area: KitMap.h) drawn as at 1", so no
+    // drawing reaches astronomically far off the page (1e-6 before)
+    const double z = std::max (1.0, dot (d, f));
     return { (float) (cx + F * dot (d, r) / z), (float) (cy - F * dot (d, u) / z) };
 }
 

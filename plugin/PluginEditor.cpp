@@ -4734,6 +4734,16 @@ void Content::editDrag (double dx, double dy, double dz, double dTurn, double dF
     }
     const double t = dTurn * juce::MathConstants<double>::pi / 180;
     const auto half = [] (double v) { return std::round (v * 2.0) / 2.0; };
+    // the kit area (KitMap.h; Kris, 2026-12-14): a move stops where the first of the selection meets its edge, so
+    // a group keeps its shape (the processor keeps any one pose inside it too)
+    if (! std::isfinite (dx) || ! std::isfinite (dy) || ! std::isfinite (dz))
+        return;
+    for (const auto& p : starts)
+    {
+        dx = juce::jlimit (std::min (0.0, kKitXMin - p.x), std::max (0.0, kKitXMax - p.x), dx);
+        dy = juce::jlimit (std::min (0.0, kKitYMin - p.y), std::max (0.0, kKitYMax - p.y), dy);
+        if (dz != 0) dz = juce::jlimit (std::min (0.0, kKitZMin - p.z), std::max (0.0, kKitZMax - p.z), dz);
+    }
     for (size_t i = 0; i < sels.size(); ++i)
     {
         auto p = starts[i];

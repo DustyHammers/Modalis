@@ -1688,7 +1688,7 @@ static Pose poseFrom(const juce::var& v)
     p.placed = true;
     double* f[] = { &p.x, &p.y, &p.z, &p.forward, &p.sideways, &p.turn };
     for (int i = 0; i < 6; ++i) *f[i] = t[i].getDoubleValue();
-    return p;
+    return inKitArea(p); // a session or kit file from before the kit area (or edited by hand): inside it
 }
 
 void TympanisProcessor::getStateInformation(juce::MemoryBlock& destData)
@@ -2040,22 +2040,25 @@ juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new TympanisPr
 
 // ---- Poses and the kit file (the kit builder)
 
-void TympanisProcessor::setDrumPose(int d, const Pose& p)
+void TympanisProcessor::setDrumPose(int d, const Pose& pose)
 {
+    const Pose p = pose.placed ? inKitArea(pose) : pose; // never out of the kit area (KitMap.h)
     if (! drumActive(d) || drumPoses[(size_t) d] == p) return;
     drumPoses[(size_t) d] = p;
     kitVersionNow.fetch_add(1);
 }
 
-void TympanisProcessor::setHatPedalPose(int k, const Pose& p)
+void TympanisProcessor::setHatPedalPose(int k, const Pose& pose)
 {
+    const Pose p = pose.placed ? inKitArea(pose) : pose;
     if (k < 0 || k >= kNumKitCymbals || hatPedalPoses[(size_t) k] == p) return;
     hatPedalPoses[(size_t) k] = p;
     kitVersionNow.fetch_add(1);
 }
 
-void TympanisProcessor::setKitCymbalPose(int k, const Pose& p)
+void TympanisProcessor::setKitCymbalPose(int k, const Pose& pose)
 {
+    const Pose p = pose.placed ? inKitArea(pose) : pose;
     if (k < 0 || k >= kNumKitCymbals || cymbalPoses[(size_t) k] == p) return;
     cymbalPoses[(size_t) k] = p;
     kitVersionNow.fetch_add(1);

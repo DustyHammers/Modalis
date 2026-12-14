@@ -2196,6 +2196,55 @@ void kitCymbalChecks()
         check(pieces && edge.piece == 3 && moving && hit.flashes.size() == 1,
               "PRIMAL STACK: each row strikes its own piece (CHINA on the china, HATS on the top hat, CHIME on the bell); a hit moves it and flashes");
     }
+    {
+        // the kit area (Kris, 2026-12-14; to-do 4o: a piece dragged in BEHIND back past the throne froze the plugin): every
+        // pose kept inside it, however it comes (KitMap.h's inKitArea)
+        using Content = tympanis::ui::Content;
+        Host h(44100, 256);
+        const auto drumOf = [](const char* key) { for (size_t i = 0; i < kDrums.size(); ++i) if (std::string(kDrums[i].key) == key) return (int) i; return -1; };
+        const int sn = drumOf("snare1"), pop = drumOf("snare4");
+        Pose far; far.placed = true; far.x = -500; far.y = -500; far.z = 500;
+        h.p->setDrumPose(sn, far);
+        const auto a = h.p->drumPose(sn);
+        Pose bad; bad.placed = true; bad.x = std::nan(""); bad.y = std::numeric_limits<double>::infinity(); bad.z = 30; bad.turn = 999;
+        h.p->setKitCymbalPose(kNova, bad);
+        const auto c = h.p->kitCymbalPose(kNova);
+        check(a.x == kKitXMin && a.y == kKitYMin && a.z == kKitZMax && c.x == 0.0 && c.y == 0.0 && c.z == 30 && c.turn == 180,
+              "the kit area: a pose set past its edges is held at them (the throne's centre line behind, 96\" up); not a number (or infinite) is 0");
+        // a kit file (or a session) with a pose outside: loaded inside
+        Pose near; near.placed = true; near.y = -14; near.z = 25;
+        h.p->setDrumPose(sn, near);
+        const auto json = h.p->kitFileJson().replace("0.000 -14.000 25.000", "0.000 -300.000 25.000");
+        Host g(44100, 256);
+        const bool loaded = g.p->loadKitJson(json);
+        check(loaded && g.p->drumPose(sn).y == kKitYMin, "the kit area: a kit file with a piece behind it loads with that piece on its edge");
+        // dragging the whole kit toward the throne in the edit mode: it stops as one when the first piece reaches the edge
+        Host d(44100, 256);
+        d.p->setEditorPage(Content::kitPage);
+        std::unique_ptr<TympanisEditor> e(dynamic_cast<TympanisEditor*>(d.p->createEditor()));
+        auto& kc = e->content();
+        kc.refresh();
+        kc.setEditingForTest(true, false);
+        kc.selectAllForTest();
+        const auto before = kc.posesForTest();
+        kc.editDragForTest(0, -500, 0, 0);
+        kc.refresh();
+        const auto after = kc.posesForTest();
+        double minY = 1e9, shift = 1e9;
+        bool same = before.size() == after.size();
+        for (size_t i = 0; same && i < after.size(); ++i)
+        {
+            const double dy = after[i].second.y - before[i].second.y, dx = after[i].second.x - before[i].second.x;
+            if (dy == 0 && dx == 0) continue;   // not in the selection (a kit cymbal not drawn, a pedal of no hats)
+            minY = std::min(minY, after[i].second.y);
+            if (shift > 1e8) shift = std::round(dy);
+            // every piece by the same move (a drag puts each on the half inch: within 0.5")
+            same = same && std::abs(dy - shift) <= 0.5 && std::abs(dx) <= 0.5;
+        }
+        check(same && std::abs(minY - kKitYMin) < 1e-9 && shift < 0 && d.p->drumPose(pop).y == kKitYMin,
+              "the kit area: the whole kit dragged toward the throne stops as one (shape kept) when its first piece (the Popcorn Snare) reaches the "
+              "throne's centre line; moved " + juce::String(shift, 1) + "\"");
+    }
     namespace wire = tympanis::ui::wire;
     using Content = tympanis::ui::Content;
     cymbalis::ui::CymbalView::setOpenGLAllowed(false);
