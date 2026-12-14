@@ -3599,10 +3599,13 @@ namespace
 {
 const juce::Colour kKickGreen { 0xff3f9a5a };
 constexpr double kPlanScale = 6.6;                       // design units per inch (a 6" square: 39.6; 7.4 before the cymbals' height offset)
-const juce::Rectangle<int> kPlanArea (430, 340, 935, 638);
-const juce::Point<float> kPlanOrigin (410.0f, 282.0f);   // x 0, y 0 in the plan's own coordinates (840, 622 on the page; 600 before the offset)
-// ABOVE's cymbals drawn as BEHIND shows them (Kris, 2026-12-13): inches back and left per inch of height, from these heights
-constexpr double kAboveBackPerIn = 1.24, kAboveBackFrom = 20.0, kAboveLeftPerIn = 0.50, kAboveLeftFrom = 21.2;
+// the plan from y 170 (Kris, 2026-12-13: the grid higher, room for the cymbals drawn further back; 340 before), the
+// kit where it was on the page
+const juce::Rectangle<int> kPlanArea (430, 170, 935, 808);
+const juce::Point<float> kPlanOrigin (410.0f, 452.0f);   // x 0, y 0 in the plan's own coordinates (840, 622 on the page; 600 before the offset)
+// ABOVE's cymbals drawn as BEHIND shows them (Kris, 2026-12-13): inches back per inch of height above kAboveBackFrom; the
+// sideways spread away from the camera's centre line (x kAboveCentreX) per inch of height above kAboveSpreadFrom
+constexpr double kAboveBackPerIn = 0.9826, kAboveBackFrom = 16.84, kAboveSpreadPerIn = 0.00956, kAboveSpreadFrom = 20.0, kAboveCentreX = 11.0;
 const juce::Rectangle<int> kEditDone (36, 262, 277, 44), kEditBehind (36, 322, 134, 36), kEditAbove (179, 322, 134, 36),
     kEditAdd (36, 376, 277, 44), kEditSel (36, 494, 277, 46), kEditDelete (36, 814, 134, 40), kEditDuplicate (179, 814, 134, 40),
     kEditSave (36, 880, 134, 40), kEditLoad (179, 880, 134, 40);
@@ -4060,16 +4063,16 @@ public:
         repaint();
     }
     static juce::Point<float> at (double x, double y) { return kPlanOrigin + juce::Point<float> ((float) (x * kPlanScale), (float) (-y * kPlanScale)); }
-    // ABOVE as the KIT page's BEHIND view shows the kit (Kris, 2026-12-13, fitted to his two test kits, one placed
-    // right in BEHIND, the other moved until ABOVE matched): the cymbals are drawn further back by 1.24" for each
-    // inch they stand above 20" and to the left by 0.50" for each inch above 21.2" (least squares over the four
-    // cymbals, rms 4.4" back and 0.4" sideways). The drums and pedals are drawn where they stand (in the pairs they
-    // moved 0-6", not with height). Drawing only: the stored positions and BEHIND are as they were, and a drag moves
-    // the real position by as much.
+    // ABOVE as the KIT page's BEHIND view shows the kit (Kris, 2026-12-13, fitted to two pairs of his kits, each one
+    // placed right in BEHIND and one moved until ABOVE matched): a cymbal is drawn further back by 0.98" for each inch
+    // it stands above 16.8", and spread sideways away from the camera's centre line (x 11") by 0.0096 of its distance
+    // from it for each inch above 20" (as perspective does). Least squares over nine cymbals; leave-one-out rms 6.2"
+    // back, 6.3" sideways. The drums and pedals are drawn where they stand (they never moved in the pairs). Drawing
+    // only: the stored positions and BEHIND are as they were, and a drag moves the real position by as much.
     static wire::V3 seen (wire::V3 p, bool cymbal)
     {
         if (! cymbal) return p;
-        return { p.x - kAboveLeftPerIn * (p.z - kAboveLeftFrom), p.y + kAboveBackPerIn * (p.z - kAboveBackFrom), p.z };
+        return { p.x + kAboveSpreadPerIn * (p.x - kAboveCentreX) * std::max (0.0, p.z - kAboveSpreadFrom), p.y + kAboveBackPerIn * (p.z - kAboveBackFrom), p.z };
     }
     static juce::Point<float> at3 (wire::V3 p, bool cymbal) { const auto q = seen (p, cymbal); return at (q.x, q.y); }
     static juce::Point<float> atH (double x, double y, double z) { return at3 ({ x, y, z }, false); }
