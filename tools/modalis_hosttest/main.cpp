@@ -2209,15 +2209,29 @@ void kitCymbalChecks()
         Pose bad; bad.placed = true; bad.x = std::nan(""); bad.y = std::numeric_limits<double>::infinity(); bad.z = 30; bad.turn = 999;
         h.p->setKitCymbalPose(kNova, bad);
         const auto c = h.p->kitCymbalPose(kNova);
-        check(a.x == kKitXMin && a.y == kKitYMin && a.z == kKitZMax && c.x == 0.0 && c.y == 0.0 && c.z == 30 && c.turn == 180,
-              "the kit area: a pose set past its edges is held at them (the throne's centre line behind, 96\" up); not a number (or infinite) is 0");
+        check(a.x == kKitXMin && a.y >= kKitYMin && a.z == kKitZMax && std::abs(kitCameraDepth(a.x, a.y, a.z) - kKitMinDepth) < 1e-6
+                  && c.x == 0.0 && c.y == 0.0 && c.z == 30 && c.turn == 180,
+              "the kit area: a pose set past its edges is held at them (left, 96\" up, back until 30\" in front of the camera: y "
+              + juce::String(a.y, 1) + "); not a number (or infinite) is 0");
+        // a cymbal stands as far back as ABOVE draws it at the plan's bottom edge (Kris, 2026-12-14: the 22" SWISH
+        // 50" up stopped at the throne's line, the plan's lower third empty), the camera's 30" still holding
+        Pose swish; swish.placed = true; swish.x = 33; swish.y = -200; swish.z = 50;
+        h.p->setKitCymbalPose(kSwish, swish);
+        const auto sw = h.p->kitCymbalPose(kSwish);
+        Pose low = swish; low.z = 10;
+        h.p->setKitCymbalPose(kSwish, low);
+        const auto lo = h.p->kitCymbalPose(kSwish);
+        check(sw.y < -60 && std::abs(kitCameraDepth(sw.x, sw.y, sw.z) - kKitMinDepth) < 1e-6 && lo.y > kKitYMin
+                  && lo.y + kAboveBackPerIn * (lo.z - kAboveBackFrom) >= kKitYMin - 1e-9,
+              "the kit area: a cymbal 50\" up goes back to " + juce::String(sw.y, 1) + "\" (30\" in front of the camera; drawn in ABOVE above the "
+              "plan's bottom edge), one 10\" up to " + juce::String(lo.y, 1) + "\" (its drawn place on the edge)");
         // a kit file (or a session) with a pose outside: loaded inside
         Pose near; near.placed = true; near.y = -14; near.z = 25;
         h.p->setDrumPose(sn, near);
         const auto json = h.p->kitFileJson().replace("0.000 -14.000 25.000", "0.000 -300.000 25.000");
         Host g(44100, 256);
         const bool loaded = g.p->loadKitJson(json);
-        check(loaded && g.p->drumPose(sn).y == kKitYMin, "the kit area: a kit file with a piece behind it loads with that piece on its edge");
+        check(loaded && g.p->drumPose(sn).y == kKitYMin, "the kit area: a kit file with a piece behind it loads with that piece on its edge (the plan's bottom edge)");
         // dragging the whole kit toward the throne in the edit mode: it stops as one when the first piece reaches the edge
         Host d(44100, 256);
         d.p->setEditorPage(Content::kitPage);
@@ -2237,13 +2251,13 @@ void kitCymbalChecks()
             const double dy = after[i].second.y - before[i].second.y, dx = after[i].second.x - before[i].second.x;
             if (dy == 0 && dx == 0) continue;   // not in the selection (a kit cymbal not drawn, a pedal of no hats)
             minY = std::min(minY, after[i].second.y);
-            if (shift > 1e8) shift = std::round(dy);
+            if (shift > 1e8) shift = dy;
             // every piece by the same move (a drag puts each on the half inch: within 0.5")
             same = same && std::abs(dy - shift) <= 0.5 && std::abs(dx) <= 0.5;
         }
-        check(same && std::abs(minY - kKitYMin) < 1e-9 && shift < 0 && d.p->drumPose(pop).y == kKitYMin,
+        check(same && shift < 0 && std::abs(d.p->drumPose(pop).y - kKitYMin) <= 0.5,
               "the kit area: the whole kit dragged toward the throne stops as one (shape kept) when its first piece (the Popcorn Snare) reaches the "
-              "throne's centre line; moved " + juce::String(shift, 1) + "\"");
+              "plan's bottom edge; moved " + juce::String(shift, 1) + "\"");
     }
     {
         // DRAWN SIZE (Kris, 2026-12-14): a piece drawn smaller or larger on the KIT page, its hits and head with it

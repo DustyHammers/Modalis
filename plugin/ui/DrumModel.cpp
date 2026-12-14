@@ -2934,7 +2934,7 @@ DrumSpec kitSpec (const KitItem& item, double depthOffIn)
 
 namespace
 {
-const V3 kKitEye { 11, -95, 60 }, kKitAim { 11, 4, 22 };
+const V3 kKitEye { tympanis::kKitEyeX, tympanis::kKitEyeY, tympanis::kKitEyeZ }, kKitAim { tympanis::kKitAimX, tympanis::kKitAimY, tympanis::kKitAimZ };
 const double kKitFocal = 1480 * 0.95 * 0.932 * 0.88 * 106.0424 / 136.8211;   // 88 % of the old lens's at the new distance
 }
 

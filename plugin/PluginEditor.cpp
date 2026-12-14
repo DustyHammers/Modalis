@@ -3787,7 +3787,8 @@ const juce::Rectangle<int> kPlanArea (430, 170, 935, 808);
 const juce::Point<float> kPlanOrigin (410.0f, 452.0f);   // x 0, y 0 in the plan's own coordinates (840, 622 on the page; 600 before the offset)
 // ABOVE's cymbals drawn as BEHIND shows them (Kris, 2026-12-13): inches back per inch of height above kAboveBackFrom; the
 // sideways spread away from the camera's centre line (x kAboveCentreX) per inch of height above kAboveSpreadFrom
-constexpr double kAboveBackPerIn = 0.9826, kAboveBackFrom = 16.84, kAboveSpreadPerIn = 0.00956, kAboveSpreadFrom = 20.0, kAboveCentreX = 11.0;
+// (kAboveBackPerIn and kAboveBackFrom: KitMap.h, which the kit area's back edge follows)
+constexpr double kAboveSpreadPerIn = 0.00956, kAboveSpreadFrom = 20.0, kAboveCentreX = 11.0;
 const juce::Rectangle<int> kEditDone (36, 262, 277, 44), kEditBehind (36, 322, 134, 36), kEditAbove (179, 322, 134, 36),
     kEditAdd (36, 376, 277, 44), kEditSel (36, 494, 277, 46), kEditDelete (36, 814, 134, 40), kEditDuplicate (179, 814, 134, 40),
     kEditSave (36, 880, 134, 40), kEditLoad (179, 880, 134, 40);
@@ -4752,14 +4753,38 @@ void Content::editDrag (double dx, double dy, double dz, double dTurn, double dF
     const double t = dTurn * juce::MathConstants<double>::pi / 180;
     const auto half = [] (double v) { return std::round (v * 2.0) / 2.0; };
     // the kit area (KitMap.h; Kris, 2026-12-14): a move stops where the first of the selection meets its edge, so
-    // a group keeps its shape (the processor keeps any one pose inside it too)
+    // a group keeps its shape (the processor keeps any one pose inside it too); each axis on its own, so a drag
+    // along an edge still slides
     if (! std::isfinite (dx) || ! std::isfinite (dy) || ! std::isfinite (dz))
         return;
-    for (const auto& p : starts)
     {
-        dx = juce::jlimit (std::min (0.0, kKitXMin - p.x), std::max (0.0, kKitXMax - p.x), dx);
-        dy = juce::jlimit (std::min (0.0, kKitYMin - p.y), std::max (0.0, kKitYMax - p.y), dy);
-        if (dz != 0) dz = juce::jlimit (std::min (0.0, kKitZMin - p.z), std::max (0.0, kKitZMax - p.z), dz);
+        const auto fits = [&] (double ax, double ay, double az) {
+            for (size_t i = 0; i < sels.size(); ++i)
+            {
+                const bool cym = sels[i].kind == SelKind::cymbal;
+                auto q = starts[i];
+                if (! (inKitArea (q, cym).x == q.x && inKitArea (q, cym).y == q.y && inKitArea (q, cym).z == q.z))
+                    continue;   // one already outside (never kept so): no edge for the others to stop at
+                q.x += ax;
+                q.y += ay;
+                q.z += az;
+                const auto c = inKitArea (q, cym);
+                if (std::abs (c.x - q.x) > 1e-9 || std::abs (c.y - q.y) > 1e-9 || std::abs (c.z - q.z) > 1e-9)
+                    return false;
+            }
+            return true;
+        };
+        const auto limit = [] (double want, auto&& ok) {
+            if (want == 0 || ok (want))
+                return want;
+            double lo = 0, hi = 1;
+            for (int it = 0; it < 30; ++it)
+                (ok (want * (lo + hi) / 2) ? lo : hi) = (lo + hi) / 2;
+            return want * lo;
+        };
+        dx = limit (dx, [&] (double v) { return fits (v, 0, 0); });
+        dz = limit (dz, [&] (double v) { return fits (dx, 0, v); });
+        dy = limit (dy, [&] (double v) { return fits (dx, v, dz); });
     }
     for (size_t i = 0; i < sels.size(); ++i)
     {
