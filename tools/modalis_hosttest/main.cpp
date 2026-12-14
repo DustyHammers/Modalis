@@ -1907,6 +1907,41 @@ void cymbalTabChecks()
               "the editor opened on the KIT page: the hidden CYMBAL tab builds no cymbal, kit cymbals played or not; shown, the selected one's; "
               "each preset's cymbal built once (" + juce::String(view.presetsBuilt()) + " for 4 presets shown twice)");
     }
+    {
+        // SETTINGS' MIDI MAP lists the kit cymbals (Kris, 2026-12-14): a row per kit cymbal on with a preset, a box per
+        // row its preset plays, the hi-hat's pedal CC; the rows follow a preset chosen for a kit cymbal
+        Host mm(44100, 256);
+        mm.p->setEditorPage(Content::settingsPage);
+        std::unique_ptr<TympanisEditor> e(dynamic_cast<TympanisEditor*>(mm.p->createEditor()));
+        auto& mc = e->content();
+        mc.refresh();
+        size_t want = 0;
+        for (int k = 0; k < kNumKitCymbals; ++k)
+            if (mm.p->isKitCymbalOn(k) && mm.p->getKitCymbalPreset(k) >= 0)
+            {
+                const int pr = mm.p->getKitCymbalPreset(k);
+                for (int s = 0; s < cymbalis::kNumSlots; ++s) want += cymbalis::rowPlays(pr, s) ? 1 : 0;
+                want += cymbalis::kPresets[(size_t) pr].pedal ? 1 : 0;
+            }
+        auto cells = mc.cymGridCellsForTest();
+        int pedals = 0;
+        for (const auto& [k, s] : cells) pedals += s < 0 && k == kHatKit ? 1 : 0;
+        check(cells.size() == want && want > 0 && pedals == 1,
+              "SETTINGS' MIDI MAP: a box for every row each kit cymbal's preset plays (" + juce::String((int) cells.size()) + "), the hi-hat's pedal CC one more");
+        const int stack = cymbalPresetIndex("primal_stack");
+        mm.p->setKitCymbalPreset(kNova, stack);
+        mc.refresh();
+        cells = mc.cymGridCellsForTest();
+        int ride = 0;
+        for (const auto& [k, s] : cells) ride += k == kNova ? 1 : 0;
+        mm.p->setKitCymbalOn(kEmptyKit, false);
+        mm.p->setKitCymbalOn(kStine, false);
+        mc.refresh();
+        int stine = 0;
+        for (const auto& [k, s] : mc.cymGridCellsForTest()) stine += k == kStine ? 1 : 0;
+        check(ride == 6 && stine == 0, "SETTINGS' MIDI MAP follows the kit cymbals: PRIMAL STACK chosen in kit cymbal 1's place gives its six rows; "
+                                       "a kit cymbal switched off leaves the map");
+    }
     Host h(44100, 256);
     h.p->setEditorPage(Content::cymbalPage);
     std::unique_ptr<TympanisEditor> ed(dynamic_cast<TympanisEditor*>(h.p->createEditor()));

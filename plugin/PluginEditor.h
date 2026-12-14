@@ -61,6 +61,9 @@ public:
     CymbalTab& cymbalTabForTest() const { return *cymbalTab; }
     void openCymbalMenuForTest() { openCymbalMenu(); }
     void openDrumMenuForTest() { openDrumMenu(); }
+    // SETTINGS' MIDI MAP: its kit cymbals' boxes ((kit cymbal, slot); slot -1 the pedal CC), one's menu
+    std::vector<std::pair<int, int>> cymGridCellsForTest() const { return gridCymCells; }
+    void openCymGridMenuForTest (size_t box) { openCymGridMenu (box); }
     juce::Component* popupForTest() const { return popup.get(); }
     void setSettingsScrollForTest (int y) { setSettingsScroll (y); }
     void setEditingForTest (bool on, bool above) { editAbove = above; setEditing (on); }
@@ -188,6 +191,18 @@ private:
     // across), the PRESET box and SAVE AS... (Kris, 2026-11-26, mockups approved)
     std::vector<std::unique_ptr<NoteBox>> gridBoxes;
     std::vector<int> shownGridNotes;
+    // the MIDI MAP's kit cymbals (Kris, 2026-12-14): a row per kit cymbal that plays, a note box per row of its
+    // preset, the hi-hat's pedal CC in its RIM column
+    std::vector<std::unique_ptr<NoteBox>> gridCymBoxes;
+    std::vector<std::pair<int, int>> gridCymCells;   // (kit cymbal, slot) of each box; slot -1: the pedal CC
+    std::vector<int> shownCymNotes;
+    std::vector<int> shownCymSig;                    // each kit cymbal's preset while on (-1 off): the rows follow it
+    std::vector<int> cymbalSignature() const;
+    void openCymGridMenu (size_t box);
+    std::vector<int> gridCymbals() const;            // the kit cymbals listed, in kit order
+    int cymBlockY() const;                           // the CYMBAL header's top
+    int cymRowY (int index) const;                   // the index-th listed kit cymbal's row
+    static int cymCellX (int slot);                  // a slot column's centre
     std::unique_ptr<PresetBox> presetBox;
     std::unique_ptr<FooterButton> saveAsButton;
     // SETTINGS: the VELOCITY section under MIDI MAP (Kris, 2026-11-30, mockup 2): each drum's VELOCITY
