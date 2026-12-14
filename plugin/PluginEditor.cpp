@@ -385,6 +385,8 @@ public:
     }
     std::function<void (int)> onNoteDragged;
     std::function<void()> onClick;
+    // a MIDI CC (the hi-hat's pedal on SETTINGS' MIDI MAP): "CC" and its number in a note's place
+    void setController (bool c) { controller = c; repaint(); }
 
     void paint (juce::Graphics& g) override
     {
@@ -401,7 +403,7 @@ public:
             drawValue (g, f, kEmDash, area, palette::secondary);
             return;
         }
-        const juce::String name = noteName (note), number (note);
+        const juce::String name = controller ? juce::String ("CC") : noteName (note), number (note);
         const auto bn = inkBounds (f, name), bm = inkBounds (f, number);
         const float gap = 6.0f;
         const float x0 = area.getCentreX() - (bn.getWidth() + gap + bm.getWidth()) * 0.5f;
@@ -437,7 +439,7 @@ public:
 private:
     const Assets& assets;
     int note = -1;
-    bool learning = false, open = false, lit = false, dragged = false;
+    bool learning = false, open = false, lit = false, dragged = false, controller = false;
     float pulse = 1.0f;
     int dragStartNote = -1;
 };
@@ -2809,6 +2811,24 @@ void Content::refresh()
                 shownGridNotes[r] = n;
                 gridBoxes[r]->setNote (n);
             }
+        // a kit cymbal switched on or off, or another preset chosen for it: its rows again
+        if (cymbalSignature() != shownCymSig)
+        {
+            closePopup();
+            buildKitItems();
+            layoutSettings();
+            setSettingsScroll (settingsScroll);
+            repaint();
+        }
+        for (size_t i = 0; i < gridCymBoxes.size(); ++i)
+        {
+            const auto [k, s] = gridCymCells[i];
+            if (const int n = s < 0 ? processor.getKitCymbalPedalCc (k) : processor.getKitCymbalNote (k, s); n != shownCymNotes[i])
+            {
+                shownCymNotes[i] = n;
+                gridCymBoxes[i]->setNote (n);
+            }
+        }
         const auto mapText = processor.mapName() + (processor.mapModified() ? " *" : "");
         if (mapText != shownMapText)
         {
@@ -2831,6 +2851,13 @@ void Content::refresh()
     const float pulse = 0.6f + 0.4f * (float) std::cos (juce::MathConstants<double>::twoPi * 1.25 * (now - learnStartMs) * 0.001);
     for (size_t b = 0; b < noteBoxes.size(); ++b)
         noteBoxes[b]->setLearning (b < drumRows.size() && drumRows[b] == learn, pulse);
+    if (page == settingsPage) // MIDI MAP: the row learning pulses LEARN, a drum's or a kit cymbal's
+    {
+        for (size_t r = 0; r < gridBoxes.size(); ++r)
+            gridBoxes[r]->setLearning ((int) r == learn, pulse);
+        for (size_t i = 0; i < gridCymBoxes.size(); ++i)
+            gridCymBoxes[i]->setLearning (gridCymCells[i].second >= 0 && processor.getKitCymbalLearnRow (gridCymCells[i].first) == gridCymCells[i].second, pulse);
+    }
     if (page == tuningPage)
     {
         const bool m = drumModified();
@@ -3275,6 +3302,42 @@ void Content::paintSettingsContent (juce::Graphics& g)
             g.fillRect (452, y + 29, 1036, 1);
         }
     }
+    // the kit cymbals: a row each, named by its preset (its letters closed up to fit before the BELL column)
+    if (const auto ks = gridCymbals(); ! ks.empty())
+    {
+        const int y0 = cymBlockY();
+        g.setColour (palette::divider);
+        g.fillRect (452, y0, 1036, 1);
+        drawAt (g, hf, "CYMBAL", 460.0f, (float) y0 + 24.0f, palette::label);
+        const char* slots[] = { "BELL", "BOW", "EDGE", "BELL 2", "BOW 2", "RIM" };
+        for (int s = 0; s < cymbalis::kNumSlots; ++s)
+            drawAt (g, hf, slots[s], (float) cymCellX (s), (float) y0 + 24.0f, palette::label, Anchor::centre);
+        g.fillRect (452, y0 + 50, 1036, 1);
+        const auto small = assets.font (12.0f, 1.6f);
+        for (size_t i = 0; i < ks.size(); ++i)
+        {
+            const int k = ks[i], pr = processor.getKitCymbalPreset (k), y = cymRowY ((int) i);
+            const juce::String name (cymbalis::kPresets[(size_t) pr].name);
+            float track = 2.6f;
+            auto nf = assets.font (kRowSize, track);
+            while (inkBounds (nf, name).getWidth() > (float) (cymCellX (0) - 48 - 14 - 460) && track > 0.6f)
+                nf = assets.font (kRowSize, track -= 0.2f);
+            drawAt (g, nf, name, 460.0f, (float) y + 8.0f, palette::secondary);
+            const bool stack = cymbalis::kPresets[(size_t) pr].numParts > 1;
+            for (int s = 0; s < cymbalis::kNumSlots; ++s)
+            {
+                if (! cymbalis::rowPlays (pr, s) && ! (s == cymbalis::kNumSlots - 1 && cymbalis::kPresets[(size_t) pr].pedal))
+                    drawAt (g, hf, kEmDash, (float) cymCellX (s), (float) y + 13.0f, palette::secondary.withAlpha (0.4f), Anchor::centre);
+                else if (stack)
+                    drawAt (g, small, cymbalis::rowLabel (pr, s), (float) cymCellX (s), (float) y - 14.0f, palette::secondary, Anchor::centre);
+            }
+            if (i + 1 < ks.size())
+            {
+                g.setColour (palette::divider.withAlpha (0.5f));
+                g.fillRect (452, y + 29, 1036, 1);
+            }
+        }
+    }
 }
 
 // The MIDI MAP grid: a row per drum from y 492, 30 apart; HEAD, RIM SHOT, SIDE STICK columns
@@ -3286,7 +3349,43 @@ int Content::drumRank (int d) const
         n += processor.drumActive (e) ? 1 : 0;
     return n;
 }
-int Content::velBandY() const { return 492 + processor.drumCount() * 30 + 32; }
+// The MIDI MAP's kit cymbals (Kris, 2026-12-14: everything mapped by default; mockup approved with his answers):
+// under the drums a CYMBAL header with Cymbalis's six rows as columns (BELL, BOW, EDGE, BELL 2, BOW 2, RIM), 128
+// apart from x 790, then a row per kit cymbal that is on with a preset, in kit order, named by its preset (the row
+// follows a preset chosen for it), its note box in each column its preset plays (a dash where it has none); the
+// hi-hat's pedal CC in its RIM column; a preset naming its rows its own way (PRIMAL STACK) gets its names over its
+// boxes. The channels as the drums': not on the rows; a kit cymbal off the MIDI CHANNEL is named in MIDI MAP's note.
+std::vector<int> Content::gridCymbals() const
+{
+    std::vector<int> v;
+    for (int k = 0; k < kNumKitCymbals; ++k)
+        if (processor.isKitCymbalOn (k) && processor.getKitCymbalPreset (k) >= 0) v.push_back (k);
+    return v;
+}
+int Content::cymBlockY() const { return 492 + processor.drumCount() * 30 + 26; }
+int Content::cymRowY (int index) const
+{
+    int y = cymBlockY() + 64;
+    const auto ks = gridCymbals();
+    for (int i = 0; i < index && i < (int) ks.size(); ++i)
+        y += cymbalis::kPresets[(size_t) processor.getKitCymbalPreset (ks[(size_t) i])].numParts > 1 ? 48 : 30;
+    if (index < (int) ks.size() && cymbalis::kPresets[(size_t) processor.getKitCymbalPreset (ks[(size_t) index])].numParts > 1)
+        y += 18; // its row names over its boxes
+    return y;
+}
+int Content::cymCellX (int slot) { return 790 + slot * 128; }
+std::vector<int> Content::cymbalSignature() const
+{
+    std::vector<int> v;
+    for (int k = 0; k < kNumKitCymbals; ++k)
+        v.push_back (processor.isKitCymbalOn (k) ? processor.getKitCymbalPreset (k) : -1);
+    return v;
+}
+int Content::velBandY() const
+{
+    const auto ks = gridCymbals();
+    return ks.empty() ? 492 + processor.drumCount() * 30 + 32 : cymRowY ((int) ks.size()) + 32;
+}
 int Content::velRowY() const { return velBandY() + 92; }
 int Content::settingsHeight() const { return velRowY() + processor.drumCount() * 30 + 30; }
 int Content::gridRowY (int d) const { return 492 + drumRank (d) * 30; }
@@ -3309,6 +3408,31 @@ void Content::buildKitItems()
         gridBoxes.push_back (std::move (box));
     }
     shownGridNotes.assign (processor.rows().size(), -2);
+    for (auto& b : gridCymBoxes) gone (b.get());
+    gridCymBoxes.clear();
+    gridCymCells.clear();
+    {
+        const auto ks = gridCymbals();
+        for (size_t i = 0; i < ks.size(); ++i)
+        {
+            const int k = ks[i], pr = processor.getKitCymbalPreset (k);
+            for (int s = 0; s < cymbalis::kNumSlots; ++s)
+            {
+                const bool pedal = ! cymbalis::rowPlays (pr, s) && s == cymbalis::kNumSlots - 1 && cymbalis::kPresets[(size_t) pr].pedal;
+                if (! cymbalis::rowPlays (pr, s) && ! pedal)
+                    continue;
+                auto box = std::make_unique<NoteBox> (assets);
+                box->setController (pedal);
+                const size_t b = gridCymBoxes.size();
+                box->onClick = [this, b] { openCymGridMenu (b); };
+                addSettingsItem (*box, { cymCellX (s) - 48, cymRowY ((int) i) + 1, 96, 25 });
+                gridCymBoxes.push_back (std::move (box));
+                gridCymCells.push_back ({ k, pedal ? -1 : s });
+            }
+        }
+    }
+    shownCymNotes.assign (gridCymBoxes.size(), -2);
+    shownCymSig = cymbalSignature();
     // SETTINGS: VELOCITY, a row per drum: its VELOCITY SENSITIVITY (Kris, 2026-12-06: RIM SHOT AT 120+
     // removed, the velocity map's rim-shot threshold in its place)
     for (size_t d = 0; d < (size_t) kMaxDrums; ++d)
@@ -3335,9 +3459,59 @@ juce::String Content::ownChannelsText() const
         if (processor.drumActive ((int) d))
         if (processor.getDrumChannel ((int) d) != processor.getMidiChannel())
             own.add (juce::String (processor.drumInfo ((int) d).name) + " " + juce::String (processor.getDrumChannel ((int) d)));
+    // the kit cymbals in the map as the drums (Kris, 2026-12-14): one off the MIDI CHANNEL is named here
+    for (const int k : gridCymbals())
+        if (processor.getKitCymbalChannel (k) != processor.getMidiChannel())
+            own.add (juce::String (cymbalis::kPresets[(size_t) processor.getKitCymbalPreset (k)].name) + " " + juce::String (processor.getKitCymbalChannel (k)));
     if (own.isEmpty())
         return {};   // every drum on the set channel: no note (Kris, 2026-11-28)
-    return juce::String (own.size()) + (own.size() == 1 ? " drum on its own channel: " : " drums on their own channels: ") + own.joinIntoString (", ");
+    return juce::String (own.size()) + (own.size() == 1 ? " on its own channel: " : " on their own channels: ") + own.joinIntoString (", ");
+}
+
+// A kit cymbal's box in the MIDI MAP: its row's note menu (MIDI LEARN, RESET DEFAULT: the kit's default for
+// it, NONE, every note), as the drums'; the hi-hat's pedal CC: 1-127 in a grid, as on the CYMBAL tab.
+void Content::openCymGridMenu (size_t b)
+{
+    const auto [k, s] = gridCymCells[b];
+    auto* box = gridCymBoxes[b].get();
+    const auto bb = onSettingsPage (*box);
+    std::unique_ptr<juce::Component> panel;
+    if (s < 0)
+    {
+        juce::StringArray items;
+        for (int c = 1; c <= 127; ++c)
+            items.add (juce::String (c));
+        auto p = std::make_unique<PopupPanel> (assets, items, processor.getKitCymbalPedalCc (k) - 1, 8, juce::Point<int> { 40, 24 });
+        p->onChoose = [this, k] (int i) {
+            processor.setKitCymbalPedalCc (k, i + 1);
+            closePopup();
+            refresh();
+        };
+        panel = std::move (p);
+    }
+    else
+    {
+        auto m = std::make_unique<NoteMenu> (assets, processor.getKitCymbalNote (k, s));
+        m->onAction = [this, k, s] (int action) {
+            closePopup();
+            if (action == NoteMenu::learn)
+                processor.startKitCymbalLearn (k, s);
+            else
+                processor.setKitCymbalNote (k, s, action == NoteMenu::resetDefault
+                                                       ? kitCymbalDefaultNote (k, processor.getKitCymbalPreset (k), s) : -1);
+            refresh();
+        };
+        m->onNote = [this, k, s] (int note) {
+            closePopup();
+            processor.setKitCymbalNote (k, s, note);
+            refresh();
+        };
+        panel = std::move (m);
+    }
+    const int w = panel->getWidth(), h = panel->getHeight();
+    const int y = bb.getBottom() + 3 + h <= kDesignHeight ? bb.getBottom() + 3 : bb.getY() - 3 - h; // up near the bottom
+    box->setOpen (true);
+    showPopup (std::move (panel), { bb.getRight() - w, y, w, h }, [box] { box->setOpen (false); });
 }
 
 void Content::openGridMenu (int row)

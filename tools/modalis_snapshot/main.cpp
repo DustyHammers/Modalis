@@ -228,6 +228,43 @@ int main (int argc, char** argv)
 
     // The piccolo, a drum of its own (Kris, 2026-12-13): the Snare's TUNING and DRUM pages without SIZE, + ADD's list,
     // the piccolo added (TUNING, DRUM, KIT) and in the Snare's slot (piccolo)
+    // The MIDI MAP with the kit cymbals (Kris, 2026-12-14): the default kit scrolled to its cymbals, then
+    // PRIMAL STACK in kit cymbal 1's place
+    if (argc > 2 && juce::String (argv[2]) == "midi-map")
+    {
+        for (const int scroll : { 0, 420, 760 })
+        {
+            auto e = open (Content::settingsPage, drumOf ("tom3"));
+            e->content().setSettingsScrollForTest (scroll);
+            save (*e, dir.getChildFile ("midi-map-" + juce::String (scroll) + ".png"));
+        }
+        {
+            // a kit cymbal's note menu (the 18" crash's EDGE) and the hats' pedal CC grid
+            auto e = open (Content::settingsPage, drumOf ("tom3"));
+            e->content().setSettingsScrollForTest (420);
+            const auto cells = e->content().cymGridCellsForTest();
+            for (size_t i = 0; i < cells.size(); ++i)
+                if ((cells[i].first == 7 && cells[i].second == 2) || cells[i].second < 0)
+                {
+                    e->content().openCymGridMenuForTest (i);
+                    save (*e, dir.getChildFile (cells[i].second < 0 ? "midi-map-pedal-menu.png" : "midi-map-note-menu.png"));
+                    e->content().refresh();
+                    auto f = open (Content::settingsPage, drumOf ("tom3"));
+                    e = std::move (f);
+                    e->content().setSettingsScrollForTest (420);
+                }
+        }
+        processor.setKitCymbalChannel (3, 4); // the 22" SWISH on its own channel: named in MIDI MAP's note
+        for (int k = 0; k < cymbalis::kNumPresets; ++k)
+            if (juce::String (cymbalis::kPresets[(size_t) k].id) == "primal_stack") processor.setKitCymbalPreset (0, k);
+        auto e = open (Content::settingsPage, drumOf ("tom3"));
+        e->content().setSettingsScrollForTest (420);
+        save (*e, dir.getChildFile ("midi-map-stack.png"));
+        e->content().setSettingsScrollForTest (0);
+        save (*e, dir.getChildFile ("midi-map-stack-top.png"));
+        return 0;
+    }
+
     if (argc > 2 && juce::String (argv[2]) == "piccolo")
     {
         auto shot = [&] (const juce::String& name, int page, int d, int w = 1536) {
