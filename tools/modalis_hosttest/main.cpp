@@ -1156,6 +1156,69 @@ void cymbalChecks()
               "MIDI learn on the kit cymbal's own channel: as in Cymbalis");
     }
     {
+        // MIDI learn replaces (Kris, 2026-12-14): a note learned is taken from whatever played it, drum or kit cymbal,
+        // on that channel; the learner's own other rows too
+        const int tom1Head = rowIndex("tom1"), tom2Head = rowIndex("tom2"), snareHead = rowIndex("snare1");
+        constexpr int kCrash18 = 7;
+        Host h(sr, blk);
+        for (const int k : { kNova, kAzCrash, kCrash18 }) h.p->setKitCymbalChannel(k, 10); // on the drums' channel
+        const int rideBow = h.p->getKitCymbalNote(kNova, kBow);
+        clearCymbalHits(h);
+        h.p->startMidiLearn(tom1Head);
+        h.play({ { 10, rideBow, 100 } }, 2048, blk, 10);
+        const auto learnHits = cymbalHits(h, kNova);
+        h.play({ { 10, rideBow, 100 } }, 2048, blk, 10);
+        check(h.p->getRowNote(tom1Head) == rideBow && h.p->getKitCymbalNote(kNova, kBow) == -1 && learnHits.empty() && cymbalHits(h, kNova).empty(),
+              "learn replaces: a drum row learned onto a kit cymbal's note (the ride's BOW, both on channel 10) takes it; the ride's row loses it and doesn't play, "
+              "on the learn's note-on either");
+        {
+            // in a kit of its own: nothing else rings when its output is checked for silence
+            Host q(sr, blk);
+            q.p->setKitCymbalChannel(kAzCrash, 10);
+            const int sn = q.p->getRowNote(snareHead);
+            clearCymbalHits(q);
+            q.p->startKitCymbalLearn(kAzCrash, kEdge);
+            q.play({ { 10, sn, 100 } }, 2048, blk, 10);
+            const bool crashTook = sn >= 0 && q.p->getKitCymbalNote(kAzCrash, kEdge) == sn && q.p->getRowNote(snareHead) == kNoteNone
+                                   && cymbalHits(q, kAzCrash).size() == 1;
+            q.p->setKitCymbalOn(kAzCrash, false);
+            q.play({}, 16384, blk, 10); // it fades out and goes idle
+            const auto alone = q.play({ { 10, sn, 127 } }, 4096, blk, 10);
+            check(crashTook && allZero(alone), "learn replaces: a kit cymbal row learned onto a drum's note (the Snare's head) takes it; the drum's row "
+                                               "loses it and no drum plays the note");
+        }
+        h.p->startKitCymbalLearn(kAzCrash, kEdge);
+        h.play({ { 10, 38, 100 } }, 2048, blk, 10);
+        const int crashEdge = 38, crash18Edge = h.p->getKitCymbalNote(kCrash18, kEdge);
+        clearCymbalHits(h);
+        h.p->startKitCymbalLearn(kCrash18, kEdge);
+        h.play({ { 10, crashEdge, 100 } }, 2048, blk, 10);
+        h.play({ { 10, crashEdge, 100 } }, 2048, blk, 10);
+        check(h.p->getKitCymbalNote(kCrash18, kEdge) == crashEdge && h.p->getKitCymbalNote(kAzCrash, kEdge) == -1 && crash18Edge != crashEdge
+                  && cymbalHits(h, kCrash18).size() == 2 && cymbalHits(h, kAzCrash).empty(),
+              "learn replaces: a kit cymbal row learned onto another kit cymbal's note takes it; the other's row loses it and doesn't play");
+        const int rideBell = h.p->getKitCymbalNote(kNova, kBell);
+        h.p->setKitCymbalNote(kNova, kBow, 70);
+        clearCymbalHits(h);
+        h.p->startKitCymbalLearn(kNova, kBell);
+        h.play({ { 10, 70, 100 } }, 2048, blk, 10);
+        const auto rideHits = cymbalHits(h, kNova);
+        check(h.p->getKitCymbalNote(kNova, kBell) == 70 && h.p->getKitCymbalNote(kNova, kBow) == -1 && rideBell != 70
+                  && rideHits.size() == 1 && rideHits[0].slot == kBell,
+              "learn replaces: a row learned onto its own kit cymbal's other row's note takes it (one row plays, not both)");
+        // a learn that moves the kit cymbal to another channel: its other notes take their places there too
+        Host m(sr, blk);
+        const int swishBow = m.p->getKitCymbalNote(kSwish, kBow);
+        m.p->setKitCymbalChannel(kSwish, 4);
+        m.p->setRowNote(tom2Head, swishBow);
+        m.p->startKitCymbalLearn(kSwish, kEdge);
+        m.play({ { 10, 100, 100 } }, 2048, blk, 10);
+        check(m.p->getKitCymbalChannel(kSwish) == 10 && m.p->getKitCymbalNote(kSwish, kEdge) == 100 && m.p->getKitCymbalNote(kSwish, kBow) == swishBow
+                  && m.p->getRowNote(tom2Head) == kNoteNone,
+              "learn replaces: a kit cymbal moved to the drums' channel by learn keeps its other notes, and a drum row on one of them loses it");
+        // note boxes as before: a kit cymbal and a drum may share a note set by hand (the channels' check below)
+    }
+    {
         // Channels: SETTINGS' channel sets the drums only; a kit cymbal on the drums' channel plays
         // beside the drums (no note rule between them), both on a shared note.
         Host h(sr, blk);

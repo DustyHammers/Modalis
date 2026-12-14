@@ -1013,6 +1013,81 @@ void TympanisProcessor::clearClashes(int keepRow)
             rowNote(r).store(kNoteNone);
 }
 
+// MIDI learn replaces (Kris, 2026-12-14: "if something is learned, the existing sound on that note no longer
+// plays, it gets replaced"). A learn takes the block's first note-on (on any channel), so before the block plays:
+// the drum rows and kit cymbal rows on that channel and note lose it, the learner's own other rows too (a kit
+// cymbal's note map strikes every row on a note), and when the learn moves the learner to another channel, its
+// other notes take their places there the same way (it keeps its notes, as a drum moved by learn always did).
+// The learn itself then happens where it always did (the drums' loop, the kit cymbal's note map). Between drums
+// alone the note rule did this already (clearClashes). Note boxes and map files are unchanged: there a drum
+// and a kit cymbal may still share a note.
+void TympanisProcessor::claimLearnedNote(const juce::MidiBuffer& midi) noexcept
+{
+    const int drumRow = learnRow.load();
+    int cym = -1;
+    for (size_t k = 0; k < cymbals.size() && cym < 0; ++k)
+        if (cymbals[k].noteMap->midiLearnSlot() >= 0) cym = (int) k;
+    if (drumRow < 0 && cym < 0) return;
+    int ch = 0, note = -1; // the learn's note-on: the block's first (velocity above 0)
+    for (const auto meta : midi)
+        if (meta.numBytes >= 3 && (meta.data[0] & 0xf0) == 0x90 && (meta.data[2] & 0x7f) != 0)
+        {
+            ch = (meta.data[0] & 0x0f) + 1;
+            note = meta.data[1] & 0x7f;
+            break;
+        }
+    if (note < 0) return;
+    if (drumRow >= 0 && kitLoaded && kit != nullptr && (size_t) drumRow < rowsNow.size())
+    {
+        // a drum's row (the drums learn first): the note rule clears the other drum rows when the drums' loop sets it
+        const int drum = rowsNow[(size_t) drumRow].drum;
+        clearCymbalNotes(ch, note, -1);
+        if (drumChannels[(size_t) drum].load() != ch)
+            for (size_t r = 0; r < rowsNow.size(); ++r)
+                if (rowsNow[r].drum == drum && (int) r != drumRow)
+                    if (const int other = rowNote(r).load(); other >= 0) clearCymbalNotes(ch, other, -1);
+        return;
+    }
+    if (cym < 0) return;
+    // a kit cymbal's row: only when it takes note-ons this block (on, its preset built), as renderKitCymbal
+    auto& c = cymbals[(size_t) cym];
+    const int chosen = c.preset.load();
+    if (! c.on.load() || chosen < 0 || c.instrument->playingPreset() != chosen) return;
+    auto& nm = *c.noteMap;
+    const int slot = nm.midiLearnSlot(), set = notePreset(cym);
+    const bool moves = nm.midiChannel() != ch;
+    for (int t = 0; t < cymbalis::kNumSlots; ++t)
+        if (t != slot && nm.slotNote(set, t) == note) nm.setSlotNote(set, t, -1);
+    clearDrumNotes(ch, note);
+    clearCymbalNotes(ch, note, cym);
+    if (moves)
+        for (int t = 0; t < cymbalis::kNumSlots; ++t)
+            if (const int other = nm.slotNote(set, t); t != slot && other >= 0)
+            {
+                clearDrumNotes(ch, other);
+                clearCymbalNotes(ch, other, cym);
+            }
+}
+
+void TympanisProcessor::clearDrumNotes(int channel, int note) noexcept
+{
+    for (size_t r = 0; r < rowsNow.size(); ++r)
+        if (rowNote(r).load() == note && drumChannels[(size_t) rowsNow[r].drum].load() == channel)
+            rowNote(r).store(kNoteNone);
+}
+
+void TympanisProcessor::clearCymbalNotes(int channel, int note, int keepCymbal) noexcept
+{
+    for (size_t k = 0; k < cymbals.size(); ++k)
+    {
+        auto& nm = *cymbals[k].noteMap;
+        if ((int) k == keepCymbal || nm.midiChannel() != channel) continue;
+        const int set = notePreset((int) k);
+        for (int t = 0; t < cymbalis::kNumSlots; ++t)
+            if (nm.slotNote(set, t) == note) nm.setSlotNote(set, t, -1);
+    }
+}
+
 void TympanisProcessor::setRowNote(int row, int note)
 {
     if (note < 0) { rowNote((size_t) row).store(kNoteNone); return; }
@@ -1296,6 +1371,7 @@ void TympanisProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     // the kit's drums are being swapped (rebuildKit, between blocks): this block is silent
     std::unique_lock<std::recursive_mutex> lock(structureLock, std::try_to_lock);
     if (! lock.owns_lock()) return;
+    claimLearnedNote(midi); // a learn's note replaces what played it (before anything plays)
     if (kitLoaded && kit != nullptr) renderDrums(buffer, midi);
     // then the kit cymbals, one after another on this thread, added to the drums
     renderCymbals(buffer, midi, n);
