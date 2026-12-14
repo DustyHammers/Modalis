@@ -1181,11 +1181,17 @@ void cymbalChecks()
             q.play({ { 10, sn, 100 } }, 2048, blk, 10);
             const bool crashTook = sn >= 0 && q.p->getKitCymbalNote(kAzCrash, kEdge) == sn && q.p->getRowNote(snareHead) == kNoteNone
                                    && cymbalHits(q, kAzCrash).size() == 1;
-            q.p->setKitCymbalOn(kAzCrash, false);
-            q.play({}, 16384, blk, 10); // it fades out and goes idle
-            const auto alone = q.play({ { 10, sn, 127 } }, 4096, blk, 10);
-            check(crashTook && allZero(alone), "learn replaces: a kit cymbal row learned onto a drum's note (the Snare's head) takes it; the drum's row "
-                                               "loses it and no drum plays the note");
+            // the note again: the crash plays it, no drum does (counted by the drums' hit events, not by silence: the
+            // crash's own ring is in the output)
+            TympanisProcessor::HitEvent he {};
+            while (q.p->popHit(he)) {}
+            q.play({ { 10, sn, 127 } }, 4096, blk, 10);
+            int drumHits = 0;
+            while (q.p->popHit(he)) ++drumHits;
+            const auto again = cymbalHits(q, kAzCrash);
+            check(crashTook && drumHits == 0 && again.size() == 1 && again[0].slot == kEdge,
+                  "learn replaces: a kit cymbal row learned onto a drum's note (the Snare's head) takes it; the drum's row loses it, and the note "
+                  "plays the crash, no drum");
         }
         h.p->startKitCymbalLearn(kAzCrash, kEdge);
         h.play({ { 10, 38, 100 } }, 2048, blk, 10);
