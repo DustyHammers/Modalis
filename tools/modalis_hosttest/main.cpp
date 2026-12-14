@@ -1915,7 +1915,7 @@ void cymbalTabChecks()
         {
             int y = 0;
             bool first = true;
-            for (int t = 0; t < 3; ++t)
+            for (int t = 0; t < (int) kCymbalTypes.size(); ++t)
             {
                 bool any = false;
                 for (int q = 0; q < cymbalis::kNumPresets; ++q) any = any || (int) cymbalType(q) == t;
@@ -1930,11 +1930,27 @@ void cymbalTabChecks()
             }
             listH = y + 26;
         }
-        int nRides = 0, nCrashes = 0, nHats = 0;
+        int nRides = 0, nCrashes = 0, nHats = 0, nMulti = 0;
         for (int q = 0; q < cymbalis::kNumPresets; ++q)
-            (cymbalType(q) == CymbalType::ride ? nRides : cymbalType(q) == CymbalType::crash ? nCrashes : nHats)++;
-        check(nRides == 6 && nCrashes == 2 && nHats == 1 && cymbalType(kSwish) == CymbalType::ride && listH == 383,
-              "the types: six rides (the SWISH a ride), two crashes, one hi-hat; the list 383 tall as the mockup");
+            (cymbalType(q) == CymbalType::ride ? nRides : cymbalType(q) == CymbalType::crash ? nCrashes : cymbalType(q) == CymbalType::hiHats ? nHats : nMulti)++;
+        check(nRides == 6 && nCrashes == 2 && nHats == 1 && nMulti == 1 && cymbalType(kSwish) == CymbalType::ride
+                  && cymbalType(cymbalPresetIndex("primal_stack")) == CymbalType::multi && listH == 443,
+              "the types: six rides (the SWISH a ride), two crashes, one hi-hat, one MULTI (PRIMAL STACK); the list 443 tall (the mockup's 383 and MULTI)");
+        // the kit builder's SELECTED list (Kris, 2026-12-13): a stack takes a ride's or a crash's place, never the hats'
+        {
+            bool ok = true;
+            for (int a = 0; a < (int) kCymbalTypes.size(); ++a)
+                for (int b = 0; b < (int) kCymbalTypes.size(); ++b)
+                {
+                    const auto from = (CymbalType) a, to = (CymbalType) b;
+                    const bool want = ! ((from == CymbalType::hiHats && to == CymbalType::multi) || (from == CymbalType::multi && to == CymbalType::hiHats));
+                    ok = ok && cymbalCanReplace(from, to) == want;
+                }
+            check(ok && cymbalCanReplace(CymbalType::ride, CymbalType::multi) && cymbalCanReplace(CymbalType::crash, CymbalType::multi)
+                      && cymbalCanReplace(CymbalType::multi, CymbalType::ride) && cymbalCanReplace(CymbalType::multi, CymbalType::crash)
+                      && ! cymbalCanReplace(CymbalType::hiHats, CymbalType::multi) && ! cymbalCanReplace(CymbalType::multi, CymbalType::hiHats),
+                  "the builder: MULTI takes a ride's or a crash's place and gives it back, never the hats' (SELECTED's list)");
+        }
         bool lists = true, chooses = true, greyed = true;
         juce::String bad;
         for (int k : { kNova, kAzCrash, kHatKit })
@@ -2054,6 +2070,28 @@ void kitCymbalChecks()
 {
     gCymbalisLayout = true;
     std::cout << "The KIT page's cymbals\n";
+    {
+        namespace wire = tympanis::ui::wire;
+        // 20" 13" 9" PRIMAL STACK (Cymbalis #115): its four pieces drawn bottom up, each hiding the pieces under it,
+        // the hardware on its bell; each row's hit on its own piece; its size its 20" china's
+        const int stackPreset = cymbalPresetIndex("primal_stack");
+        const auto& shape = *cymbalis::kPresets[(size_t) stackPreset].shape;
+        wire::KitCymbalWire w(wire::cymbalPositions()[0], stackPreset, wire::kitCamera());
+        wire::CymbalDrawing d;
+        w.draw(nullptr, 0, 0.0, 0.0, 0.0, d);
+        bool layers = d.more.size() == 3 && ! d.segments.empty() && ! d.segments2.empty() && d.clears.size() == 1;
+        for (const auto& l : d.more) layers = layers && ! l.segments.empty() && ! l.clears.empty();
+        check(w.stack() && ! w.hiHat() && d.hides.size() == 4 && layers && std::abs(wire::cymbalRadius(shape) - 10.0) < 1e-9,
+              "PRIMAL STACK on the KIT page: the china, both hats and the bell, each over the ones under it, the hardware last; 20\" across");
+        bool pieces = true;
+        for (int row = 0; row < 6; ++row)
+            pieces = pieces && (int) w.makeHit(0.5, 1.0, false, false, 0.0, 0.5, row).piece == shape.stackRows[(size_t) row].piece;
+        const auto edge = w.makeHit(0.0, 1.0, false, false, 0.0, 0.5, 1); // CHINA EDGE
+        wire::CymbalDrawing hit;
+        const bool moving = w.draw(&edge, 1, 100.0, 0.0, 0.0, hit);
+        check(pieces && edge.piece == 3 && moving && hit.flashes.size() == 1,
+              "PRIMAL STACK: each row strikes its own piece (CHINA on the china, HATS on the top hat, CHIME on the bell); a hit moves it and flashes");
+    }
     namespace wire = tympanis::ui::wire;
     using Content = tympanis::ui::Content;
     cymbalis::ui::CymbalView::setOpenGLAllowed(false);

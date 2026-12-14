@@ -107,7 +107,7 @@ foreach(key ${MODALIS_BAKE_KEYS})
     list(APPEND MODALIS_RESOURCES "${packed}")
 endforeach()
 
-# The cymbals' presets: Cymbalis's nine JSON bakes, from the submodule, packed by Cymbalis's own
+# The cymbals' presets: Cymbalis's JSON bakes, from the submodule, packed by Cymbalis's own
 # packer (its tools/pack_bake and plugin/PackedBake.cpp, built here as Cymbalis builds it: a JUCE
 # console app, CymbalisPackBake) into the form Cymbalis embeds, which the instrument layer unpacks
 # (docs/BUILDS.md, "The cymbals' presets"). Never copies of the bakes. ModalisPackBake (above)
@@ -126,9 +126,11 @@ target_link_libraries(CymbalisPackBake
 )
 
 # Cymbalis's presets (its kPresets, shared/cymbal/SlotTable.h; modalis_hosttest checks every one
-# loads). Their packed names (nova_ride.bake.pack, ...) sit beside the drums' in the binary data,
-# so none may be a drum's.
-set(MODALIS_CYMBAL_PRESETS nova_ride stine_flat_ride hammered_thin_ride swish raven paperthin azcrash crash18 hihat)
+# loads): one bake each, and a preset made of parts one bake per part (Cymbalis's partBakeFile: 20" 13"
+# 9" PRIMAL STACK's five, Cymbalis #115), the list Cymbalis's own CMakeLists.txt packs. Their packed
+# names (nova_ride.bake.pack, ...) sit beside the drums' in the binary data, so none may be a drum's.
+set(MODALIS_CYMBAL_PRESETS nova_ride stine_flat_ride hammered_thin_ride swish raven paperthin azcrash crash18 hihat
+    primal_stack_china_tip primal_stack_china_edge primal_stack_hats_tip primal_stack_hats_edge primal_stack_chime)
 foreach(preset ${MODALIS_CYMBAL_PRESETS})
     if(preset IN_LIST MODALIS_BAKE_KEYS)
         message(FATAL_ERROR "Cymbalis preset ${preset} has a drum's packed name (${preset}.bake.pack)")

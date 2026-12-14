@@ -78,8 +78,11 @@ bool kitCymbalPedal (int kitCymbal, HiHatPedalPlace& out);
 // ---- The drawing
 
 // A preset's wireframe geometry (Cymbalis's), built the first time it is asked for and kept
-// (message thread only): its cymbal, and the hi-hat's bottom cymbal (shape->lower).
+// (message thread only): its cymbal, and the hi-hat's bottom cymbal (shape->lower[0]).
 std::shared_ptr<const cymbalis::ui::wire::Geometry> cymbalGeometry (const cymbalis::ui::CymbalShape& shape);
+// A preset's radius on its stand, inches: its shape's, or a stack's largest piece's (20" 13" 9" PRIMAL
+// STACK: its 20" china, under its 9" bell, the preset's shape).
+double cymbalRadius (const cymbalis::ui::CymbalShape& shape);
 
 // A cymbal in the kit as it looks at one moment: what it hides behind it, its lines in two groups
 // with what its hardware (and the hi-hat's top cymbal) hides between them, its outline for clicks,
@@ -90,6 +93,15 @@ struct CymbalDrawing
     std::vector<Segment> segments;       // its mesh and surface lines (the hats: the bottom cymbal's)
     std::vector<std::vector<Pt>> clears; // darkened 0.92 after them: the hardware's solids (the hats: the top cymbal's outline too)
     std::vector<Segment> segments2;      // after the clears: the hardware (the hats: the top cymbal, its clutch and rod)
+    // A stack (PRIMAL STACK): its pieces bottom up, the china in segments, the bottom hat after the
+    // clears (its outline) in segments2, then each further piece as one more layer: what it hides
+    // (darkened 0.92: its outline; last, the hardware's solids), then its lines.
+    struct Layer
+    {
+        std::vector<std::vector<Pt>> clears;
+        std::vector<Segment> segments;
+    };
+    std::vector<Layer> more;
     std::vector<Pt> silhouette;          // the outline, convex: a click inside selects it
     std::vector<HeadMesh::Flash> flashes; // added after the bloom
     float x0 = 0, y0 = 0, x1 = 0, y1 = 0; // the lines' bounds, design units
@@ -112,13 +124,17 @@ public:
 
     int preset() const noexcept { return presetIndex; }
     bool hiHat() const noexcept { return lower != nullptr; }
+    bool stack() const noexcept { return ! pieces.empty(); }
     double depth() const noexcept { return depthInOrder; }
     const cymbalis::ui::wire::Geometry& geometry() const noexcept { return *top; }
 
     // A hit as Cymbalis's page makes it from a hit event (HitTracker): its position (0 edge, 0.5
     // bow, 1 bell), velocity, stick and rim strike, at angle 45 degrees +- 12 at random (`random01`
     // in 0..1), 4 to 5 o'clock on the cymbal.
-    cymbalis::ui::wire::Hit makeHit (double position, double velocity, bool shoulder, bool rim, double startMs, double random01) const;
+    // A stack (its rows struck on their own pieces, CymbalShape::stackRows): the row's piece at the
+    // row's radius, as a bow or an edge hit, with the row's wobble of the whole stack (Cymbalis's
+    // HitDisplay); `position` and `rim` unused there.
+    cymbalis::ui::wire::Hit makeHit (double position, double velocity, bool shoulder, bool rim, double startMs, double random01, int row = 0) const;
 
     // The cymbal at nowMs with these hits (the hats: open by `opening`, 0..1); sel 1: 35 % brighter
     // (selected on the KIT page). Returns whether a hit still moves it.
@@ -138,7 +154,13 @@ public:
     double ringGap() const noexcept { return topGaps.ring; }
     double spokeGap() const noexcept { return topGaps.spoke; }
     // The mesh's lines drawn (the 1-unit and 2-unit lines, both cymbals of the hats), for the tools.
-    size_t meshSegments() const noexcept { return topMesh.segments.size() + lowerMesh.segments.size(); }
+    size_t meshSegments() const noexcept
+    {
+        size_t n = topMesh.segments.size() + lowerMesh.segments.size();
+        for (const auto& p : pieces)
+            n += p.mesh.segments.size();
+        return n;
+    }
 
 private:
     int presetIndex;
@@ -150,6 +172,13 @@ private:
         double R;
         V3 world (double X, double Y, double Z) const { return C + R * (X * ex + Y * ey + Z * ez); }
     } place;
+    // A piece of a stack at its own radius (its geometry's units are fractions of its R).
+    Place placeOf (const cymbalis::ui::wire::Geometry& g) const
+    {
+        auto p = place;
+        p.R = g.shape.R;
+        return p;
+    }
     double depthInOrder = 0;
     double pxPerR = 1;       // design units per cymbal radius on screen, across
     cymbalis::ui::wire::Frame frame, lowerFrame;
@@ -176,11 +205,24 @@ private:
     };
     Detail topDetail, lowerDetail;
     Gaps topGaps, lowerGaps;
+    // A stack's pieces under its top piece (CymbalShape::lower: the nearest first; PRIMAL STACK the
+    // top hat, the bottom hat, the china), each at its height (CymbalShape::z), moved by every hit.
+    struct Piece
+    {
+        std::shared_ptr<const cymbalis::ui::wire::Geometry> geo;
+        cymbalis::ui::wire::Frame frame;
+        std::vector<float> disp;
+        Mesh mesh;
+        Detail detail;
+        Gaps gaps;
+    };
+    std::vector<Piece> pieces;
 
     static Mesh meshFor (const cymbalis::ui::wire::Geometry& g, Detail detail);
     Gaps gapsOf (const cymbalis::ui::wire::Geometry& g) const;
     void addLines (const cymbalis::ui::wire::Geometry& g, const Mesh& mesh, const cymbalis::ui::wire::Frame& f, std::vector<Segment>& out);
     std::vector<Pt> rimOutline (const cymbalis::ui::wire::Geometry& g, const cymbalis::ui::wire::Frame& f) const;
+    bool drawStack (const cymbalis::ui::wire::Hit* hits, int numHits, double nowMs, double sel, CymbalDrawing& out);
 };
 
 // The hi-hat's pedal (in the bass drum pedal's style, addKickPedal's parts and sizes): the base
