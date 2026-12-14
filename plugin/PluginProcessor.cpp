@@ -155,7 +155,7 @@ void TympanisProcessor::makeSlotSettings(size_t d)
             drumSettings.add(std::make_unique<SettingBool>(juce::ParameterID { pid(d, "snares"), 1 }, name + " Snares", true,
                 juce::AudioParameterBoolAttributes().withStringFromValueFunction([](bool on, int) { return juce::String(on ? "On" : "Off"); })));
         // Snare Wood Hoops (Kris, 2026-11-28, mockups 75-78, render 79 D): die-cast (default) or
-        // maple wood hoops; the Snare only, at STANDARD (the piccolo has die-cast hoops). Wood: its
+        // maple wood hoops; the Snare only (the piccolo has die-cast hoops). Wood: its
         // cross stick strikes the wood (Drum::setWoodHoops)
         if (typeKey(slots[d]) == "snare1")
             drumSettings.add(std::make_unique<SettingBool>(juce::ParameterID { pid(d, "hoops"), 1 }, name + " Wood Hoops", false,
@@ -197,14 +197,11 @@ void TympanisProcessor::makeSlotSettings(size_t d)
         // Size: the shell's depth (Kris, 2026-11-25), -4 .. +2" in 1" steps (the floor toms -6 .. 0,
         // Kris 2026-11-28); it plays on Toms 1-4 and the floor toms
         // only (on the other drums it stays, greyed out in the editor, and changes nothing)
-        // The Snare's Size is its size switch instead (Kris, 2026-11-28, mockup 91): STANDARD, 14 x 6.5"
-        // (the default, as before) or PICCOLO, 14 x 3": which pair of models a new hit plays
+        // The snares don't resize (Kris, 2026-12-13: the piccolo a drum of its own; until then the Snare's Size
+        // was a STANDARD / PICCOLO switch): theirs stays, hidden in the editor, and changes nothing
         const float dp = (float) slots[d].depthIn;
-        if (slots[d].enginePic >= 0)
-            drumSettings.add(std::make_unique<SettingBool>(juce::ParameterID { pid(d, "size"), 1 }, name + " Size", false,
-                juce::AudioParameterBoolAttributes().withStringFromValueFunction([](bool pic, int) { return juce::String(pic ? "Piccolo" : "Standard"); })));
         // the bass drums' Size: the head's diameter, 22" (the default, as recorded) or 18" (Kris, 2026-12-06)
-        else if (! slots[d].strikePos)
+        if (! slots[d].strikePos)
             drumSettings.add(std::make_unique<SettingBool>(juce::ParameterID { pid(d, "size"), 1 }, name + " Size", false,
                 juce::AudioParameterBoolAttributes().withStringFromValueFunction([](bool small, int) { return juce::String(small ? "18\"" : "22\""); })));
         else
@@ -281,8 +278,6 @@ TympanisProcessor::TympanisProcessor()
             if (std::string(kEngineDrums[(size_t) info.engine].key) != info.key
                 || std::abs(kEngineDrums[(size_t) info.engine].sizeIn - info.sizeIn) > 1e-9)
                 throw std::runtime_error("KitMap.h: drum and engine drum differ for " + std::string(info.key));
-            if (info.enginePic >= 0 && (info.enginePicOff < 0 || std::abs(kEngineDrums[(size_t) info.enginePic].sizeIn - info.sizeIn) > 1e-9))
-                throw std::runtime_error("KitMap.h: the piccolo's engine drums for " + std::string(info.key));
         }
         defaultSlots();
         rebuildKit();
@@ -335,29 +330,29 @@ void TympanisProcessor::bindSlot(size_t d)
     p.hoops = drumSettings.raw(pid(d, "hoops"));   // null but on the Snare
     p.heads = hasHeadChoice(slots[d]) ? drumSettings.raw(pid(d, "heads")) : nullptr;
     p.beaterType = slots[d].strikePos ? nullptr : drumSettings.raw(pid(d, "beater"));
-    // the Size switch's state is the slot's drum's: a drum put where the Snare was at PICCOLO starts at Standard,
-    // where a bass drum was at 18" at 22" (applyParameters sets them again from Size; Kris, 2026-12-12: REAPER
-    // crashed in Drum::strike, the new drum's hits taking the piccolo's engine, which it doesn't have)
-    p.piccolo = p.kick18 = false;
+    // the Size switch's state is the slot's drum's: a drum put where a bass drum was at 18" starts at 22"
+    // (applyParameters sets it again from Size; Kris, 2026-12-12: REAPER crashed in Drum::strike when a drum
+    // put in the Snare's slot took the Snare's former piccolo state)
+    p.kick18 = false;
 }
 
 // The engine kit's fixed settings for the kit's drums (each drum's engine drums by its info).
 void TympanisProcessor::configureKit(Kit& kk)
 {
     kk.setWireTone(true);   // the wires coloured by the drum that rattles them (render 99 E)
-    // the piccolo rings along with the kit at the Standard's level (Kris, 2026-11-29: it was
+    // the piccolo rings along with the kit at the Snare's level (Kris, 2026-11-29: it was
     // 4 dB louder, its head and its darker wires)
     for (const auto& info : activeDrums())
-        if (info.enginePic >= 0)
+        if (typeKey(info) == "snarepic")
         {
-            kk.setSymRing(info.enginePic, Kit::kPiccoloSymRing);
-            kk.setSymRing(info.enginePicOff, Kit::kPiccoloSymRing);
+            kk.setSymRing(info.engine, Kit::kPiccoloSymRing);
+            kk.setSymRing(info.engineOff, Kit::kPiccoloSymRing);
         }
     // a drum's models ring along with the rest of the kit, not with each other (Kris, 2026-11-30:
     // the Snare struck alone was ringing along with itself through its wires-off model)
     for (const auto& info : activeDrums())
     {
-        const int es[] = { info.engine, info.engineOff, info.enginePic, info.enginePicOff };
+        const int es[] = { info.engine, info.engineOff };
         for (const int e : es)
         {
             if (e < 0) continue;
@@ -368,17 +363,16 @@ void TympanisProcessor::configureKit(Kit& kk)
         }
     }
     // the snares' wires ring a little longer (Kris, 2026-11-30, render 89 A): the wires-on models
-    // of the Snare (both sizes) and the Popcorn Snare
+    // of the Snare, the piccolo and the Popcorn Snare
     for (const auto& info : activeDrums())
         if (info.engineOff >= 0)
         {
             kk.drum(info.engine).setWireSustain(Drum::kWireSustain);
-            if (info.enginePic >= 0) kk.drum(info.enginePic).setWireSustain(Drum::kWireSustain);
             // Wire Tension's loose end: each snare the same share of the way toward its own
             // wires-off sound as the Snare at kWireLooseDb (about 62 %; Kris, 2026-11-30: "same
             // thing" for the piccolo and the Popcorn Snare)
             if (typeKey(info) == "snare4") kk.drum(info.engine).setWireLooseDb(kWireLoosePopcornDb);
-            if (info.enginePic >= 0) kk.drum(info.enginePic).setWireLooseDb(kWireLoosePiccoloDb);
+            if (typeKey(info) == "snarepic") kk.drum(info.engine).setWireLooseDb(kWireLoosePiccoloDb);
         }
     // stray long rings evened out (Kris, 2026-11-30; the models as recorded, the plugin's playing):
     for (const auto& info : activeDrums())
@@ -394,9 +388,9 @@ void TympanisProcessor::configureKit(Kit& kk)
         //    on a head hit) at most 0.4 s;
         //  - its second rim shot layer, recorded an octave's tilt brighter than the rest, evened
         //    to its neighbours' balance (400-800 Hz +7.5 dB, 800-1300 Hz -5 dB; the same level)
-        if (info.enginePic >= 0)
+        if (typeKey(info) == "snarepic")
         {
-            Drum& pd = kk.drum(info.enginePic);
+            Drum& pd = kk.drum(info.engine);
             pd.setGlideAmt(0.0);
             pd.setEvenFundamental(true, 1.10);
             for (const Art a : { Art::Head, Art::Rim })
@@ -441,8 +435,6 @@ void TympanisProcessor::configureKit(Kit& kk)
     {
         if (info.engineOff >= 0)
             kk.drum(info.engine).setWireShares(wireShares(kitData->drums[(size_t) kk.modelOf(info.engine)], kitData->drums[(size_t) kk.modelOf(info.engineOff)]));
-        if (info.enginePic >= 0)
-            kk.drum(info.enginePic).setWireShares(wireShares(kitData->drums[(size_t) kk.modelOf(info.enginePic)], kitData->drums[(size_t) kk.modelOf(info.enginePicOff)]));
         // the copper snare: its own smooth range, tight 1 .. nearly wires off (Kris, 2026-12-13)
         if (info.engineOff >= 0 && typeKey(info) == "snarecu")
         {
@@ -567,8 +559,8 @@ int TympanisProcessor::freeNote(int channel) const
     return kNoteNone;
 }
 
-// The engine kit for the slots: each active slot's models (one, or the snares' wires-on and -off
-// and the piccolo's pair), listed so that the default kit's are the baked models in their order
+// The engine kit for the slots: each active slot's models (one, or the snares' wires-on and -off),
+// listed so that the default kit's are the baked models in their order
 // (instance i = model i: the kit as before, bit for bit); a model a second time is added after, with
 // a salt of its own. Its fixed settings (configureKit), the rows, then the swap: the audio thread
 // takes the new kit, rows and slot infos at the start of a block (structureLock), every setting
@@ -583,8 +575,8 @@ void TympanisProcessor::rebuildKit()
         {
             const DrumInfo* type = findDrumType(typeKey(slots[d]));
             const DrumInfo& t = type != nullptr ? *type : slots[d];
-            const int ms[4] = { t.engine, t.engineOff, t.enginePic, t.enginePicOff };
-            for (int w = 0; w < 4; ++w)
+            const int ms[2] = { t.engine, t.engineOff };
+            for (int w = 0; w < 2; ++w)
                 if (ms[w] >= 0) uses.push_back({ d, w, ms[w] });
         }
     std::vector<Kit::Instance> instances;
@@ -608,11 +600,11 @@ void TympanisProcessor::rebuildKit()
     // the slots' infos with their engine drums, and the rows
     auto newSlots = slots;
     for (size_t d = 0; d < (size_t) kMaxDrums; ++d)
-        newSlots[d].engine = newSlots[d].engineOff = newSlots[d].enginePic = newSlots[d].enginePicOff = -1;
+        newSlots[d].engine = newSlots[d].engineOff = -1;
     for (size_t u = 0; u < uses.size(); ++u)
     {
         auto& info = newSlots[uses[u].slot];
-        (uses[u].which == 0 ? info.engine : uses[u].which == 1 ? info.engineOff : uses[u].which == 2 ? info.enginePic : info.enginePicOff) = instanceOf[u];
+        (uses[u].which == 0 ? info.engine : info.engineOff) = instanceOf[u];
     }
     std::vector<NoteRow> newRows;
     std::deque<std::string> newText;
@@ -674,7 +666,7 @@ void TympanisProcessor::rebuildKit()
         for (auto& p : drumParams)
         {
             for (float& v : p.last) v = std::numeric_limits<float>::quiet_NaN();
-            p.piccolo = p.kick18 = false;   // as applied to the old engines: Size applies them again
+            p.kick18 = false;   // as applied to the old engines: Size applies it again
         }
         lastBuzz = -1;
         if (preparedRate > 0)
@@ -850,7 +842,7 @@ void TympanisProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     for (auto& p : drumParams)
     {
         for (float& v : p.last) v = std::numeric_limits<float>::quiet_NaN();
-        p.piccolo = p.kick18 = false;   // as applied to the old engines: Size applies them again
+        p.kick18 = false;   // as applied to the old engines: Size applies it again
     }
     applyParameters();
     kit->snapGains();     // start at the set levels, no ramp from unity
@@ -868,7 +860,7 @@ void TympanisProcessor::applyRowTrims(Kit& kk, int d, double shell)
             static const char* const suffix[] = { "", "_rim", "_side" };
             const std::string typeRow = std::string(typeKey(info)) + suffix[(int) r.art];
             const double g = std::pow(10.0, rowTrimDb(typeRow.c_str(), shell) / 20.0);
-            for (const int e : { info.engine, info.engineOff, info.enginePic, info.enginePicOff })
+            for (const int e : { info.engine, info.engineOff })
                 if (e >= 0) kk.drum(e).setArtTrim(r.art, g);
         }
 }
@@ -880,8 +872,8 @@ void TympanisProcessor::applyParameters()
     {
         auto& p = drumParams[d];
         // the drum's engine drums: one, or the wires-on and wires-off models, which share every
-        // setting (Kris, 2026-11-26); the Snare's at both sizes (Kris, 2026-11-28)
-        const int engines[4] = { slots[d].engine, slots[d].engineOff, slots[d].enginePic, slots[d].enginePicOff };
+        // setting (Kris, 2026-11-26)
+        const int engines[2] = { slots[d].engine, slots[d].engineOff };
         auto each = [&](auto&& f) {
             for (const int e : engines)
                 if (e >= 0) f(kit->drum(e));
@@ -913,17 +905,7 @@ void TympanisProcessor::applyParameters()
         // (the shell's own modes follow it: Kit::setShellDepth)
         if (const float v = p.size->load(); changed(4, v))
         {
-            if (slots[d].enginePic >= 0)
-            {
-                // the Snare's size: new hits play that size's models, and only its models ring along
-                // with the kit (snare buzz); what rings keeps ringing
-                p.piccolo = v > 0.5f;
-                kit->setSymActive(slots[d].engine, ! p.piccolo);
-                kit->setSymActive(slots[d].engineOff, ! p.piccolo);
-                kit->setSymActive(slots[d].enginePic, p.piccolo);
-                kit->setSymActive(slots[d].enginePicOff, p.piccolo);
-            }
-            else if (! slots[d].strikePos)
+            if (! slots[d].strikePos)
             {
                 // a bass drum at 18" (Kris, 2026-12-06, render kick18_D): the prototype's diameter scale
                 // (every mode x 22/18, the same ring per cycle: a geometrically similar drum), less air
@@ -974,15 +956,14 @@ void TympanisProcessor::applyParameters()
             if (const float v = p.wire->load(); changed(5, v))
             {
                 kit->drum(slots[d].engine).setWireTension(v);
-                if (slots[d].enginePic >= 0) kit->drum(slots[d].enginePic).setWireTension(v);
             }
         // the Snares switch: off, the snare rings along with the kit at kWiresOffSym (its ring and
-        // buzz very low; Kris, 2026-11-29), at both sizes
+        // buzz very low; Kris, 2026-11-29)
         if (p.snares != nullptr)
             if (const float v = p.snares->load(); changed(8, v))
                 for (const int e : engines)
                     if (e >= 0) kit->setSymDrive(e, v > 0.5f ? 1.0 : Kit::kWiresOffSym);
-        // Snare Wood Hoops: the Standard's two models (their cross sticks strike the wood from the
+        // Snare Wood Hoops: the Snare's two models (their cross sticks strike the wood from the
         // next hit); the piccolo has die-cast hoops
         if (p.hoops != nullptr)
             if (const float v = p.hoops->load(); changed(7, v))
@@ -1385,10 +1366,9 @@ void TympanisProcessor::renderDrums(juce::AudioBuffer<float>& buffer, juce::Midi
                                                                                    : msg.getFloatVelocity();
                 const float s = dp.velSens->load();
                 const float v = kVelocityFloor + s * (played - kVelocityFloor);
-                // the Snares switch (and the Snare's Size) picks the model a new hit plays; what
-                // rings keeps ringing
+                // the Snares switch picks the model a new hit plays; what rings keeps ringing
                 const bool off = dp.snares != nullptr && dp.snares->load() < 0.5f;
-                const int e = dp.piccolo ? (off ? info.enginePicOff : info.enginePic) : (off ? info.engineOff : info.engine);
+                const int e = off ? info.engineOff : info.engine;
                 if (e < 0) break;                                             // no such model: nothing to play
                 if (dp.strike != nullptr && vt.strikeOn.load(std::memory_order_relaxed))
                     kit->drum(e).setStrikePos(juce::jlimit(0.0f, VelocityMap::kStrikeMax,
@@ -1803,11 +1783,10 @@ void TympanisProcessor::applyStateTree(const juce::ValueTree& root)
         setVelocityMap((int) d, maps[d]);
     if (state.isValid())
     {
-        // a session from before the Snare's Size switch (Kris, 2026-11-28) saved its depth in
-        // inches (6.5 .. 8.5 saved > 1): STANDARD, as it sounded; and before the bass drums' (Kris,
-        // 2026-12-06) their unused depth (18): 22", as they sounded
+        // a session from before the bass drums' Size switch (Kris, 2026-12-06) saved their unused depth (18):
+        // 22", as they sounded
         for (size_t d = 0; d < (size_t) kMaxDrums; ++d) if (slotActive[d])
-            if (slots[d].enginePic >= 0 || ! slots[d].strikePos)
+            if (! slots[d].strikePos)
                 if (auto ps = state.getChildWithProperty("id", pid(d, "size")); ps.isValid() && (float) ps.getProperty("value") > 1.0f)
                     ps.setProperty("value", 0.0f, nullptr);
         // the drums' settings (saved as host parameters were): each by its id, its default when the

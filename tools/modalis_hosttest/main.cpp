@@ -212,6 +212,13 @@ double clusterHz(const std::vector<float>& y, double sr, double lo, double hi)
 }
 // The drum a row plays (KitMap.h index).
 int rowDrum(const char* rowId) { return kRows[(size_t) rowIndex(rowId)].drum; }
+// The piccolo (a drum of its own since Kris, 2026-12-13: + ADD's PICCOLO SNARE) put in the Snare's slot: the slot
+// keeps its key ("snare1"), so its settings and rows (snare1, snare1_rim, snare1_side) are the piccolo's
+void piccoloInSnareSlot(Host& h)
+{
+    if (! h.p->replaceDrum(rowDrum("snare1"), "snarepic")) { std::cout << "  FAIL  the piccolo into the Snare's slot\n"; ++failures; }
+    h.play({}, 512, 256);
+}
 
 double peak(const std::vector<float>& x, size_t a = 0, size_t b = SIZE_MAX)
 {
@@ -339,13 +346,13 @@ void reportDifference(TympanisProcessor& a, TympanisProcessor& b, const std::vec
 
 void kitSlotChecks()
 {
-    // a drum put in the Snare's slot while the Snare is at PICCOLO (Kris, 2026-12-12: REAPER crashed in Drum::strike):
-    // the slot's "piccolo" flag stayed set, so the new drum's hits played the piccolo's engine, which it doesn't have
+    // a drum put in the Snare's slot after the piccolo was there (Kris, 2026-12-12: REAPER crashed in Drum::strike
+    // when the Snare's PICCOLO state outlived it, its hits taking an engine the new drum doesn't have)
     {
         Host h(44100, 256);
         auto& p = *h.p;
-        p.parameter("snare1_size")->setValueNotifyingHost(1.0f);           // PICCOLO
-        h.play({ { 10, 38, 100 } }, 4410, 256);                             // applied
+        piccoloInSnareSlot(h);
+        h.play({ { 10, 38, 100 } }, 4410, 256);                             // the piccolo played
         const int sn = rowDrum("snare1");
         const bool replaced = p.replaceDrum(sn, "roto12");
         int head = -1;
@@ -354,7 +361,7 @@ void kitSlotChecks()
         if (head >= 0 && p.getRowNote(head) == tympanis::kNoteNone) p.setRowNote(head, 38);
         const auto y = head >= 0 ? h.play({ { 10, p.getRowNote(head), 110 } }, 22050, 256) : std::vector<float>();
         check(replaced && head >= 0 && finite(y) && peak(y) > 0.01,
-              "a 12\" roto-tom in the Snare's slot after the Snare was at PICCOLO plays (no piccolo engine taken)");
+              "a 12\" roto-tom in the Snare's slot after the piccolo was there plays (no piccolo engine taken)");
     }
     // every drum type into the Snare's, Kick 1's, Tom 1's and Floor Tom 1's slots, each first set off its defaults
     // (every Size, Snares, Heads, Hoops and Beater switch on, a velocity map with a rim shot threshold), then every
@@ -2292,7 +2299,7 @@ int runChecks()
         Host h(44100, 256);
         check(h.p->isKitLoaded(), "baked kit loads" + (h.p->isKitLoaded() ? juce::String() : ": " + h.p->getLoadError()));
         check(h.p->getParameters().size() == 2 && h.p->drumSettingList().size() == 171,
-              "2 host parameters (snare buzz, main volume); 171 drum settings, not the host's (15 x tune, lug detune, decay, size (the Snare's Standard / Piccolo), shell resonance, level, pan, velocity sensitivity; 13 x strike position, hit variation; 10 x heads; 2 x beater height, beater; "
+              "2 host parameters (snare buzz, main volume); 171 drum settings, not the host's (15 x tune, lug detune, decay, size, shell resonance, level, pan, velocity sensitivity; 13 x strike position, hit variation; 10 x heads; 2 x beater height, beater; "
               "2 x snares on/off, wire tension; 7 x wood hoops (the Snare, the toms)): "
                   + juce::String(h.p->getParameters().size()) + ", " + juce::String((int) h.p->drumSettingList().size()));
         check(h.p->parameter("kick1_strike_pos") == nullptr && h.p->parameter("tom1_strike_pos") != nullptr,
@@ -2812,34 +2819,36 @@ int runChecks()
         check(offDb < -15.0, "the Snare's wires off: it rings along with the kit " + juce::String(-offDb, 1) + " dB lower");
     }
     {
-        // The Snare's Size (Kris, 2026-11-28): STANDARD (default, as before) or PICCOLO, Snare 3 and its
-        // derived wires-off model; one main snare or the other, never both
+        // The piccolo, a drum of its own (Kris, 2026-12-13): + ADD's PICCOLO SNARE (Snare 3 and its derived wires-off
+        // model), not in the default kit; the Snare has no Size switch (neither snare resizes); the piccolo, die-cast hoops
         Host hs(44100, 256);
-        auto* sz = hs.p->parameter("snare1_size");
-        check(sz != nullptr && dynamic_cast<juce::AudioParameterBool*>(sz) != nullptr && sz->getDefaultValue() < 0.5f
-                  && sz->getName(64) == "Snare Size" && sz->getText(0.0f, 64) == "Standard" && sz->getText(1.0f, 64) == "Piccolo",
-              "the Snare's Size: Standard (default) / Piccolo");
-        auto play = [](bool pic, bool snaresOn, const char* row, int vel, float hoops = 0.0f) {
+        bool picDefault = false;
+        for (const auto& d : kDrums) picDefault = picDefault || std::string_view(d.key) == "snarepic";
+        const auto* pt = tympanis::findDrumType("snarepic");
+        check(pt != nullptr && ! picDefault && pt->engineOff >= 0 && ! pt->depth && juce::String(pt->name) == "Piccolo Snare"
+                  && dynamic_cast<juce::AudioParameterBool*>(hs.p->parameter("snare1_size")) == nullptr,
+              "the piccolo: its own drum type, not in the default kit; the Snare has no Size switch");
+        piccoloInSnareSlot(hs);
+        check(hs.p->parameter("snare1_hoops") == nullptr && hs.p->parameter("snare1_snares") != nullptr
+                  && hs.p->parameter("snare1_wire_tension") != nullptr,
+              "the piccolo: Snares and Wire Tension, no Wood Hoops (die-cast)");
+        auto play = [](bool pic, bool snaresOn, const char* row, int vel) {
             Host hh(44100, 256);
-            hh.set("snare1_size", pic ? 1.0f : 0.0f);
+            if (pic) piccoloInSnareSlot(hh);
             hh.set("snare1_snares", snaresOn ? 1.0f : 0.0f);
-            hh.set("snare1_hoops", hoops);
             return hh.play({ { 100, kRows[(size_t) rowIndex(row)].defaultNote, vel } }, 44100, 256);
         };
         for (const char* row : { "snare1", "snare1_rim", "snare1_side" })
         {
             const auto st = play(false, true, row, 110), pc = play(true, true, row, 110), pcOff = play(true, false, row, 110);
-            check(finite(pc) && peak(pc) > 0.01 && pc != st, juce::String(row) + " at Piccolo plays the piccolo (peak " + juce::String(peak(pc), 3) + ")");
+            check(finite(pc) && peak(pc) > 0.01 && pc != st, juce::String(row) + ": the piccolo plays (peak " + juce::String(peak(pc), 3) + ")");
             check(finite(pcOff) && peak(pcOff) > 0.01 && pcOff != pc && pcOff != play(false, false, row, 110),
-                  juce::String(row) + " at Piccolo with the snares off plays the piccolo's wires-off model");
+                  juce::String(row) + ": the piccolo with the snares off plays its wires-off model");
         }
-        check(play(true, true, "snare1_side", 100, 1.0f) == play(true, true, "snare1_side", 100, 0.0f)
-                  && play(true, true, "snare1_rim", 100, 1.0f) == play(true, true, "snare1_rim", 100, 0.0f),
-              "Wood Hoops changes nothing at Piccolo (die-cast hoops)");
         // the piccolo's wires: Wire Tension loose rings longer
         auto tail = [](float wt) {
             Host hh(44100, 256);
-            hh.set("snare1_size", 1.0f);
+            piccoloInSnareSlot(hh);
             hh.set("snare1_wire_tension", wt);
             const auto y = hh.play({ { 100, kRows[(size_t) rowIndex("snare1")].defaultNote, 110 } }, 44100, 256);
             double e = 0;
@@ -2867,7 +2876,7 @@ int runChecks()
             };
             auto wiresUnderTone = [&](const char* drum, bool piccolo, float wt, bool wiresOn) {
                 Host hh(44100, 256);
-                if (piccolo) hh.set("snare1_size", 1.0f);
+                if (piccolo) piccoloInSnareSlot(hh);
                 hh.set((juce::String(drum) + "_wire_tension").toRawUTF8(), wt);
                 hh.set((juce::String(drum) + "_snares").toRawUTF8(), wiresOn ? 1.0f : 0.0f);
                 const auto y = hh.play({ { 100, kRows[(size_t) rowIndex(drum)].defaultNote, 120 } }, 22050, 256);
@@ -2890,25 +2899,14 @@ int runChecks()
                                                        + juce::String(off, 1) + " off)");
             }
         }
-        // switching the size while a hit rings: it rings on (the switch picks the next hit's model)
-        Host ring(44100, 256), flip(44100, 256);
-        const int sn = kRows[(size_t) rowIndex("snare1")].defaultNote;
-        const auto yr = ring.play({ { 100, sn, 110 } }, 22050, 256);
-        const auto yf = flip.play({ { 100, sn, 110 } }, 22050, 256, 10, [&](int64_t s0) {
-            if (s0 == 2560) flip.set("snare1_size", 1.0f);
-        });
-        double er = 0, ef = 0;
-        for (size_t i = 4410; i < yr.size(); ++i) { er += (double) yr[i] * yr[i]; ef += (double) yf[i] * yf[i]; }
-        check(std::abs(10 * std::log10(ef / er)) < 0.5, "switching to Piccolo leaves a ringing Standard hit ringing ("
-                                                              + juce::String(10 * std::log10(ef / er), 2) + " dB)");
-        // the kit's snare buzz: only the chosen size's models ring along with another drum
+        // the kit's snare buzz: the piccolo in the Snare's slot rings along with another drum, as itself
         auto tomBuzz = [](bool pic) {
             Host hh(44100, 256);
-            hh.set("snare1_size", pic ? 1.0f : 0.0f);
+            if (pic) piccoloInSnareSlot(hh);
             hh.set("snare_buzz", 1.0f);
             return hh.play({ { 100, kRows[(size_t) rowIndex("tom3")].defaultNote, 120 } }, 44100, 256);
         };
-        check(tomBuzz(false) != tomBuzz(true), "the snare buzz: the chosen size's snare rings along with Tom 3");
+        check(tomBuzz(false) != tomBuzz(true), "the snare buzz: the piccolo, not the Snare, rings along with Tom 3 in the Snare's slot");
         // a drum's models ring along with the rest of the kit, not with each other (Kris, 2026-11-30):
         // the Snare struck alone, with the Popcorn Snare's wires off, gets nothing from Snare Buzz
         // (before, its wires-off model rang along with it, about -16 dB under the hit)
@@ -2961,22 +2959,23 @@ int runChecks()
             };
             auto hit = [](std::initializer_list<std::pair<const char*, float>> ps, const char* row, int vel, int len) {
                 Host hh(44100, 256);
+                piccoloInSnareSlot(hh);
                 for (const auto& [id, v] : ps) hh.set(id, v);
                 return hh.play({ { 100, kRows[(size_t) rowIndex(row)].defaultNote, vel } }, len, 256);
             };
             const double t0 = 100.0 / 44100.0;
-            const auto pl = hit({ { "snare1_size", 1.0f }, { "snare1_wire_tension", 1.0f } }, "snare1", 127, 44100);
+            const auto pl = hit({ { "snare1_wire_tension", 1.0f } }, "snare1", 127, 44100);
             const double c1 = centroid(pl, t0 + 0.1, t0 + 0.2, 190, 300, 2), c2 = centroid(pl, t0 + 0.4, t0 + 0.6, 190, 300, 2);
             const double drift = 12 * std::log2(c2 / c1);
             check(std::abs(drift) < 0.35, "the piccolo, loose wires: its fundamental holds its pitch (0.1-0.2 s to 0.4-0.6 s: "
                                               + juce::String(drift, 2) + " semitones)");
-            const auto pt = hit({ { "snare1_size", 1.0f } }, "snare1", 127, 44100);
+            const auto pt = hit({}, "snare1", 127, 44100);
             const double note = peakHz(pt, t0 + 0.15, t0 + 0.6, 600, 1000);
             check(note > 690 && note < 740, "the piccolo's hard hit rings out on its 706-725 Hz mode (" + juce::String(juce::roundToInt(note)) + " Hz)");
             double lo = 1e9, hi = 0, tailLo = 1e9, tailHi = 0;
             for (const int v : { 60, 75, 90, 105, 118, 127 })
             {
-                const auto r = hit({ { "snare1_size", 1.0f } }, "snare1_rim", v, 35280);
+                const auto r = hit({}, "snare1_rim", v, 35280);
                 const double c = centroid(r, t0 + 0.005, t0 + 0.15, 150, 2000, 10);
                 lo = std::min(lo, c); hi = std::max(hi, c);
                 const double tn = peakHz(r, t0 + 0.15, t0 + 0.6, 150, 1500);
@@ -2987,13 +2986,13 @@ int runChecks()
             check(tailLo > 690 && tailHi < 740, "the piccolo's rim shots ring out on the head's 706-725 Hz mode, not the fundamental ("
                                                     + juce::String(juce::roundToInt(tailLo)) + " .. " + juce::String(juce::roundToInt(tailHi)) + " Hz)");
         }
-        // the piccolo rings along at the Standard's level (Kris, 2026-11-29; kPiccoloSymRing): the
-        // Snare alone, every other drum but the octobans hit in turn driving it, within 1.5 dB over all
+        // the piccolo rings along at the Snare's level (Kris, 2026-11-29; kPiccoloSymRing): in the Snare's
+        // slot, alone, every other drum but the octobans hit in turn driving it, within 1.5 dB over all
         auto alongDb = [](bool pic) {
             Host hh(44100, 256);
+            if (pic) piccoloInSnareSlot(hh);
             for (const auto& d : kDrums)
                 if (juce::String(d.key) != "snare1") hh.set((juce::String(d.key) + "_level").toRawUTF8(), TympanisProcessor::kLevelMinDb);
-            hh.set("snare1_size", pic ? 1.0f : 0.0f);
             std::vector<std::tuple<int64_t, int, int>> ev;
             int64_t t = 100;
             for (const char* r : { "kick1", "kick2", "tom1", "tom2", "tom3", "tom4", "tom5", "tom6", "gong", "snare4" })
@@ -3007,23 +3006,7 @@ int runChecks()
             return 10 * std::log10(e + 1e-30);
         };
         const double picDb = alongDb(true) - alongDb(false);
-        check(std::abs(picDb) < 1.5, "the piccolo rings along with the kit at the Standard's level (" + juce::String(picDb, 1) + " dB)");
-        // a session from before the switch saved the Snare's depth in inches: it opens at Standard
-        Host so(44100, 256);
-        juce::MemoryBlock mb;
-        so.p->getStateInformation(mb);
-        auto xml = juce::AudioProcessor::getXmlFromBinary(mb.getData(), (int) mb.getSize());
-        bool edited = false;
-        if (xml != nullptr)
-            for (auto* e : xml->getChildIterator())
-                for (auto* prm : e->getChildIterator())
-                    if (prm->getStringAttribute("id") == "snare1_size") { prm->setAttribute("value", 6.5); edited = true; }
-        juce::MemoryBlock old;
-        if (xml != nullptr) juce::AudioProcessor::copyXmlToBinary(*xml, old);
-        Host sn2(44100, 256);
-        sn2.set("snare1_size", 1.0f);
-        sn2.p->setStateInformation(old.getData(), (int) old.getSize());
-        check(edited && sn2.p->parameter("snare1_size")->getValue() < 0.5f, "state: a Snare depth saved in inches opens at Standard");
+        check(std::abs(picDb) < 1.5, "the piccolo rings along with the kit at the Snare's level (" + juce::String(picDb, 1) + " dB)");
     }
     {
         // Heads and Beater (Kris, 2026-12-05): STANDARD and PLASTIC by default; CALFTONE darkens the
@@ -3702,7 +3685,7 @@ int runChecks()
         // default settings (4 hits a row, the model varies hit to hit; kRowTrims holds the 4 hot rows),
         // nor with every drum's Shell Resonance at 0.5, as heard in render 68 (kShellTrims follow it;
         // higher, as with Level up, the toms' heads can go over: Tom 1's to -1.4 dBFS at 1); the
-        // Snare's rows at PICCOLO too
+        // piccolo's rows too (in the Snare's slot)
         for (const float shellSet : { 0.0f, 0.5f })
         {
         double worst = 0;
@@ -3712,10 +3695,10 @@ int runChecks()
             for (const bool pic : { false, true })
             {
                 const auto& info = kDrums[(size_t) kRows[r].drum];
-                if (pic && info.enginePic < 0) continue;
+                if (pic && std::string_view(info.key) != "snare1") continue;
                 Host h(44100, 512);
+                if (pic) piccoloInSnareSlot(h);
                 if (shellSet > 0) h.set((juce::String(info.key) + "_shell").toRawUTF8(), shellSet);
-                if (pic) h.set((juce::String(info.key) + "_size").toRawUTF8(), 1.0f);
                 std::vector<std::tuple<int64_t, int, int>> ev;
                 for (int i = 0; i < 4; ++i) ev.push_back({ (int64_t) i * 44100, kRows[r].defaultNote, 127 });
                 const auto y = h.play(ev, 4 * 44100, 512);

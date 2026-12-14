@@ -123,7 +123,7 @@ private:
     // the TUNING rows the selected drum has (Kris, 2026-12-05: a row that does nothing on a drum is
     // left out, not greyed): the per-drum rows (kDrumTuneSpecs order), HOOPS, HEADS
     std::array<bool, 5> drumRowShown {};
-    bool hoopsShown = false, tomHoopsShown = false, headsShown = false, tuningPiccolo = false;
+    bool hoopsShown = false, tomHoopsShown = false, headsShown = false;
     std::array<bool, tympanis::kMaxDrums> shownKickSmall {};   // the bass drums' Size at 18", as drawn
     juce::Rectangle<int> knobLabelArea (int knob) const;
     void showPopup (std::unique_ptr<juce::Component> panel, juce::Rectangle<int> bounds, std::function<void()> onClose);
@@ -137,7 +137,6 @@ public:
 private:
     void resetParams (bool wholeKit);
     bool drumModified() const;
-    bool piccoloChosen (int drum) const;   // the Snare's SIZE at PICCOLO
     juce::String paramId (const char* suffix) const;
 
     void paintCommon (juce::Graphics& g);
@@ -298,7 +297,6 @@ private:
     std::unique_ptr<TuneRow> headsRow;           // HEADS, STANDARD / CALFTONE: last in every drum's section
     std::unique_ptr<TuneRow> tomHoopsRow;        // the toms' HOOPS, DIE-CAST / PURPLEHEART, above HEADS
     std::unique_ptr<TuneRow> beaterRow;          // a bass drum's BEATER, PLASTIC / FELT, under HEADS
-    std::unique_ptr<TuneRow> sizeSwitchRow;      // the Snare's SIZE switch, STANDARD / PICCOLO (enginePic)
     std::unique_ptr<TuneRow> kickSizeRow;        // a bass drum's SIZE switch, 22" / 18"
     std::array<std::unique_ptr<TuneRow>, 2> kitTuneRows;
     std::unique_ptr<FooterButton> resetDrumButton, resetAllButton;

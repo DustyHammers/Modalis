@@ -2547,6 +2547,8 @@ DrumLook typeLook (const std::string& type)
     if (type == "roto10") return { Kind::roto, 10, 4.9, 6 };
     if (type == "roto12") return { Kind::roto, 12, 4.9, 6 };
     if (type == "snarecu") return { Kind::snare, 14, 7, 10, 0, true };
+    // the piccolo (Kris, 2026-11-28; its own drum 2026-12-13): drawn 13" x 3" (Kris, 2026-12-13; its model, Snare 3's, plays as baked)
+    if (type == "snarepic") return { Kind::snare, 13, 3, 8 };
     return defaultLook (4);
 }
 
