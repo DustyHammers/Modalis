@@ -283,7 +283,7 @@ void WireView::setCymbalOpening (int kitCymbal, float opening)
         startTimerHz (30);
 }
 
-void WireView::strikeCymbal (int kitCymbal, float position, float velocity, bool shoulder, bool rim, double ageSeconds, double random01)
+void WireView::strikeCymbal (int kitCymbal, float position, float velocity, bool shoulder, bool rim, double ageSeconds, double random01, int row)
 {
     if (mode != Mode::kit)
         return;
@@ -299,7 +299,7 @@ void WireView::strikeCymbal (int kitCymbal, float position, float velocity, bool
         --slot.numHits;
     }
     slot.hits[(size_t) slot.numHits++] = slot.wire->makeHit (position, velocity, shoulder, rim, now - ageSeconds * 1000.0,
-                                                                random01 >= 0.0 ? random01 : random.nextDouble());
+                                                                random01 >= 0.0 ? random01 : random.nextDouble(), row);
     // the first hit drawn at once; while frames are being drawn, its cymbal's next one shows it
     if (! needsBuild && frame.isValid())
     {
@@ -509,6 +509,11 @@ void WireView::drawLayer (size_t i, double nowMs, LayerWork& work)
             c.draw (layerDrawing.segments, false);
             c.darken (layerDrawing.clears, 0.92f);
             c.draw (layerDrawing.segments2, false);
+            for (const auto& l : layerDrawing.more) // a stack's further pieces and its hardware
+            {
+                c.darken (l.clears, 0.92f);
+                c.draw (l.segments, false);
+            }
         });
         cv.bloom();
         for (const auto& f : layerDrawing.flashes)
@@ -829,6 +834,8 @@ std::vector<float> WireView::keepFor (size_t i, juce::Rectangle<int> b)
         {
             canvas.occlude (items[j].cymbal.hides, 0.93f, keep);
             canvas.occlude (items[j].cymbal.clears, 0.92f, keep);
+            for (const auto& l : items[j].cymbal.more)
+                canvas.occlude (l.clears, 0.92f, keep);
         }
     }
     return keep;
@@ -1036,6 +1043,8 @@ void WireView::build (float scale)
                 canvas.darken (it.cymbal.hides, 0.93f);
                 if (! wr.hiHat()) // the hats' top cymbal hides with its layer (it rises)
                     canvas.darken (it.cymbal.clears, 0.92f);
+                for (const auto& l : it.cymbal.more)
+                    canvas.darken (l.clears, 0.92f);
                 float x0, y0, x1, y1;
                 wr.reach (x0, y0, x1, y1);
                 it.box = pixelBox (x0, y0, x1, y1, 0.0f);

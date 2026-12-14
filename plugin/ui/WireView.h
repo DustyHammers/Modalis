@@ -108,7 +108,7 @@ public:
     // velocity, the stick, a rim strike): the cymbal moves and flashes as on Cymbalis's page.
     // random01: where round it lands (Cymbalis's 45 degrees give or take 12; 0.5: 45); -1: at random.
     void strikeCymbal (int kitCymbal, float position, float velocity, bool shoulder, bool rim, double ageSeconds = 0.0,
-                       double random01 = -1.0);
+                       double random01 = -1.0, int row = 0);
     // kit: the selected kit cymbal, drawn 35 % brighter if highlight (a cymbal clicked); -1: none.
     void setCymbal (int kitCymbal, bool highlight);
     // kit: a click on a kit cymbal drawn (0-based).

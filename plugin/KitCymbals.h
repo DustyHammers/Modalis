@@ -157,6 +157,13 @@ constexpr std::array<PresetTypeLine, cymbalis::kNumPresets> kPresetTypes { {
 } };
 
 // A preset's type (kPresetTypes; a preset with no line there is a ride).
+inline CymbalType cymbalType(int preset);
+// The kit builder's SELECTED list (Kris, 2026-12-13): any cymbal can take another's place, but a stack (MULTI) never
+// the hats' and the hats never a stack's.
+constexpr bool cymbalCanReplace(CymbalType from, CymbalType to)
+{
+    return ! ((from == CymbalType::hiHats && to == CymbalType::multi) || (from == CymbalType::multi && to == CymbalType::hiHats));
+}
 inline CymbalType cymbalType(int preset)
 {
     if (preset < 0 || preset >= cymbalis::kNumPresets) return CymbalType::ride;

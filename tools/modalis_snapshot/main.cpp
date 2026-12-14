@@ -284,6 +284,64 @@ int main (int argc, char** argv)
         return 0;
     }
 
+    // 20" 13" 9" PRIMAL STACK (Kris, 2026-12-13; the approved mockups): a kit file, then kit cymbal K (a stack)
+    // at rest and struck on four rows at 2x, the page at 1x, the edit mode, + ADD and the SELECTED lists of K,
+    // the 18" crash and the hats, the CYMBAL tab and its list (argv: primal-stack FILE K)
+    if (argc > 4 && juce::String (argv[2]) == "primal-stack")
+    {
+        const juce::File f = juce::File::getCurrentWorkingDirectory().getChildFile (argv[3]);
+        const int k = juce::String (argv[4]).getIntValue();
+        auto kitView = [] (TympanisEditor& e) -> tympanis::ui::WireView& { return e.content().kitViewForTest(); };
+        std::printf ("%s: %s\n", argv[3], processor.loadKitFile (f) ? "loaded" : "FAILED");
+        const auto stem = f.getFileNameWithoutExtension();
+        {
+            auto e = open (Content::kitPage, drumOf ("tom3"));
+            save (*e, dir.getChildFile (stem + "-page.png"));
+            save2x (*e, dir.getChildFile (stem + "-rest-2x.png"));
+        }
+        const char* rowNames[] { "china-tip", "china-edge", "hats-tip", "hats-edge", "chime-tip", "chime-edge" };
+        for (const int row : { 1, 3, 5, 0 })
+            for (const double age : { 0.10, 0.40 })
+            {
+                auto e = open (Content::kitPage, drumOf ("tom3"));
+                e->createComponentSnapshot (e->getLocalBounds(), true, 2.0f);
+                e->content().showKitCymbal (k, false);
+                kitView (*e).strikeCymbal (k, 0.0f, 1.0f, false, false, age, 0.5, row);
+                save2x (*e, dir.getChildFile (stem + "-" + rowNames[row] + "-" + juce::String (age, 2) + "-2x.png"));
+            }
+        for (const bool above : { false, true })
+        {
+            auto e = open (Content::kitPage, drumOf ("snare1"));
+            e->content().setEditingForTest (true, above);
+            save (*e, dir.getChildFile (stem + (above ? "-edit-above.png" : "-edit-behind.png")));
+        }
+        {
+            processor.setSelectedKitCymbal (k);
+            auto c = open (Content::cymbalPage, drumOf ("tom3"));
+            c->content().refresh();
+            save (*c, dir.getChildFile (stem + "-cymbal-tab.png"));
+            c->content().openCymbalMenuForTest();
+            save (*c, dir.getChildFile (stem + "-cymbal-tab-list.png"));
+        }
+        {
+            auto e = open (Content::kitPage, drumOf ("tom3"));
+            e->content().setEditingForTest (true, false);
+            e->content().openAddMenuForTest();
+            save (*e, dir.getChildFile (stem + "-add.png"));
+        }
+        for (const int sel : { k, 7, 8 })   // the stack, the 18" crash, the hats: their SELECTED lists
+        {
+            auto e = open (Content::kitPage, drumOf ("tom3"));
+            auto& c = e->content();
+            c.setEditingForTest (true, false);
+            c.showKitCymbal (sel, true);
+            c.refreshForTest();
+            c.openEditSelMenuForTest();
+            save (*e, dir.getChildFile (stem + "-selected-list-" + juce::String (sel + 1) + ".png"));
+        }
+        return 0;
+    }
+
     // The ABOVE offset's test kit (Kris, 2026-12-13): a few items from the default kit at their own places, at
     // well-spread heights (Kick 1, the Snare, Floor Tom 1, Tom 2, the hats with their pedal, the 16" crash,
     // the ride, the 18" crash), every one placed, the rest removed; saved as a kit file, and drawn in the edit

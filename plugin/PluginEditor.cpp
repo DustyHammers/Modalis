@@ -986,7 +986,7 @@ private:
     int hovered = -1;
 };
 
-// The CYMBAL list: every preset under its type (RIDES, CRASHES, HI HATS); only the kit cymbal's own
+// The CYMBAL list: every preset under its type (RIDES, CRASHES, HI HATS, MULTI); only the kit cymbal's own
 // type choosable. 348 wide (36 to 383 on the page).
 constexpr int kCymbalListWidth = 348;
 std::vector<GroupedList::Group> cymbalListGroups (int allowedType)
@@ -994,8 +994,6 @@ std::vector<GroupedList::Group> cymbalListGroups (int allowedType)
     std::vector<GroupedList::Group> groups;
     for (int t = 0; t < (int) kCymbalTypes.size(); ++t)
     {
-        if (t == (int) CymbalType::multi && allowedType != t)
-            continue; // MULTI: not offered until the kit builder's MULTI (Kris, 2026-12-13)
         GroupedList::Group g { kCymbalTypes[(size_t) t].plural, {}, t == allowedType };
         for (int pr = 0; pr < cymbalis::kNumPresets; ++pr)
             if ((int) cymbalType (pr) == t)
@@ -2641,7 +2639,7 @@ void Content::refresh()
                 kitHitCymbal = ce.kitCymbal;
                 // its drawing moves and flashes as on Cymbalis's page (one with a position)
                 kitView->strikeCymbal (ce.kitCymbal, ce.hit.position, ce.hit.velocity,
-                                       ce.hit.stick == (std::int8_t) cymbalis::Stick::shoulder, ce.hit.rim);
+                                       ce.hit.stick == (std::int8_t) cymbalis::Stick::shoulder, ce.hit.rim, 0.0, -1.0, ce.hit.slot);
             }
         }
         if (kitHitCymbal >= 0 && popup == nullptr && ! editing)
@@ -4230,7 +4228,7 @@ private:
         {
             const int pr = processor.isKitCymbalOn (q.kitCymbal) ? processor.getKitCymbalPreset (q.kitCymbal) : -1;
             if (pr >= 0 && cymbalis::kPresets[(size_t) pr].shape != nullptr)
-                out.push_back ({ q.kitCymbal, q.centre, cymbalis::kPresets[(size_t) pr].shape->R });
+                out.push_back ({ q.kitCymbal, q.centre, wire::cymbalRadius (*cymbalis::kPresets[(size_t) pr].shape) });
         }
         return out;
     }
@@ -4673,7 +4671,7 @@ EditTarget Content::targetOf (Sel s) const
         if (const int i = wire::positionOfKitCymbal (s.index); i >= 0 && pr >= 0 && processor.isKitCymbalOn (s.index) && cymbalis::kPresets[(size_t) pr].shape != nullptr)
         {
             const auto& q = wire::cymbalPositions()[(size_t) i];
-            t = { true, true, q.centre, wire::positionAxis (q), cymbalis::kPresets[(size_t) pr].shape->R };
+            t = { true, true, q.centre, wire::positionAxis (q), wire::cymbalRadius (*cymbalis::kPresets[(size_t) pr].shape) };
         }
     }
     else if (const int k = wire::kitItemForDrum (s.index); k >= 0 && processor.drumActive (s.index))
@@ -4711,7 +4709,7 @@ void Content::refreshEdit()
         if (const int i = wire::positionOfKitCymbal (kitShownCymbal); i >= 0 && pr >= 0 && cymbalis::kPresets[(size_t) pr].shape != nullptr)
         {
             const auto& q = wire::cymbalPositions()[(size_t) i];
-            t = { true, true, q.centre, wire::positionAxis (q), cymbalis::kPresets[(size_t) pr].shape->R };
+            t = { true, true, q.centre, wire::positionAxis (q), wire::cymbalRadius (*cymbalis::kPresets[(size_t) pr].shape) };
         }
     }
     else
@@ -4860,8 +4858,10 @@ void Content::openEditSelMenu()
     if (kitShownCymbal >= 0)
     {
         groups = cymbalListGroups (-1);
-        for (auto& g : groups) g.on = true;
         current = processor.getKitCymbalPreset (kitShownCymbal);
+        // MULTI (Kris, 2026-12-13): a stack takes a ride's or a crash's place, never the hats'
+        for (size_t t = 0; t < groups.size(); ++t)
+            groups[t].on = cymbalCanReplace (cymbalType (current), (CymbalType) t);
     }
     else
     {

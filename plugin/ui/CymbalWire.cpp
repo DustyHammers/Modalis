@@ -193,6 +193,16 @@ std::shared_ptr<const cw::Geometry> cymbalGeometry (const cymbalis::ui::CymbalSh
     return built.back();
 }
 
+double cymbalRadius (const cymbalis::ui::CymbalShape& shape)
+{
+    double r = shape.R;
+    if (shape.numLower > 1)
+        for (int k = 0; k < shape.numLower; ++k)
+            if (shape.lower[(size_t) k] != nullptr)
+                r = std::max (r, shape.lower[(size_t) k]->R);
+    return r;
+}
+
 namespace
 {
 // A mesh vertex's ring (its radius's index) and spoke (its angle's index).
@@ -274,9 +284,10 @@ KitCymbalWire::Gaps KitCymbalWire::gapsOf (const cw::Geometry& g) const
     std::vector<int> rows, cols;
     ringsAndSpokes (g, rows, cols);
     const bool dented = ! g.vertexRadial.empty();
+    const auto pl = placeOf (g);
     const auto radius = [&] (int row) { return dented ? g.fineR[(size_t) row] : g.rings[(size_t) row]; };
     const auto at = [&] (double r, double theta) {
-        return cam.project (place.world (r * std::cos (theta), r * std::sin (theta), g.restHeight (r)));
+        return cam.project (pl.world (r * std::cos (theta), r * std::sin (theta), g.restHeight (r) + g.shape.z));
     };
     const auto dist = [] (Pt a, Pt b) { return std::hypot ((double) (a.x - b.x), (double) (a.y - b.y)); };
     Gaps gaps;
@@ -313,8 +324,16 @@ bool KitCymbalWire::setDetail (double pxPerUnit)
         return Detail { stride (gp.ring), stride (gp.spoke) };
     };
     const Detail t = detailFor (topGaps), l = detailFor (lowerGaps);
+    bool piecesChanged = false;
+    for (auto& p : pieces)
+        if (const Detail d = detailFor (p.gaps); ! (d == p.detail))
+        {
+            p.detail = d;
+            p.mesh = meshFor (*p.geo, d);
+            piecesChanged = true;
+        }
     if (t == topDetail && (lower == nullptr || l == lowerDetail))
-        return false;
+        return piecesChanged;
     topDetail = t;
     topMesh = meshFor (*top, t);
     if (lower != nullptr)
@@ -332,13 +351,21 @@ KitCymbalWire::KitCymbalWire (const CymbalPosition& position, int preset, const 
     const auto& shape = *cymbalis::kPresets[(size_t) preset].shape;
     top = cymbalGeometry (shape);
     topMesh = meshFor (*top, topDetail);
-    // the hats' bottom cymbal (Cymbalis's lower[0]; a stack of pieces, PRIMAL STACK, is drawn as its top
-    // piece only until the KIT page draws stacks)
+    // the hats' bottom cymbal (Cymbalis's lower[0])
     if (shape.numLower == 1 && shape.lower[0] != nullptr)
     {
         lower = cymbalGeometry (*shape.lower[0]);
         lowerMesh = meshFor (*lower, lowerDetail);
     }
+    // a stack (PRIMAL STACK): its pieces under its top one, each at its own size and height
+    if (shape.numLower > 1)
+        for (int k = 0; k < shape.numLower; ++k)
+        {
+            Piece p;
+            p.geo = cymbalGeometry (*shape.lower[(size_t) k]);
+            p.mesh = meshFor (*p.geo, p.detail);
+            pieces.push_back (std::move (p));
+        }
 
     // its frame: the axis given, X across the view (as near the screen's right as it can be), Y
     // toward the viewer
@@ -354,6 +381,12 @@ KitCymbalWire::KitCymbalWire (const CymbalPosition& position, int preset, const 
     topGaps = gapsOf (*top);
     if (lower != nullptr)
         lowerGaps = gapsOf (*lower);
+    for (auto& p : pieces)
+    {
+        p.gaps = gapsOf (*p.geo);
+        p.frame.resize (*p.geo);
+        p.disp.assign ((size_t) p.geo->numVertices(), 0.0f);
+    }
 
     frame.resize (*top);
     disp.assign ((size_t) top->numVertices(), 0.0f);
@@ -380,8 +413,9 @@ KitCymbalWire::KitCymbalWire (const CymbalPosition& position, int preset, const 
         if (lower == nullptr)
             break;
     }
+    const double pxPerRMost = pxPerR * cymbalRadius (shape) / shape.R; // a stack's largest piece
     const auto flashReach = (float) (3.0 * 32.0 * 1.3 * pxPerR / top->camera.scale);
-    const auto margin = (float) (0.15 * pxPerR) + flashReach + 12.0f;
+    const auto margin = (float) (0.15 * pxPerRMost) + flashReach + 12.0f;
     rx0 -= margin;
     ry0 -= margin;
     rx1 += margin;
@@ -396,9 +430,24 @@ void KitCymbalWire::reach (float& x0, float& y0, float& x1, float& y1) const noe
     y1 = ry1;
 }
 
-cw::Hit KitCymbalWire::makeHit (double position, double velocity, bool shoulder, bool rim, double startMs, double random01) const
+cw::Hit KitCymbalWire::makeHit (double position, double velocity, bool shoulder, bool rim, double startMs, double random01, int row) const
 {
     const double angle = (45.0 + 24.0 * (random01 - 0.5)) * kDeg;
+    const auto& shape = top->shape;
+    if (shape.hasStackRows && row >= 0 && row < (int) shape.stackRows.size())
+    {
+        // as Cymbalis's HitDisplay: the row's own piece, at its radius, and the row's wobble of the stack
+        const auto& sr = shape.stackRows[(size_t) row];
+        const auto* g = sr.piece == 0 ? top.get() : (sr.piece - 1 < (int) pieces.size() ? pieces[(size_t) (sr.piece - 1)].geo.get() : nullptr);
+        if (g != nullptr)
+        {
+            auto h = cw::makeHitAt (*g, startMs, sr.radius, sr.edge, std::clamp (velocity, 0.0, 1.0), shoulder, angle);
+            h.piece = (std::uint8_t) sr.piece;
+            h.ownMotion = true;
+            h.motion = { sr.amplitude, sr.tau, sr.frequency, sr.spin };
+            return h;
+        }
+    }
     return cw::makeHit (*top, startMs, position, std::clamp (velocity, 0.0, 1.0), shoulder, angle, rim);
 }
 
@@ -407,7 +456,8 @@ void KitCymbalWire::addLines (const cw::Geometry& g, const Mesh& mesh, const cw:
 {
     // Cymbalis's widths (1 and 2 units on the mesh, the surface lines' own) at the cymbal's size here:
     // its radius is camera.scale units there, pxPerR here
-    const float u = (float) (pxPerR / g.camera.scale);
+    const auto pl = placeOf (g);
+    const float u = (float) (pxPerR * g.shape.R / place.R / g.camera.scale);
     const int nv = g.numVertices();
     at.resize ((size_t) nv);
     shade.resize ((size_t) nv);
@@ -420,7 +470,7 @@ void KitCymbalWire::addLines (const cw::Geometry& g, const Mesh& mesh, const cw:
         const double phi = g.vertexTheta[(size_t) x] + phiSpin;
         const double X = r * std::cos (phi), Y = r * std::sin (phi);
         const double Z = f.height[(size_t) x] + f.lift - 2.2 * (X * f.tiltX + Y * f.tiltY);
-        at[(size_t) x] = cam.project (place.world (X, Y, Z));
+        at[(size_t) x] = cam.project (pl.world (X, Y, Z));
         shade[(size_t) x] = cw::shadeAt (g, f, x);
         yTop = std::min (yTop, (double) at[(size_t) x].y);
         yBot = std::max (yBot, (double) at[(size_t) x].y);
@@ -444,7 +494,7 @@ void KitCymbalWire::addLines (const cw::Geometry& g, const Mesh& mesh, const cw:
             const double phi = v.theta + phiSpin;
             const double X = v.r * std::cos (phi), Y = v.r * std::sin (phi);
             const double Z = v.z + f.lift - 2.2 * (X * f.tiltX + Y * f.tiltY);
-            p[e] = cam.project (place.world (X, Y, Z));
+            p[e] = cam.project (pl.world (X, Y, Z));
             c[e] = cw::surfaceColour (v, ytl (p[e].y), g.shape.roseK);
         }
         const double dent = 0.5 * (g.surface[k].dent + g.surface[k + 1].dent);
@@ -458,6 +508,7 @@ std::vector<Pt> KitCymbalWire::rimOutline (const cw::Geometry& g, const cw::Fram
 {
     std::vector<Pt> poly;
     poly.reserve (g.rimVertices.size());
+    const auto pl = placeOf (g);
     const double phiSpin = f.spinDeg * kDeg;
     for (auto vi : g.rimVertices)
     {
@@ -465,7 +516,7 @@ std::vector<Pt> KitCymbalWire::rimOutline (const cw::Geometry& g, const cw::Fram
         const double phi = g.vertexTheta[vi] + phiSpin;
         const double X = r * std::cos (phi), Y = r * std::sin (phi);
         const double Z = f.height[vi] + f.lift - 2.2 * (X * f.tiltX + Y * f.tiltY);
-        poly.push_back (cam.project (place.world (X, Y, Z)));
+        poly.push_back (cam.project (pl.world (X, Y, Z)));
     }
     return hull (std::move (poly));
 }
@@ -477,6 +528,9 @@ bool KitCymbalWire::draw (const cw::Hit* hits, int numHits, double nowMs, double
     out.clears.clear();
     out.segments2.clear();
     out.flashes.clear();
+    out.more.clear();
+    if (stack())
+        return drawStack (hits, numHits, nowMs, sel, out);
     const auto& g = *top;
     const bool hat = lower != nullptr;
     opening = std::clamp (opening, 0.0, 1.0);
@@ -563,6 +617,108 @@ bool KitCymbalWire::draw (const cw::Hit* hits, int numHits, double nowMs, double
             grow (out.x0, out.y0, out.x1, out.y1, s.b);
         }
     return frame.moving;
+}
+
+// A stack (PRIMAL STACK, Cymbalis's stack_draw): every piece at its height on the stand, each with
+// every hit (its own hits flex and flash it, all of them wobble it: the whole stack as one); drawn
+// bottom up, each piece hiding the pieces under it by its rim's outline; the felt, washer and wing
+// nut on the top piece.
+bool KitCymbalWire::drawStack (const cw::Hit* hits, int numHits, double nowMs, double sel, CymbalDrawing& out)
+{
+    const auto& g = *top;
+    frame.lift = g.shape.z;
+    frame.wobble = 1.0;
+    cw::evaluate (g, hits, numHits, nowMs, frame, disp, 0);
+    bool moving = frame.moving;
+    for (size_t k = 0; k < pieces.size(); ++k)
+    {
+        auto& p = pieces[k];
+        p.frame.lift = p.geo->shape.z;
+        p.frame.wobble = 1.0;
+        cw::evaluate (*p.geo, hits, numHits, nowMs, p.frame, p.disp, (int) k + 1);
+        moving = moving || p.frame.moving;
+    }
+
+    // the pieces bottom up (lower[n - 1], the china, first), then the top piece: the first in
+    // segments, the second after its outline in segments2, the others as layers of their own
+    const int n = (int) pieces.size();
+    std::vector<Pt> all;
+    const auto layer = [&] (const cw::Geometry& pg, const Mesh& mesh, const cw::Frame& f, int i) {
+        auto rim = rimOutline (pg, f);
+        all.insert (all.end(), rim.begin(), rim.end());
+        out.hides.push_back (rim);
+        if (i == 0)
+            addLines (pg, mesh, f, out.segments);
+        else if (i == 1)
+        {
+            out.clears.push_back (std::move (rim));
+            addLines (pg, mesh, f, out.segments2);
+        }
+        else
+        {
+            CymbalDrawing::Layer l;
+            l.clears.push_back (std::move (rim));
+            addLines (pg, mesh, f, l.segments);
+            out.more.push_back (std::move (l));
+        }
+    };
+    for (int k = n - 1; k >= 0; --k)
+        layer (*pieces[(size_t) k].geo, pieces[(size_t) k].mesh, pieces[(size_t) k].frame, n - 1 - k);
+    layer (g, topMesh, frame, n);
+
+    // the hardware on the top piece (its spin and tilt, standing on its height)
+    const double a = frame.spinDeg * kDeg, ca = std::cos (a), sa = std::sin (a);
+    const auto P = [&] (double x, double y, double z) {
+        const double X = x * ca - y * sa, Y = x * sa + y * ca;
+        return cam.project (place.world (X, Y, frame.lift + z - 2.2 * (X * frame.tiltX + Y * frame.tiltY)));
+    };
+    CymbalDrawing::Layer hwLayer;
+    const auto hw = cw::hardwareFor (g.shape, g.restHeight (0.0));
+    for (const auto& sd : hw.solids)
+    {
+        std::vector<Pt> pts;
+        for (const auto& q : sd)
+            pts.push_back (P (q[0], q[1], q[2]));
+        hwLayer.clears.push_back (hull (std::move (pts)));
+    }
+    for (const auto& l : hw.lines)
+        hwLayer.segments.push_back ({ P (l.x0, l.y0, l.z0), P (l.x1, l.y1, l.z1), rgb255 (l.colour), l.width * (float) (pxPerR / g.camera.scale), false });
+    out.more.push_back (std::move (hwLayer));
+    out.silhouette = hull (std::move (all));
+
+    // the flashes where each hit struck its piece, at its rest position
+    for (int h = 0; h < numHits; ++h)
+    {
+        const auto& hit = hits[h];
+        const double age = (nowMs - hit.startMs) * 0.001, v = hit.velocity;
+        const double T = cw::flashSeconds (v);
+        if (age < 0.0 || age >= T || hit.zone == cw::Zone::rim)
+            continue;
+        const int pc = (int) hit.piece;
+        const auto& pg = pc == 0 || pc > n ? g : *pieces[(size_t) (pc - 1)].geo;
+        const auto pl = placeOf (pg);
+        const Pt c = cam.project (pl.world (hit.radius * std::cos (hit.angle), hit.radius * std::sin (hit.angle), pg.restHeight (hit.radius) + pg.shape.z));
+        const double k = (1.0 - age / T) * (1.0 - age / T);
+        const double rad = (10.0 + 22.0 * v) * (1.0 - 0.3 * age / T) * (hit.shoulder ? 1.3 : 1.0) * (pxPerR * pg.shape.R / place.R) / pg.camera.scale;
+        out.flashes.push_back ({ c, (float) rad, (float) ((0.4 + 0.6 * v) * k) });
+    }
+
+    std::vector<std::vector<Segment>*> lines { &out.segments, &out.segments2 };
+    for (auto& l : out.more)
+        lines.push_back (&l.segments);
+    if (sel > 0.0)
+        for (auto* v : lines)
+            for (auto& sg : *v)
+                sg.c = sg.c * (1.0 + 0.35 * sel);
+    out.x0 = out.y0 = 1.0e9f;
+    out.x1 = out.y1 = -1.0e9f;
+    for (const auto* v : lines)
+        for (const auto& sg : *v)
+        {
+            grow (out.x0, out.y0, out.x1, out.y1, sg.a);
+            grow (out.x0, out.y0, out.x1, out.y1, sg.b);
+        }
+    return moving;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -766,7 +922,7 @@ double clearance (V3 p, const DrumSpec& d)
     return dr > 0 ? std::hypot (dr, dt) : dt;
 }
 
-double presetRadius (int preset) { return cymbalis::kPresets[(size_t) preset].shape->R; }
+double presetRadius (int preset) { return cymbalRadius (*cymbalis::kPresets[(size_t) preset].shape); }
 } // namespace
 
 ClearanceResult clearanceFromDrums (const CymbalPosition& p, int preset)
