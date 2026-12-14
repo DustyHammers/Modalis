@@ -3598,9 +3598,11 @@ void Content::paintTuningPage (juce::Graphics& g)
 namespace
 {
 const juce::Colour kKickGreen { 0xff3f9a5a };
-constexpr double kPlanScale = 7.4;                       // design units per inch (a 6" square: 44.4)
+constexpr double kPlanScale = 6.6;                       // design units per inch (a 6" square: 39.6; 7.4 before the cymbals' height offset)
 const juce::Rectangle<int> kPlanArea (430, 340, 935, 638);
-const juce::Point<float> kPlanOrigin (410.0f, 260.0f);   // x 0, y 0 in the plan's own coordinates (840, 600 on the page)
+const juce::Point<float> kPlanOrigin (410.0f, 282.0f);   // x 0, y 0 in the plan's own coordinates (840, 622 on the page; 600 before the offset)
+// ABOVE's cymbals drawn as BEHIND shows them (Kris, 2026-12-13): inches back and left per inch of height, from these heights
+constexpr double kAboveBackPerIn = 1.24, kAboveBackFrom = 20.0, kAboveLeftPerIn = 0.50, kAboveLeftFrom = 21.2;
 const juce::Rectangle<int> kEditDone (36, 262, 277, 44), kEditBehind (36, 322, 134, 36), kEditAbove (179, 322, 134, 36),
     kEditAdd (36, 376, 277, 44), kEditSel (36, 494, 277, 46), kEditDelete (36, 814, 134, 40), kEditDuplicate (179, 814, 134, 40),
     kEditSave (36, 880, 134, 40), kEditLoad (179, 880, 134, 40);
@@ -4058,6 +4060,19 @@ public:
         repaint();
     }
     static juce::Point<float> at (double x, double y) { return kPlanOrigin + juce::Point<float> ((float) (x * kPlanScale), (float) (-y * kPlanScale)); }
+    // ABOVE as the KIT page's BEHIND view shows the kit (Kris, 2026-12-13, fitted to his two test kits, one placed
+    // right in BEHIND, the other moved until ABOVE matched): the cymbals are drawn further back by 1.24" for each
+    // inch they stand above 20" and to the left by 0.50" for each inch above 21.2" (least squares over the four
+    // cymbals, rms 4.4" back and 0.4" sideways). The drums and pedals are drawn where they stand (in the pairs they
+    // moved 0-6", not with height). Drawing only: the stored positions and BEHIND are as they were, and a drag moves
+    // the real position by as much.
+    static wire::V3 seen (wire::V3 p, bool cymbal)
+    {
+        if (! cymbal) return p;
+        return { p.x - kAboveLeftPerIn * (p.z - kAboveLeftFrom), p.y + kAboveBackPerIn * (p.z - kAboveBackFrom), p.z };
+    }
+    static juce::Point<float> at3 (wire::V3 p, bool cymbal) { const auto q = seen (p, cymbal); return at (q.x, q.y); }
+    static juce::Point<float> atH (double x, double y, double z) { return at3 ({ x, y, z }, false); }
 
     void paint (juce::Graphics& g) override
     {
@@ -4074,26 +4089,26 @@ public:
         // the throne, the pedals
         const auto th = at (0, -41);
         g.setColour (palette::secondary);
-        g.drawEllipse (th.x - 57.0f, th.y - 57.0f, 114.0f, 114.0f, 1.0f);
+        { const float tr = (float) (7.7 * kPlanScale); g.drawEllipse (th.x - tr, th.y - tr, 2 * tr, 2 * tr, 1.0f); }   // a 15.4" seat
         drawAt (g, assets.font (11.0f, 2.0f), "THRONE", th.x, th.y - 4.0f, palette::secondary, Anchor::centre);
         for (const auto& it : wire::kitLayout())
             if (it.spec.kind == wire::Kind::kick)
             {
                 const auto a = wire::normalised ({ it.spec.axis.x, it.spec.axis.y, 0 });
                 const wire::V3 c = it.spec.C + 1.0 * a;
-                rect (g, c.x, c.y, -1.0 * a, 3.5, 12, palette::secondary);   // from the hoop toward the drummer
+                rect (g, c.x, c.y, -1.0 * a, 3.5, 12, palette::secondary, it.spec.C.z);   // from the hoop toward the drummer, with its drum
             }
         for (const auto& q : wire::cymbalPositions())
             if (const int pr = processor.isKitCymbalOn (q.kitCymbal) ? processor.getKitCymbalPreset (q.kitCymbal) : -1; q.pedal && pr >= 0 && cymbalis::kPresets[(size_t) pr].pedal)
             {
                 const auto hp = wire::hiHatPedalPlace (q);
                 const double h = hp.headingDeg * juce::MathConstants<double>::pi / 180;
-                rect (g, hp.x, hp.y, { -std::sin (h), std::cos (h), 0 }, 3.5, 12, palette::secondary);
+                rect (g, hp.x, hp.y, { -std::sin (h), std::cos (h), 0 }, 3.5, 12, palette::secondary, 0.0);   // on the floor
             }
         // the cymbals under the drums
         for (const auto& c : cymbals())
         {
-            const auto o = at (c.C.x, c.C.y);
+            const auto o = at3 (c.C, true);
             g.setColour (palette::bronze.brighter (0.25f));
             g.drawEllipse (o.x - (float) (c.r * kPlanScale), o.y - (float) (c.r * kPlanScale), (float) (2 * c.r * kPlanScale), (float) (2 * c.r * kPlanScale), 1.4f);
         }
@@ -4104,14 +4119,14 @@ public:
         }
         for (const auto& ot : others)
         {
-            const auto o = at (ot.C.x, ot.C.y);
+            const auto o = at3 (ot.C, ot.cymbal);
             const float r = (float) ((ot.r + 2.0) * kPlanScale);
             g.setColour (palette::bronze);
             g.drawEllipse (o.x - r, o.y - r, 2 * r, 2 * r, 1.6f);
         }
         if (target.valid)
         {
-            const auto o = at (target.C.x, target.C.y);
+            const auto o = at3 (target.C, target.cymbal);
             const float r = ringRadius();
             g.setColour (palette::bronze);
             g.drawEllipse (o.x - r, o.y - r, 2 * r, 2 * r, 1.6f);
@@ -4168,7 +4183,7 @@ public:
             }
             else
                 for (const auto& c : cymbals())
-                    if (e.position.getDistanceFrom (at (c.C.x, c.C.y)) < (float) (c.r * kPlanScale))
+                    if (e.position.getDistanceFrom (at3 (c.C, true)) < (float) (c.r * kPlanScale))
                     {
                         if (onSelect)
                             onSelect (true, c.kitCymbal);
@@ -4187,7 +4202,7 @@ public:
             onDrag ((e.position.x - start.x) / kPlanScale, -(e.position.y - start.y) / kPlanScale, 0, 0, 0, 0);
         else
         {
-            const auto o = at (target.C.x, target.C.y);
+            const auto o = at3 (target.C, target.cymbal);
             double da = (std::atan2 (e.position.y - o.y, e.position.x - o.x) - std::atan2 (start.y - o.y, start.x - o.x)) * 180.0 / juce::MathConstants<double>::pi;
             while (da > 180) da -= 360;
             while (da < -180) da += 360;
@@ -4227,7 +4242,7 @@ private:
             {
                 const double t = i * 2 * juce::MathConstants<double>::pi / 40;
                 const wire::V3 q = s.C - depth * a + (r * std::cos (t)) * u + (r * std::sin (t)) * v;
-                pts.push_back (at (q.x, q.y));
+                pts.push_back (atH (q.x, q.y, s.C.z));   // the whole drum moved by its head's height
             }
         // the convex hull (gift wrapping)
         std::sort (pts.begin(), pts.end(), [] (auto p, auto q) { return p.x < q.x || (p.x == q.x && p.y < q.y); });
@@ -4255,12 +4270,12 @@ private:
         }
         return path;
     }
-    void rect (juce::Graphics& g, double x, double y, wire::V3 dir, double halfW, double len, juce::Colour c) const
+    void rect (juce::Graphics& g, double x, double y, wire::V3 dir, double halfW, double len, juce::Colour c, double z) const
     {
         const wire::V3 n { -dir.y, dir.x, 0 };
         juce::Path p;
-        const auto c0 = at (x + halfW * n.x, y + halfW * n.y), c1 = at (x - halfW * n.x, y - halfW * n.y);
-        const auto c2 = at (x - halfW * n.x - len * dir.x, y - halfW * n.y - len * dir.y), c3 = at (x + halfW * n.x - len * dir.x, y + halfW * n.y - len * dir.y);
+        const auto c0 = atH (x + halfW * n.x, y + halfW * n.y, z), c1 = atH (x - halfW * n.x, y - halfW * n.y, z);
+        const auto c2 = atH (x - halfW * n.x - len * dir.x, y - halfW * n.y - len * dir.y, z), c3 = atH (x + halfW * n.x - len * dir.x, y + halfW * n.y - len * dir.y, z);
         p.addQuadrilateral (c0.x, c0.y, c1.x, c1.y, c2.x, c2.y, c3.x, c3.y);
         g.setColour (c);
         g.strokePath (p, juce::PathStrokeType (1.0f));
@@ -4274,14 +4289,14 @@ private:
             {
                 const auto hp = wire::hiHatPedalPlace (q);
                 const double h = hp.headingDeg * juce::MathConstants<double>::pi / 180;
-                if (m.getDistanceFrom (at (hp.x + 6 * std::sin (h), hp.y - 6 * std::cos (h))) < 7.0f * (float) kPlanScale)
+                if (m.getDistanceFrom (atH (hp.x + 6 * std::sin (h), hp.y - 6 * std::cos (h), 0.0)) < 7.0f * (float) kPlanScale)
                     return q.kitCymbal;
             }
         return -1;
     }
     juce::Point<float> knob() const
     {
-        const auto o = at (target.C.x, target.C.y);
+        const auto o = at3 (target.C, target.cymbal);
         const float r = ringRadius();
         return o + juce::Point<float> (r * 0.7071f, -r * 0.7071f);
     }
