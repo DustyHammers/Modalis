@@ -260,6 +260,108 @@ int main (int argc, char** argv)
         return 0;
     }
 
+    // Kit files in the edit mode, BEHIND and ABOVE (the ABOVE offset: Kris, 2026-12-13). argv[3..]: kit files;
+    // each shot named after its file, then the default kit
+    if (argc > 3 && juce::String (argv[2]) == "kit-files")
+    {
+        auto views = [&] (const juce::String& stem) {
+            for (const bool above : { false, true })
+            {
+                auto e = open (Content::kitPage, drumOf ("snare1"));
+                e->content().setEditingForTest (true, above);
+                save (*e, dir.getChildFile (stem + (above ? "-above.png" : "-behind.png")));
+            }
+        };
+        for (int i = 3; i < argc; ++i)
+        {
+            const juce::File f = juce::File::getCurrentWorkingDirectory().getChildFile (argv[i]);
+            std::printf ("%s: %s\n", argv[i], processor.loadKitFile (f) ? "loaded" : "FAILED");
+            views (f.getFileNameWithoutExtension());
+        }
+        processor.resetKit();
+        for (int k = 0; k < tympanis::kNumKitCymbals; ++k) { processor.setKitCymbalPose (k, {}); processor.setHatPedalPose (k, {}); }
+        views ("default-kit");
+        return 0;
+    }
+
+    // The ABOVE offset's test kit (Kris, 2026-12-13): a few items from the default kit at their own places, at
+    // well-spread heights (Kick 1, the Snare, Floor Tom 1, Tom 2, the hats with their pedal, the 16" crash,
+    // the ride, the 18" crash), every one placed, the rest removed; saved as a kit file, and drawn in the edit
+    // mode BEHIND and ABOVE. argv[3]: the kit file to write
+    if (argc > 3 && juce::String (argv[2]) == "offset-kit")
+    {
+        {
+            auto e = open (Content::kitPage, drumOf ("snare1"));   // the editor sets the drawings' kit
+        }
+        const char* keepDrums[] { "kick1", "snare1", "tom5", "tom2" };
+        const int keepCymbals[] { 0, 6, 7, 8 };   // the ride (NOVA), the 16" and 18" crashes, the hats
+        std::vector<std::pair<juce::String, tympanis::Pose>> drums;
+        for (const char* k : keepDrums)
+        {
+            const auto q = tympanis::ui::wire::drawnPose (drumOf (k));
+            drums.push_back ({ k, { true, q.x, q.y, q.z, q.forward, q.sideways, q.turn } });
+        }
+        std::vector<std::pair<int, tympanis::Pose>> cyms;
+        for (const int k : keepCymbals)
+        {
+            tympanis::ui::wire::KitPose q;
+            if (tympanis::ui::wire::drawnCymbalPose (k, q))
+                cyms.push_back ({ k, { true, q.x, q.y, q.z, q.forward, q.sideways, q.turn } });
+        }
+        // the three upper cymbals apart (none over another item from above), forward where the default kit has its
+        // cymbals (room behind them in ABOVE for the second file's moves) and spread in height: the 16" crash at 42",
+        // the ride at 46", the 18" crash at 50"; their tilts as drawn; then everything 6" toward the throne, for room
+        constexpr double kForward = 6;
+        for (auto& [k, p] : cyms)
+        {
+            if (k == 6) { p.x = -32; p.y = -6; p.z = 42; }
+            if (k == 0) { p.x = 47; p.y = 0; p.z = 46; }
+            if (k == 7) { p.x = 8; p.y = 2; p.z = 50; }
+            p.y -= kForward;
+        }
+        for (auto& [k, p] : drums) p.y -= kForward;
+        tympanis::ui::wire::HiHatPedalPlace hp;
+        const bool pedal = tympanis::ui::wire::kitCymbalPedal (8, hp);
+        hp.y -= kForward;
+        for (int d = tympanis::kMaxDrums; --d >= 0;)
+            if (processor.drumActive (d))
+            {
+                bool keep = false;
+                for (const char* k : keepDrums) keep = keep || juce::String (processor.drumInfo (d).key) == k;
+                if (! keep) processor.removeDrum (d);
+            }
+        for (const auto& [k, pose] : drums) processor.setDrumPose (drumOf (k.toRawUTF8()), pose);
+        for (int k = 0; k < tympanis::kNumKitCymbals; ++k)
+        {
+            bool keep = false;
+            for (const int c : keepCymbals) keep = keep || c == k;
+            if (! keep) processor.setKitCymbalOn (k, false);
+        }
+        for (const auto& [k, pose] : cyms) processor.setKitCymbalPose (k, pose);
+        if (pedal) processor.setHatPedalPose (8, { true, hp.x, hp.y, 0, 0, 0, hp.headingDeg });
+        const juce::File kitFile = juce::File::getCurrentWorkingDirectory().getChildFile (argv[3]);
+        std::printf ("kit file %s: %s\n", kitFile.getFullPathName().toRawUTF8(), processor.saveKitFile (kitFile) ? "written" : "FAILED");
+        for (const auto& [k, p] : drums)
+            std::printf ("  %-8s x %6.1f  y %6.1f  z %5.1f  forward %5.1f  sideways %5.1f  turn %6.1f\n", k.toRawUTF8(), p.x, p.y, p.z, p.forward, p.sideways, p.turn);
+        for (const auto& [k, p] : cyms)
+            std::printf ("  cymbal%-2d x %6.1f  y %6.1f  z %5.1f  forward %5.1f  sideways %5.1f  turn %6.1f\n", k + 1, p.x, p.y, p.z, p.forward, p.sideways, p.turn);
+        if (pedal) std::printf ("  hat pedal x %6.1f  y %6.1f  heading %6.1f\n", hp.x, hp.y, hp.headingDeg);
+        for (const bool above : { false, true })
+        {
+            auto e = open (Content::kitPage, drumOf ("snare1"));
+            e->content().setEditingForTest (true, above);
+            save (*e, dir.getChildFile (above ? "offset-kit-above.png" : "offset-kit-behind.png"));
+        }
+        save (*open (Content::kitPage, drumOf ("snare1")), dir.getChildFile ("offset-kit-kit.png"));
+        // the file loads back to the same poses
+        TympanisProcessor back;
+        const bool loaded = back.loadKitFile (kitFile);
+        bool same = loaded && back.drumCount() == (int) drums.size();
+        for (const auto& [k, p] : cyms) same = same && back.kitCymbalPose (k) == p && back.isKitCymbalOn (k);
+        std::printf ("loads back: %s\n", same ? "same poses" : "DIFFERENT");
+        return 0;
+    }
+
     // The copper snare's drawing (Kris, 2026-12-13): wires on and off, the plugin's sizes (copper-ui)
     if (argc > 2 && juce::String (argv[2]) == "copper-ui")
     {
