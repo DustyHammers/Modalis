@@ -359,6 +359,11 @@ private:
     std::atomic<int> midiChannel { tympanis::kDefaultMidiChannel };
     std::array<std::atomic<int>, tympanis::kMaxDrums> drumChannels {};
     void clearClashes(int keepRow);                          // other rows with keepRow's note on its channel: none
+    // MIDI learn replaces (Kris, 2026-12-14): the note a learn takes is taken from every other drum row and
+    // kit cymbal row on its channel, before the block plays (claimLearnedNote, at the block's start).
+    void claimLearnedNote(const juce::MidiBuffer& midi) noexcept;
+    void clearDrumNotes(int channel, int note) noexcept;                  // every drum row on it: none
+    void clearCymbalNotes(int channel, int note, int keepCymbal) noexcept; // every kit cymbal row on it but keepCymbal's
     // the map's name, file and its text when loaded or saved (message thread only)
     juce::String mapNameNow { "General MIDI" }, mapBase;
     juce::File mapFileNow;

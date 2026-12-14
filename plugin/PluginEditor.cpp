@@ -141,14 +141,21 @@ juce::String drumSpecLine (int d, double depthIn = -1)
     auto look = wire::drumLook (d);
     if (depthIn > 0)
         look.depth = depthIn;
-    const juce::String lugs = "  " + juce::String (kDot) + "  " + juce::String (look.lugs) + " LUGS";
+    const juce::String sep = "  " + juce::String (kDot) + "  ";
+    const juce::String lugs = sep + juce::String (look.lugs) + " LUGS";
+    // the maple drums (Kris, 2026-12-14: the toms, floor toms, the Snare, the piccolo, the Popcorn Snare,
+    // the bass drums and the gong drum): their shell and hoops named as at their defaults; the HOOPS switch
+    // (wood) leaves the line as it is (Kris)
+    const juce::String maple = " 9-PLY MAPLE SHELL" + sep + "DIE-CAST ZINC HOOPS";
     if (look.kind == wire::Kind::roto) // no shell: the head and its tuning rods (Kris, 2026-12-11)
         return sizeText (look.diameter) + " ROTO-TOM  " + juce::String (kDot) + "  " + juce::String (look.lugs) + " RODS";
     if (look.copper) // the copper snare (Kris, 2026-12-12)
-        return sizeText (look.diameter) + " " + kTimes + " " + sizeText (look.depth) + " COPPER SHELL  " + juce::String (kDot) + "  STAINLESS STEEL HOOPS" + lugs;
+        return sizeText (look.diameter) + " " + kTimes + " " + sizeText (look.depth) + " 2MM SEAMLESS COPPER SHELL" + sep + "LASER-CUT STAINLESS STEEL HOOPS" + lugs;
     if (look.shellDiameter > 0) // the gong drum: its head is larger than its shell
-        return sizeText (look.diameter) + " HEAD ON A " + sizeText (look.shellDiameter) + " " + kTimes + " " + sizeText (look.depth) + " SHELL" + lugs;
-    return sizeText (look.diameter) + " " + kTimes + " " + sizeText (look.depth) + lugs;
+        return sizeText (look.diameter) + " HEAD ON A " + sizeText (look.shellDiameter) + " " + kTimes + " " + sizeText (look.depth) + maple + lugs;
+    if (look.kind == wire::Kind::octo) // the octobans (Kris, 2026-12-14)
+        return sizeText (look.diameter) + " " + kTimes + " " + sizeText (look.depth) + " 5MM FIBERGLASS SHELL" + sep + "DIE-CAST ZINC HOOPS" + lugs;
+    return sizeText (look.diameter) + " " + kTimes + " " + sizeText (look.depth) + maple + lugs;
 }
 
 const char* artLabel (Art a)
@@ -1012,8 +1019,9 @@ std::vector<GroupedList::Group> drumListGroups (const TympanisProcessor& process
     struct G { const char* header; std::vector<KitKind> kinds; std::vector<const char*> keys; };
     const G kinds[] { { "SNARE DRUMS", { KitKind::snare }, { "snare1", "snare4" } },
                       { "BASS DRUMS", { KitKind::bass }, { "kick1", "kick2" } },
-                      { "TOMS", { KitKind::rack, KitKind::floor, KitKind::roto }, { "tom1", "tom2", "tom3", "tom4", "tom5", "tom6" } },
-                      { "PERCUSSION", { KitKind::percussion }, { "octo1", "octo2", "octo3", "octo4", "gong" } } };
+                      { "TOMS", { KitKind::rack, KitKind::floor }, { "tom1", "tom2", "tom3", "tom4", "tom5", "tom6" } },
+                      // the roto-toms with the percussion (Kris, 2026-12-14)
+                      { "PERCUSSION", { KitKind::percussion, KitKind::roto }, { "octo1", "octo2", "octo3", "octo4", "gong" } } };
     std::vector<GroupedList::Group> groups;
     for (const auto& k : kinds)
     {
@@ -4487,17 +4495,19 @@ private:
     juce::Point<float> start;
 };
 
-// + ADD: three columns (mockup KB_D): the bass drums, snares and percussion; the rack, floor and roto-toms; the
+// + ADD: three columns (mockup KB_D): the bass drums, snares and percussion (the roto-toms with it since 2026-12-14);
+// the rack and floor toms; the
 // cymbals by type. An id below 1000: a drum entry (addEntries); 1000 + preset: a cymbal.
 class AddPanel final : public juce::Component
 {
 public:
     AddPanel (const Assets& a, bool drumsFull, bool cymbalsFull)
     {
-        std::vector<GroupedList::Group> c1 { addGroup ("BASS DRUMS", 0, 1), snareGroup(), addGroup ("PERCUSSION", 5, 9) };
+        // PERCUSSION: the octobans, the gong drum and the roto-toms (Kris, 2026-12-14)
+        std::vector<GroupedList::Group> c1 { addGroup ("BASS DRUMS", 0, 1), snareGroup(), addGroup ("PERCUSSION", { 5, 6, 7, 8, 9, 20, 21, 22 }) };
         // FLOOR TOMS: the 16" and 18" only (Kris, 2026-12-11); the 12", 13" and 14" in a floor tom's place come by
         // replacing a floor tom (SELECTED's list), taking its position
-        std::vector<GroupedList::Group> c2 { addGroup ("RACK TOMS", 10, 14), addGroup ("FLOOR TOMS", 18, 19), addGroup ("ROTO-TOMS", 20, 22) };
+        std::vector<GroupedList::Group> c2 { addGroup ("RACK TOMS", 10, 14), addGroup ("FLOOR TOMS", 18, 19) };
         for (auto* col : { &c1, &c2 })
             for (auto& g : *col)
                 g.on = ! drumsFull;
