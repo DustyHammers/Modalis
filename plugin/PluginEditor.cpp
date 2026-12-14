@@ -994,6 +994,8 @@ std::vector<GroupedList::Group> cymbalListGroups (int allowedType)
     std::vector<GroupedList::Group> groups;
     for (int t = 0; t < (int) kCymbalTypes.size(); ++t)
     {
+        if (t == (int) CymbalType::multi && allowedType != t)
+            continue; // MULTI: not offered until the kit builder's MULTI (Kris, 2026-12-13)
         GroupedList::Group g { kCymbalTypes[(size_t) t].plural, {}, t == allowedType };
         for (int pr = 0; pr < cymbalis::kNumPresets; ++pr)
             if ((int) cymbalType (pr) == t)

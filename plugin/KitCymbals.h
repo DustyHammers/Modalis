@@ -36,7 +36,9 @@ struct KitCymbalInfo
 // default notes. General MIDI by default (Kris, 2026-12-10): kit cymbals 1-9 on channel 10 with the
 // drums, on the notes of kitCymbalDefaultNote below, so a General MIDI kit plays drums and cymbals;
 // each keeps a channel of its own to change, and MIDI learn.
-static_assert(cymbalis::kNumPresets == 9, "the default kit has one kit cymbal per preset");
+// Cymbalis's first nine presets, one per kit cymbal; the tenth, 20" 13" 9" PRIMAL STACK (Cymbalis #115, 2026-12-12), is
+// not in the default kit (Kris, 2026-12-13: the kit builder's MULTI)
+static_assert(cymbalis::kNumPresets == 10, "the default kit: Cymbalis's first nine presets; PRIMAL STACK the tenth");
 constexpr std::array<KitCymbalInfo, kNumKitCymbals> kKitCymbals { {
     { "cymbal1", "nova_ride", true, 10 },
     { "cymbal2", "stine_flat_ride", true, 10 },
@@ -122,16 +124,19 @@ constexpr std::array<CymbalValueInfo, 5> kCymbalValues { {
 // kit cymbal's type, under the type's name; the line under it names the type. One line per preset, by
 // its id (a preset with none is a ride): the 22" SWISH is a ride for now (whether it gets a china type
 // of its own is Kris's to decide).
-enum class CymbalType { ride, crash, hiHats };
+// MULTI (Kris, 2026-12-13): a preset of several cymbals on one stand (20" 13" 9" PRIMAL STACK); it can take a ride's or a
+// crash's place, never the hats'.
+enum class CymbalType { ride, crash, hiHats, multi };
 struct CymbalTypeInfo
 {
     const char* name;   // the line under the dropdown: "RIDE  ·  KIT CYMBAL 1"
     const char* plural; // the dropdown's header
 };
-constexpr std::array<CymbalTypeInfo, 3> kCymbalTypes { {
+constexpr std::array<CymbalTypeInfo, 4> kCymbalTypes { {
     { "RIDE", "RIDES" },
     { "CRASH", "CRASHES" },
     { "HI HATS", "HI HATS" },
+    { "MULTI", "MULTI" },
 } };
 struct PresetTypeLine
 {
@@ -148,6 +153,7 @@ constexpr std::array<PresetTypeLine, cymbalis::kNumPresets> kPresetTypes { {
     { "azcrash", CymbalType::crash },           // 16" THIN CRASH
     { "crash18", CymbalType::crash },           // 18" MEDIUM-THIN CRASH
     { "hihat", CymbalType::hiHats },            // 14" HI HATS
+    { "primal_stack", CymbalType::multi },      // 20" 13" 9" PRIMAL STACK (a china, hats and a chime on one stand)
 } };
 
 // A preset's type (kPresetTypes; a preset with no line there is a ride).

@@ -1930,11 +1930,12 @@ void cymbalTabChecks()
             }
             listH = y + 26;
         }
-        int nRides = 0, nCrashes = 0, nHats = 0;
+        int nRides = 0, nCrashes = 0, nHats = 0, nMulti = 0;
         for (int q = 0; q < cymbalis::kNumPresets; ++q)
-            (cymbalType(q) == CymbalType::ride ? nRides : cymbalType(q) == CymbalType::crash ? nCrashes : nHats)++;
-        check(nRides == 6 && nCrashes == 2 && nHats == 1 && cymbalType(kSwish) == CymbalType::ride && listH == 383,
-              "the types: six rides (the SWISH a ride), two crashes, one hi-hat; the list 383 tall as the mockup");
+            (cymbalType(q) == CymbalType::ride ? nRides : cymbalType(q) == CymbalType::crash ? nCrashes : cymbalType(q) == CymbalType::hiHats ? nHats : nMulti)++;
+        check(nRides == 6 && nCrashes == 2 && nHats == 1 && nMulti == 1 && cymbalType(kSwish) == CymbalType::ride
+                  && cymbalType(cymbalPresetIndex("primal_stack")) == CymbalType::multi && listH == 383,
+              "the types: six rides (the SWISH a ride), two crashes, one hi-hat, one MULTI (PRIMAL STACK, not listed yet); the list 383 tall as the mockup");
         bool lists = true, chooses = true, greyed = true;
         juce::String bad;
         for (int k : { kNova, kAzCrash, kHatKit })
@@ -1946,6 +1947,7 @@ void cymbalTabChecks()
             const auto channel = h.p->getKitCymbalChannel(k);
             for (int q = 0; q < cymbalis::kNumPresets; ++q)
             {
+                if (cymbalType(q) == CymbalType::multi) continue; // not in the list until the kit builder's MULTI
                 const auto others = otherKitCymbalsText(*h.p, k);
                 const int before = h.p->getKitCymbalPreset(k);
                 clickAt(c, { 174, 373 }); // the CYMBAL box

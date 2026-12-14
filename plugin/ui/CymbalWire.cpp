@@ -332,9 +332,11 @@ KitCymbalWire::KitCymbalWire (const CymbalPosition& position, int preset, const 
     const auto& shape = *cymbalis::kPresets[(size_t) preset].shape;
     top = cymbalGeometry (shape);
     topMesh = meshFor (*top, topDetail);
-    if (shape.lower != nullptr)
+    // the hats' bottom cymbal (Cymbalis's lower[0]; a stack of pieces, PRIMAL STACK, is drawn as its top
+    // piece only until the KIT page draws stacks)
+    if (shape.numLower == 1 && shape.lower[0] != nullptr)
     {
-        lower = cymbalGeometry (*shape.lower);
+        lower = cymbalGeometry (*shape.lower[0]);
         lowerMesh = meshFor (*lower, lowerDetail);
     }
 

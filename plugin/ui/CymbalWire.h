@@ -78,7 +78,7 @@ bool kitCymbalPedal (int kitCymbal, HiHatPedalPlace& out);
 // ---- The drawing
 
 // A preset's wireframe geometry (Cymbalis's), built the first time it is asked for and kept
-// (message thread only): its cymbal, and the hi-hat's bottom cymbal (shape->lower).
+// (message thread only): its cymbal, and the hi-hat's bottom cymbal (shape->lower[0]).
 std::shared_ptr<const cymbalis::ui::wire::Geometry> cymbalGeometry (const cymbalis::ui::CymbalShape& shape);
 
 // A cymbal in the kit as it looks at one moment: what it hides behind it, its lines in two groups
