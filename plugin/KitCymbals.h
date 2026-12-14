@@ -41,12 +41,14 @@ struct KitCymbalInfo
 // The two CHIME STACKS (Cymbalis #116, 2026-12-14: 9" 6" and 10" 7") the eleventh and twelfth, MULTI too, not in the
 // default kit (Kris, 2026-12-14).
 static_assert(cymbalis::kNumPresets == 12, "the default kit: Cymbalis's first nine presets; PRIMAL STACK and the two CHIME STACKS after");
+// Only what is seen plays (Kris, 2026-12-14): kit cymbals 3, 4 and 5 have no place on the KIT page in the default
+// kit, so they are off; each keeps its preset and its notes, which + ADD gives back when that preset is added.
 constexpr std::array<KitCymbalInfo, kNumKitCymbals> kKitCymbals { {
     { "cymbal1", "nova_ride", true, 10 },
     { "cymbal2", "stine_flat_ride", true, 10 },
-    { "cymbal3", "hammered_thin_ride", true, 10 },
-    { "cymbal4", "swish", true, 10 },
-    { "cymbal5", "raven", true, 10 },
+    { "cymbal3", "hammered_thin_ride", false, 10 },   // off: no place on the KIT page (below)
+    { "cymbal4", "swish", false, 10 },
+    { "cymbal5", "raven", false, 10 },
     { "cymbal6", "paperthin", true, 10 },
     { "cymbal7", "azcrash", true, 10 },
     { "cymbal8", "crash18", true, 10 },
@@ -55,6 +57,10 @@ constexpr std::array<KitCymbalInfo, kNumKitCymbals> kKitCymbals { {
     { "cymbal11", nullptr, false, cymbalis::kDefaultMidiChannel },
     { "cymbal12", nullptr, false, cymbalis::kDefaultMidiChannel },
 } };
+
+// A kit cymbal the KIT page draws with no pose of its own (the default kit's places, CymbalWire.cpp): exactly the
+// ones on by default. Any other kit cymbal is seen only once placed (Pose::placed), and plays only then.
+constexpr bool kitCymbalHasDefaultPlace(int k) { return k >= 0 && k < kNumKitCymbals && kKitCymbals[(size_t) k].on; }
 
 // A kit cymbal's default note for a row of a preset's note set (Kris, 2026-12-10, General MIDI on
 // channel 10). The main hits on General MIDI's cymbal notes: kit cymbal 1's BOW 51 and BELL 53 (ride
