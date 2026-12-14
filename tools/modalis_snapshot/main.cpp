@@ -228,6 +228,47 @@ int main (int argc, char** argv)
 
     // The piccolo, a drum of its own (Kris, 2026-12-13): the Snare's TUNING and DRUM pages without SIZE, + ADD's list,
     // the piccolo added (TUNING, DRUM, KIT) and in the Snare's slot (piccolo)
+    // The spec lines (Kris, 2026-12-14: each drum's shell and hoops named) on the DRUM page of every drum
+    // type (the default kit's and the added ones), a tom and the Snare with wood hoops; the DRUM list with a
+    // roto-tom; + ADD
+    if (argc > 2 && juce::String (argv[2]) == "spec-lines")
+    {
+        auto shot = [&] (const juce::String& name, int page, int d) {
+            auto e = open (page, d);
+            save (*e, dir.getChildFile (name));
+        };
+        for (const char* key : { "kick1", "kick2", "snare1", "snare4", "tom1", "tom2", "tom3", "tom4", "tom5", "tom6",
+                                 "octo1", "gong" })
+            shot (juce::String ("drum-") + key + ".png", Content::drumPage, drumOf (key));
+        for (const char* type : { "snarepic", "snarecu", "tom8", "floor12", "roto10" })
+        {
+            const int d = processor.addDrum (type);
+            shot (juce::String ("drum-") + type + ".png", Content::drumPage, d);
+            if (juce::String (type) == "roto10") // the DRUM list: the roto-toms under PERCUSSION
+            {
+                auto e = open (Content::drumPage, d);
+                e->content().openDrumMenuForTest();
+                save (*e, dir.getChildFile ("drum-list-roto.png"));
+            }
+            processor.removeDrum (d);
+        }
+        for (const char* key : { "snare1", "tom2" }) // HOOPS on wood: the line as at the defaults
+        {
+            if (auto* v = processor.parameterRaw (juce::String (key) + "_hoops")) v->store (1.0f);
+            shot (juce::String ("drum-") + key + "-wood.png", Content::drumPage, drumOf (key));
+            shot (juce::String ("tuning-") + key + "-wood.png", Content::tuningPage, drumOf (key));
+            if (auto* v = processor.parameterRaw (juce::String (key) + "_hoops")) v->store (0.0f);
+        }
+        shot ("tuning-tom1.png", Content::tuningPage, drumOf ("tom1"));
+        {
+            auto e = open (Content::kitPage, drumOf ("snare1"));
+            e->content().setEditingForTest (true, false);
+            e->content().openAddMenuForTest();
+            save (*e, dir.getChildFile ("edit-add.png"));
+        }
+        return 0;
+    }
+
     if (argc > 2 && juce::String (argv[2]) == "piccolo")
     {
         auto shot = [&] (const juce::String& name, int page, int d, int w = 1536) {
