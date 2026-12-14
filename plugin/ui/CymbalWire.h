@@ -39,6 +39,7 @@ struct CymbalPosition
     bool pedal;           // the hi-hat's pedal goes with it, drawn while it plays a hi-hat
     bool pedalSet = false;      // its pedal placed on its own (the kit builder), at pedalAt
     double pedalX = 0, pedalY = 0, pedalHeading = 0;
+    double drawScale = 1;       // its drawn size on the KIT page (the kit builder)
 };
 
 // The positions, one table (Kris, 2026-12-09: these six; whether nine is still his to decide). Kit

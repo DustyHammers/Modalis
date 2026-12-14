@@ -2245,6 +2245,48 @@ void kitCymbalChecks()
               "the kit area: the whole kit dragged toward the throne stops as one (shape kept) when its first piece (the Popcorn Snare) reaches the "
               "throne's centre line; moved " + juce::String(shift, 1) + "\"");
     }
+    {
+        // DRAWN SIZE (Kris, 2026-12-14): a piece drawn smaller or larger on the KIT page, its hits and head with it
+        namespace wire = tympanis::ui::wire;
+        Host h(44100, 256);
+        const auto drumOf = [](const char* key) { for (size_t i = 0; i < kDrums.size(); ++i) if (std::string(kDrums[i].key) == key) return (int) i; return -1; };
+        const int sn = drumOf("snare1");
+        Pose p; p.placed = true; p.y = -14; p.z = 25; p.size = 0.8;
+        h.p->setDrumPose(sn, p);
+        Host g(44100, 256);
+        g.p->loadKitJson(h.p->kitFileJson());
+        Host o(44100, 256);
+        o.p->loadKitJson(h.p->kitFileJson().replace("0.000 -14.000 25.000 0.000 0.000 0.000 0.800", "0.000 -14.000 25.000 0.000 0.000 0.000"));
+        Pose big = p; big.size = 3.0;
+        h.p->setDrumPose(sn, big);
+        check(g.p->drumPose(sn).size == 0.8 && o.p->drumPose(sn).placed && o.p->drumPose(sn).size == 1.0 && h.p->drumPose(sn).size == kDrawnSizeMax,
+              "DRAWN SIZE: saved with the pose (a kit file keeps 80 %); a pose from before it loads at 100 %; held to 50 .. 150 %");
+        // a cymbal and a drum drawn at 80 %: 80 % across, their hits' flashes 80 % as far from their centres
+        const auto cam = wire::kitCamera();
+        const auto& pos = wire::cymbalPositions()[1];   // the 20" ride's place (not the hats)
+        const int preset = h.p->getKitCymbalPreset(pos.kitCymbal);
+        wire::KitCymbalWire full(pos, preset, cam), small(pos, preset, cam.scaledAbout(pos.centre, 0.8));
+        wire::CymbalDrawing df, ds;
+        const auto hf = full.makeHit(0.9, 1.0, false, false, 0.0, 0.5), hs = small.makeHit(0.9, 1.0, false, false, 0.0, 0.5);
+        full.draw(&hf, 1, 50.0, 0.0, 0.0, df);
+        small.draw(&hs, 1, 50.0, 0.0, 0.0, ds);
+        const auto c0 = cam.project(pos.centre);
+        const auto dist = [&](const wire::CymbalDrawing& d) { return d.flashes.empty() ? -1.0 : std::hypot(d.flashes[0].centre.x - c0.x, d.flashes[0].centre.y - c0.y); };
+        const double wRatio = (ds.x1 - ds.x0) / (df.x1 - df.x0), fRatio = dist(ds) / dist(df);
+        auto spec = wire::kitLayout()[(size_t) wire::kitItemForDrum(sn)].spec;
+        const auto drumF = wire::drawDrum(spec, cam), drumS = wire::drawDrum(spec, cam.scaledAbout(spec.C, 0.8));
+        std::vector<wire::Segment> segs;
+        std::vector<wire::HeadMesh::Flash> ff, fs;
+        const wire::Hit hit { 0.02, 1.0, 0.8, 0.5 };
+        drumF.head.draw(&hit, 1, segs, ff);
+        drumS.head.draw(&hit, 1, segs, fs);
+        const auto cd = cam.project(spec.C);
+        const auto fd = [&](const std::vector<wire::HeadMesh::Flash>& f) { return f.empty() ? -1.0 : std::hypot(f[0].centre.x - cd.x, f[0].centre.y - cd.y); };
+        const double dw = (drumS.x1 - drumS.x0) / (drumF.x1 - drumF.x0), df2 = fd(fs) / fd(ff);
+        check(std::abs(wRatio - 0.8) < 0.05 && std::abs(fRatio - 0.8) < 0.05 && std::abs(dw - 0.8) < 0.05 && std::abs(df2 - 0.8) < 0.05,
+              "DRAWN SIZE: a cymbal and a drum drawn at 80 % are 80 % across, and their hits flash 80 % as far from their centres (cymbal "
+              + juce::String(wRatio, 3) + ", " + juce::String(fRatio, 3) + "; drum " + juce::String(dw, 3) + ", " + juce::String(df2, 3) + ")");
+    }
     namespace wire = tympanis::ui::wire;
     using Content = tympanis::ui::Content;
     cymbalis::ui::CymbalView::setOpenGLAllowed(false);

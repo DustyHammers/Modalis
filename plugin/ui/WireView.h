@@ -48,6 +48,7 @@ public:
     void setEditCamera (bool on);
     bool isEditCamera() const noexcept { return editCamera; }
     juce::Point<float> projectKit (double x, double y, double z) const;
+    wire::Camera itemCamera (const wire::KitItem& item) const;   // a drum's camera at its drawn size
     enum class Mode
     {
         drum,

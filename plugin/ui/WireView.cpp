@@ -270,7 +270,8 @@ void WireView::makeCymbalWires()
     cymbalSlots.resize (positions.size());
     for (size_t p = 0; p < positions.size(); ++p)
         if (cymbalSlots[p].preset >= 0 && cymbalSlots[p].wire == nullptr)
-            cymbalSlots[p].wire = std::make_unique<wire::KitCymbalWire> (positions[p], cymbalSlots[p].preset, kitCam());
+            cymbalSlots[p].wire = std::make_unique<wire::KitCymbalWire> (positions[p], cymbalSlots[p].preset,
+                                                                          kitCam().scaledAbout (positions[p].centre, positions[p].drawScale));
 }
 
 void WireView::setCymbalOpening (int kitCymbal, float opening)
@@ -906,17 +907,19 @@ void WireView::build (float scale)
             spec.snaresOff = snaresOff[(size_t) layout[k].drum];
             wire::setWoodHoops (spec, woodHoops[(size_t) layout[k].drum]);
             wire::setHeads (spec, calfHeads[(size_t) layout[k].drum], feltBeaters[(size_t) layout[k].drum]);
-            it.drawing = wire::drawDrum (spec, cam, 0.0, finish);
+            // its drawn size (the kit builder; Kris, 2026-12-14): about its place, a piece on the floor about the floor
+            const auto icam = itemCamera (layout[k]);
+            it.drawing = wire::drawDrum (spec, icam, 0.0, finish);
             if (layout[k].spec.kind == wire::Kind::kick)
             {
                 // its pedal: the fixed parts with the drum; the moving parts over the frame
                 auto ks = wire::kitSpec (layout[k], 0.0);
                 ks.beaterDrop = beaterDrops[(size_t) layout[k].drum];
                 wire::setHeads (ks, calfHeads[(size_t) layout[k].drum], feltBeaters[(size_t) layout[k].drum]);
-                wire::addKickPedal (it.drawing, ks, cam, 0.0, 0.0, wire::PedalParts::fixed);
+                wire::addKickPedal (it.drawing, ks, icam, 0.0, 0.0, wire::PedalParts::fixed);
                 it.pedal = true;
                 it.pedalKick = ks;
-                it.pedalCam = cam;
+                it.pedalCam = icam;
             }
             it.drawing.depth += layout[k].depthBias;
             it.depth = it.drawing.depth;
@@ -1204,14 +1207,14 @@ void WireView::applySelection()
         spec.snaresOff = snaresOff[(size_t) kit.drum];
         wire::setWoodHoops (spec, woodHoops[(size_t) kit.drum]);
         wire::setHeads (spec, calfHeads[(size_t) kit.drum], feltBeaters[(size_t) kit.drum]);
-        selDrawing = wire::drawDrum (spec, kitCam(), 1.0, finish);
+        selDrawing = wire::drawDrum (spec, itemCamera (kit), 1.0, finish);
         selDrawing.head.minGap = (float) (kHeadMinGapPx / builtScale);
         selDrawing.head.minRingGap = (float) (kHeadMinRingGapPx / builtScale);
         if (kit.spec.kind == wire::Kind::kick)
         {
             auto ks = wire::kitSpec (kit, 0.0);
             wire::setHeads (ks, calfHeads[(size_t) kit.drum], feltBeaters[(size_t) kit.drum]);
-            wire::addKickPedal (selDrawing, ks, kitCam(), 1.0, 0.0, wire::PedalParts::fixed);
+            wire::addKickPedal (selDrawing, ks, itemCamera (kit), 1.0, 0.0, wire::PedalParts::fixed);
         }
         selBox = pixelBox (selDrawing.x0, selDrawing.y0, selDrawing.x1, selDrawing.y1, 14.0f);
         if (! selBox.isEmpty())
@@ -1639,6 +1642,15 @@ void WireView::mouseUp (const juce::MouseEvent& e)
 wire::Camera WireView::kitCam() const
 {
     return editCamera ? wire::kitEditCamera() : wire::kitCamera();
+}
+
+// A drum drawn at its drawn size (KitItem::drawScale): about its head's centre, a bass drum or floor tom about
+// the floor under it (it stays on the floor).
+wire::Camera WireView::itemCamera (const wire::KitItem& item) const
+{
+    const auto& C = item.spec.C;
+    const bool floor = item.spec.kind == wire::Kind::kick || item.spec.kind == wire::Kind::floor;
+    return kitCam().scaledAbout (floor ? wire::V3 { C.x, C.y, 0 } : C, item.drawScale);
 }
 
 void WireView::setEditCamera (bool on)

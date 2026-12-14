@@ -124,6 +124,7 @@ void setKitCymbalPlaces (const std::vector<KitCymbalPlace>& places)
         at->towardDeg = p.forward;
         at->sideDeg = p.sideways;
         at->yawDeg = p.turn;
+        at->drawScale = p.size;
     }
 }
 

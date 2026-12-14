@@ -66,9 +66,13 @@ struct Pose
 {
     bool placed = false;
     double x = 0, y = 0, z = 0, forward = 0, sideways = 0, turn = 0;
+    // its drawn size on the KIT page (Kris, 2026-12-14: to make up for the camera's perspective), 1 = its true
+    // size; the drawing only (the sound, the ABOVE plan and its stored size unchanged)
+    double size = 1.0;
     bool operator== (const Pose& o) const noexcept
     {
-        return placed == o.placed && x == o.x && y == o.y && z == o.z && forward == o.forward && sideways == o.sideways && turn == o.turn;
+        return placed == o.placed && x == o.x && y == o.y && z == o.z && forward == o.forward && sideways == o.sideways && turn == o.turn
+               && size == o.size;
     }
 };
 
@@ -78,6 +82,7 @@ struct Pose
 // forward (the plan's -54 .. 68.5), heights 0 .. 96; a value that is not a number taken as 0. The default kit lies
 // well inside (x -39 .. 54, y -26 .. 16, up to 53 high), and every piece stays 54" or more in front of the KIT
 // camera (eye at y -95).
+constexpr double kDrawnSizeMin = 0.5, kDrawnSizeMax = 1.5; // a piece's drawn size (Pose::size), 50 .. 150 %
 constexpr double kKitXMin = -60.0, kKitXMax = 78.0, kKitYMin = -41.0, kKitYMax = 66.0, kKitZMin = 0.0, kKitZMax = 96.0;
 inline Pose inKitArea (Pose p) noexcept
 {
@@ -88,6 +93,7 @@ inline Pose inKitArea (Pose p) noexcept
     p.forward = lim (p.forward, -180.0, 180.0);
     p.sideways = lim (p.sideways, -180.0, 180.0);
     p.turn = lim (p.turn, -180.0, 180.0);
+    p.size = std::isfinite (p.size) ? std::clamp (p.size, kDrawnSizeMin, kDrawnSizeMax) : 1.0;
     return p;
 }
 

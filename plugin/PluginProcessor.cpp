@@ -1677,6 +1677,7 @@ static juce::String poseText(const Pose& p)
 {
     juce::StringArray a;
     for (double v : { p.x, p.y, p.z, p.forward, p.sideways, p.turn }) a.add(juce::String(v, 3));
+    if (p.size != 1.0) a.add(juce::String(p.size, 3)); // its drawn size, when not its true size (a 7th value)
     return a.joinIntoString(" ");
 }
 
@@ -1684,10 +1685,10 @@ static Pose poseFrom(const juce::var& v)
 {
     Pose p;
     const auto t = juce::StringArray::fromTokens(v.toString(), " ", "");
-    if (t.size() != 6) return p;
+    if (t.size() != 6 && t.size() != 7) return p;
     p.placed = true;
-    double* f[] = { &p.x, &p.y, &p.z, &p.forward, &p.sideways, &p.turn };
-    for (int i = 0; i < 6; ++i) *f[i] = t[i].getDoubleValue();
+    double* f[] = { &p.x, &p.y, &p.z, &p.forward, &p.sideways, &p.turn, &p.size };
+    for (int i = 0; i < t.size(); ++i) *f[i] = t[i].getDoubleValue();
     return inKitArea(p); // a session or kit file from before the kit area (or edited by hand): inside it
 }
 

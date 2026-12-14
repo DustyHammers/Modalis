@@ -53,10 +53,22 @@ struct Camera
     static Camera orbit (V3 target, double elevDeg, double dist, double F, double cx, double cy, double azDeg);
 
     Pt project (V3 p) const noexcept;
-    double depth (V3 p) const noexcept { return dot (p - pos, f); }
+    double depth (V3 p) const noexcept { return dot (drawn (p) - pos, f); }
+    // The same camera drawing every point scaled by s about c (a piece's drawn size about its place; Kris,
+    // 2026-12-14: to make up for the perspective): its drawing only.
+    Camera scaledAbout (V3 c, double s) const noexcept
+    {
+        Camera k = *this;
+        k.about = c;
+        k.scale = s;
+        return k;
+    }
 
     V3 pos, f, r, u;
     double F = 1000, cx = 0, cy = 0;
+    V3 about {};
+    double scale = 1;
+    V3 drawn (V3 p) const noexcept { return scale == 1 ? p : about + scale * (p - about); }
 };
 
 enum class Kind : std::uint8_t
@@ -221,6 +233,7 @@ constexpr int kDrumCount = 24;
 struct KitPose
 {
     double x = 0, y = 0, z = 0, forward = 0, sideways = 0, turn = 0;
+    double size = 1;   // its drawn size (tympanis::Pose::size)
 };
 // A slot of the kit as the editor draws it: its type (a KitMap.h type key), its key, and its pose when
 // placed (not placed: the default kit's place for its key, a lone bass drum straight ahead right of the
@@ -278,6 +291,7 @@ struct KitItem
     int drum;       // KitMap.h index
     DrumSpec spec;
     double depthBias; // the rack toms sit in front of the kicks they rest on
+    double drawScale = 1; // its drawn size on the KIT page (its pose's size)
 };
 const std::vector<KitItem>& kitLayout();
 // A kit item with its shell depthOffIn deeper (a rack tom: its bottom stays where it rests on the
