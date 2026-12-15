@@ -226,10 +226,10 @@ private:
     bool drawStack (const cymbalis::ui::wire::Hit* hits, int numHits, double nowMs, double sel, CymbalDrawing& out);
 };
 
-// The hi-hat's pedal (in the bass drum pedal's style, addKickPedal's parts and sizes): the base
-// plate, two posts with the axle's housing across them, the sprocket, the chain to the toe, the
-// footboard hinged at the heel, the pull rod's stub. Its toe rises with the hats' opening, 4 degrees
-// closed to 20 open (as Cymbalis). sel 1: 35 % brighter (the hats selected).
+// The hi-hat's pedal, a remote (cable) pedal (Kris, 2026-12-15, his photos of Trick's Predator): the base plate,
+// the footboard hinged at its back edge, at the front a crank and short link from the board's toe to a pulley that
+// winds the cable, its guide wheel, block and ferrule (the sheathed cable not drawn yet). Its toe rises with the
+// hats' opening, 8 degrees closed to 17 open. sel 1: 35 % brighter (the hats selected).
 void drawHiHatPedal (const HiHatPedalPlace& place, const Camera& cam, double opening, double sel, std::vector<Segment>& out,
                      float& x0, float& y0, float& x1, float& y1);
 // Its place in the drawing order.

@@ -728,8 +728,7 @@ bool KitCymbalWire::drawStack (const cw::Hit* hits, int numHits, double nowMs, d
 }
 
 // ---------------------------------------------------------------------------------------------
-// The hi-hat's pedal (the mockup session's makeHiHatPedal): addKickPedal's base plate, posts, axle
-// housing, sprocket, chain and footboard, symmetric, with two posts; no stand.
+// The hi-hat's pedal: a remote cable pedal (CymbalWire.h).
 double hiHatPedalDepth (const HiHatPedalPlace& hp, const Camera& cam)
 {
     const double hd = hp.headingDeg * kDeg;
@@ -790,50 +789,38 @@ void drawHiHatPedal (const HiHatPedalPlace& hp, const Camera& cam, double openin
         for (size_t i = 0; i < t.size(); ++i)
             seg (t[i], b[i], side);
     };
-    const double axleF = -1.9, axleZ = 7.3, camR = 1.25, postX = 1.95;
-    const double heelF = -15.55, toeF = -2.55, heelZ = 0.85, bw = 1.375;
-    const double ang = (4.0 + 16.0 * opening) * kDeg; // its toe up 4 degrees closed, 20 open (Cymbalis's)
+    // A remote (cable) pedal (Kris, 2026-12-15, his photos of Trick's Predator): the footboard hinged at the base
+    // plate's back edge; at the front, low on the plate, the pulley's housing: a crank on its axle, a short straight
+    // link up to the board's tongue; the cable wound on the pulley, out forward under a guide wheel in its swivel
+    // bracket, turned up into its block and ferrule (the sheathed cable to the hats waits for the hardware, Kris,
+    // 2026-12-15).
+    const double heelF = -16.2, toeF = -2.6, heelZ = 0.85, bwHeel = 1.85, bwToe = 1.75;
+    const double ang = (8.0 + 9.0 * opening) * kDeg; // its toe up 8 degrees closed (above the pulley), 17 open (2.2" of travel)
     const double toeZ = heelZ + (toeF - heelF) * std::tan (ang);
-    // the base plate (the kick pedal's outline, symmetric)
-    slab ({ { -2.6, -0.1 }, { 2.6, -0.1 }, { 2.8, -0.4 }, { 2.4, -4.2 }, { 1.75, heelF - 0.6 }, { 1.55, heelF - 0.9 }, { -1.55, heelF - 0.9 },
-            { -1.75, heelF - 0.6 }, { -2.4, -4.2 }, { -2.8, -0.4 } },
+    // the base plate, out to just past the heel hinge, a tab at the front for the guide wheel's bracket
+    slab ({ { -2.3, 0.2 }, { 2.3, 0.2 }, { 2.5, -0.1 }, { 2.5, -4.0 }, { 2.1, heelF - 0.1 }, { 1.85, heelF - 0.4 }, { -1.85, heelF - 0.4 },
+            { -2.1, heelF - 0.1 }, { -2.5, -4.0 }, { -2.5, -0.1 } },
           0.35, 0.35, alu * 0.75, dim * 0.7);
-    // two posts, each as the kick pedal's (a machined column with its slot)
-    const double pf0 = axleF + 0.75, pf1 = axleF - 0.55;
-    for (double side : { -1.0, 1.0 })
+    slab ({ { -0.15, 0.2 }, { 0.95, 0.2 }, { 0.95, 2.35 }, { -0.15, 2.35 } }, 0.3, 0.25, dim, dark);
+    // the heel: the hinge block, rod, end caps
+    slab ({ { -bwHeel + 0.1, heelF + 0.45 }, { bwHeel - 0.1, heelF + 0.45 }, { bwHeel - 0.1, heelF - 0.3 }, { -bwHeel + 0.1, heelF - 0.3 } }, 0.62, 0.27, dim, dark);
+    seg (P (-bwHeel - 0.05, heelF, heelZ - 0.15), P (bwHeel + 0.05, heelF, heelZ - 0.15), dim);
+    for (double sd : { -1.0, 1.0 })
     {
-        const double px0 = side * postX - 0.4, px1 = side * postX + 0.4;
-        for (double x : { px0, px1 })
-        {
-            path ({ P (x, pf0 + 0.3, 0.35), P (x, pf0, 1.0), P (x, pf0, axleZ - 0.5), P (x, pf1, axleZ - 0.9), P (x, pf1, 1.0), P (x, pf1 - 0.5, 0.35) }, alu);
-            path ({ P (x, pf0 - 0.35, 2.2), P (x, pf0 - 0.35, axleZ - 1.6), P (x, pf1 + 0.3, axleZ - 1.7), P (x, pf1 + 0.3, 2.2) }, dim * 0.8, 1, true);
-        }
-        for (double f : { pf0, pf1 })
-            seg (P (px0, f, axleZ - (f == pf0 ? 0.5 : 0.9)), P (px1, f, axleZ - (f == pf0 ? 0.5 : 0.9)), dim);
+        const double cx0 = sd < 0 ? -bwHeel - 0.38 : bwHeel + 0.05;
+        cylinder (P (cx0, heelF, heelZ - 0.15), X, F, Z, 0.33, 0.3, alu, 14);
+        circle (P (sd < 0 ? cx0 : cx0 + 0.33, heelF, heelZ - 0.15), F, Z, 0.11, dim, 8);
     }
-    // the axle's housing across the posts' tops
-    cylinder (P (-postX - 0.55, axleF, axleZ), X, F, Z, 2 * postX + 1.1, 0.55, alu, 24);
-    // the sprocket in the middle, turning with the pedal
-    const double turn = (1.0 - opening) * 0.45;
-    const V3 cc = P (0, axleF, axleZ);
-    for (double o : { -0.18, 0.18 })
-        arc (cc + o * X, F, Z, camR, alu, kPi * 0.55 + turn - kPi, kPi * 1.35 + turn - kPi, 20);
-    // the pull rod's stub: up from the sprocket's far side (the stand is not drawn)
-    const V3 rod0 = cc + camR * 0.7 * F;
-    for (double o : { -0.09, 0.09 })
-        seg (rod0 + o * X, rod0 + o * X + V3 { 0, 0, 3.0 }, alu * 0.9);
-    circle (rod0 + V3 { 0, 0, 3.0 }, X, F, 0.2, dim, 10);
-    // the heel hinge and block
-    seg (P (-bw - 0.2, heelF, heelZ - 0.1), P (bw + 0.2, heelF, heelZ - 0.1), dim);
-    for (double x : { -bw - 0.2, bw + 0.2 })
-        cylinder (P (x < 0 ? x - 0.3 : x, heelF, heelZ - 0.1), X, F, Z, 0.3, 0.28, alu, 12);
-    slab ({ { -bw - 0.15, heelF + 0.4 }, { bw + 0.15, heelF + 0.4 }, { bw + 0.15, heelF - 0.5 }, { -bw - 0.15, heelF - 0.5 } }, 0.7, 0.35, dim, dark);
-    // the footboard: a full-width plate, rounded toe
+    // the footboard: wide at the heel, a curved step on its left to a tongue on the right, 0.3" thick
     const auto board = [&] (double x, double f) {
         const double t = (f - heelF) / (toeF - heelF);
         return P (x, f, heelZ + t * (toeZ - heelZ));
     };
-    const std::vector<std::pair<double, double>> outline { { -bw, heelF }, { -bw, toeF - 0.5 }, { -bw + 0.5, toeF }, { bw - 0.5, toeF }, { bw, toeF - 0.5 }, { bw, heelF } };
+    const double notchF = toeF - 2.4;
+    const std::vector<std::pair<double, double>> outline {
+        { -bwHeel + 0.15, heelF - 0.25 }, { -bwHeel, heelF - 0.1 }, { -1.6, notchF }, { -0.9, notchF + 0.08 }, { -0.1, notchF + 0.3 },
+        { 0.55, notchF + 0.6 }, { 0.95, notchF + 1.1 }, { 0.95, toeF - 0.1 }, { 1.05, toeF }, { bwToe - 0.1, toeF }, { bwToe, toeF - 0.1 },
+        { bwHeel, heelF - 0.1 }, { bwHeel - 0.15, heelF - 0.25 } };
     std::vector<V3> topv, bot;
     for (const auto& [x, f] : outline)
     {
@@ -844,23 +831,129 @@ void drawHiHatPedal (const HiHatPedalPlace& hp, const Camera& cam, double openin
     path (bot, dim * 0.75, 1, true);
     for (size_t i = 0; i < topv.size(); ++i)
         seg (topv[i], bot[i], dim * 0.75);
-    for (double x : { -0.45, 0.45 })
-        circle (board (x, heelF + 0.75), X, normalised (board (0, toeF) - board (0, heelF)), 0.14, dim, 10);
-    seg (board (0.0, heelF + 1.4), board (0.0, toeF - 1.2), dim * 0.45);
-    // the toe link and the chain over the sprocket's drummer side
-    const V3 toe = board (0.0, toeF + 0.15);
-    const V3 link = toe + V3 { 0, 0, 0.9 } + 0.25 * F;
-    for (double o : { -0.22, 0.22 })
-        seg (toe + o * X, link + o * X, alu);
-    circle (link, F, Z, 0.16, dim, 10);
-    const V3 chain0 = cc - camR * F;
-    for (double o : { -0.14, 0.14 })
-        seg (chain0 + o * X, link + o * X, alu);
-    for (int k = 1; k < 16; ++k)
+    const V3 along = normalised (board (0, toeF) - board (0, heelF));
+    for (double x : { -0.75, 0.75 })
+        circle (board (x, heelF + 0.35), X, along, 0.14, dim, 10);
+    seg (board (0.0, heelF + 1.4), board (0.0, notchF - 0.6), dim * 0.45);
+
+    // the pulley's housing: its axle across, 1.4" up, 1.3" behind the plate's front; two cheeks on the plate
+    const double aF = -1.3, aZ = 1.4, crankR = 1.0, linkL = 2.6, pulR = 0.95;
+    const double cheekX[2] = { -0.75, 0.9 };
+    for (double cx : cheekX)
+        for (double x : { cx, cx + 0.2 })
+        {
+            std::vector<V3> pts { P (x, aF + 0.95, 0.35), P (x, aF + 0.95, aZ) };
+            for (int i = 0; i <= 12; ++i)
+            {
+                const double t = kPi * i / 12;
+                pts.push_back (P (x, aF, aZ) + 0.95 * (std::cos (t) * F + std::sin (t) * Z));
+            }
+            pts.push_back (P (x, aF - 0.95, 0.35));
+            path (pts, x == cx ? dim : dim * 0.8, 1, true);
+        }
+    cylinder (P (-0.95, aF, aZ), X, F, Z, 2.3, 0.22, alu, 12);             // the axle, its ends past the cheeks
+    circle (P (-0.95, aF, aZ), F, Z, 0.1, dim, 6);
+    // the linkage: the toe pivot under the tongue's end (on a clevis), the crank's pin where a link of linkL from it
+    // meets a circle of crankR round the axle (the crank's turn sets the pulley's)
+    const double linkX = 1.38, crankX = 1.15;
+    const V3 Tp = board (linkX, toeF - 0.25) - 0.45 * Z;
+    const double tf = dot (Tp - O, F), tz = dot (Tp - O, Z);
+    const double dF = tf - aF, dZ = tz - aZ, d = std::max (1e-6, std::hypot (dF, dZ));
+    const double aa = (crankR * crankR - linkL * linkL + d * d) / (2 * d), hh = std::sqrt (std::max (0.0, crankR * crankR - aa * aa));
+    const double mF = aF + aa * dF / d, mZ = aZ + aa * dZ / d;
+    const double cF = mF - hh * dZ / d, cZ = mZ + hh * dF / d;   // the pin on the side away from the plate
+    const double crankAng = std::atan2 (cZ - aZ, cF - aF);
+    const V3 Cp = P (crankX, cF, cZ);
+    // the clevis under the tongue
+    for (double x : { linkX - 0.16, linkX + 0.16 })
+        path ({ board (x, toeF - 0.7), board (x, toeF - 0.7) - 0.6 * Z, Tp + (x - linkX) * X - 0.2 * along, board (x, toeF - 0.05) }, alu * 0.9);
+    // the link: a straight bar 0.35" wide with its two eyes
     {
-        const V3 q = chain0 + (k / 16.0) * (link - chain0);
-        seg (q - 0.14 * X, q + 0.14 * X, dim);
+        const V3 T = Tp, C = P (linkX, cF, cZ);
+        const V3 ln = normalised (cross (X, C - T));
+        for (double o : { -0.17, 0.17 })
+            seg (T + o * ln, C + o * ln, alu);
+        circle (T, F, Z, 0.2, alu, 12);
+        circle (C, F, Z, 0.2, alu, 12);
+        circle (T + 0.08 * X, F, Z, 0.09, dim, 6);
+        circle (C + 0.08 * X, F, Z, 0.09, dim, 6);
     }
+    // the crank: a bar from its boss on the axle to the pin
+    {
+        const V3 A = P (crankX, aF, aZ);
+        const V3 cd = normalised (Cp - A), cn = cross (X, cd);
+        for (double x : { crankX - 0.09, crankX + 0.09 })
+        {
+            seg (A + (x - crankX) * X + 0.4 * cn, Cp + (x - crankX) * X + 0.22 * cn, alu);
+            seg (A + (x - crankX) * X - 0.4 * cn, Cp + (x - crankX) * X - 0.22 * cn, alu);
+            arc (A + (x - crankX) * X, cd, cn, 0.4, alu, kPi / 2, 3 * kPi / 2, 10);
+            arc (Cp + (x - crankX) * X, cd, cn, 0.22, alu, -kPi / 2, kPi / 2, 8);
+        }
+    }
+    // the pulley between the cheeks: a drum with a flange each side and a cut sector (where the cable's end is held),
+    // turning with the crank
+    const double pulTurn = crankAng;
+    const double cutA0 = pulTurn + 0.6, cutA1 = pulTurn + 1.7;
+    for (double x : { -0.35, 0.55 })
+    {
+        arc (P (x, aF, aZ), F, Z, pulR, alu, cutA1, cutA0 + 2 * kPi, 40);
+        for (double t : { cutA0, cutA1 })
+            seg (P (x, aF, aZ) + pulR * (std::cos (t) * F + std::sin (t) * Z), P (x, aF, aZ) + 0.45 * (std::cos (t) * F + std::sin (t) * Z), dim);
+        arc (P (x, aF, aZ), F, Z, 0.45, dim, cutA0, cutA1, 8);
+    }
+    circle (P (0.1, aF, aZ), F, Z, 0.8, dim * 0.8, 32);   // the groove
+    // the cable (steel, thin): wound round the pulley's underside from its anchor to the bottom, then forward to
+    // the guide wheel's underside, round its front, and up into the block
+    const Rgb steel = kChromeD * (0.95 * bright);
+    const double cx = 0.1, gF = 1.3, gR = 0.65, gZ = aZ - 0.8 + gR;   // the guide wheel in line with the groove's bottom
+    {
+        std::vector<V3> c;
+        const double a0 = cutA1 - 2 * kPi < -kPi / 2 - 0.2 ? cutA1 - 2 * kPi : -kPi / 2 - 1.2;
+        for (int i = 0; i <= 16; ++i)
+        {
+            const double t = a0 + (-kPi / 2 - a0) * i / 16;
+            c.push_back (P (cx, aF, aZ) + 0.8 * (std::cos (t) * F + std::sin (t) * Z));
+        }
+        for (int i = 0; i <= 12; ++i)
+        {
+            const double t = -kPi / 2 + (kPi / 2) * i / 12;
+            c.push_back (P (cx, gF, gZ) + gR * (std::cos (t) * F + std::sin (t) * Z));
+        }
+        c.push_back (P (cx, gF + gR, gZ + 1.4));
+        path (c, steel);
+    }
+    // the guide wheel (its groove and hub) and its bracket: two cheeks on a swivel block on the front tab
+    for (double x : { cx - 0.15, cx + 0.15 })
+        circle (P (x, gF, gZ), F, Z, gR + 0.08, alu, 28);
+    circle (P (cx, gF, gZ), F, Z, 0.18, dim, 10);
+    for (double x : { cx - 0.32, cx + 0.32 })
+        path ({ P (x, gF - 0.9, 0.55), P (x, gF - 0.9, gZ + 0.25), P (x, gF - 0.2, gZ + 0.25), P (x, gF + 0.1, gZ - 0.1), P (x, gF + 0.1, 0.55) }, dim, 1, true);
+    cylinder (P (cx, gF - 0.4, 0.3), Z, F, X, 0.25, 0.45, dim, 16);   // the swivel
+    // the cable's block: up from the wheel's front, the cable through it, the threaded ferrule on top
+    const double bF0 = gF + 0.2, bF1 = gF + 1.05, bZ0 = gZ - 0.1, bZ1 = gZ + 1.35;
+    {
+        std::vector<std::pair<double, double>> blk { { cx - 0.35, bF0 }, { cx + 0.35, bF0 }, { cx + 0.35, bF1 }, { cx - 0.35, bF1 } };
+        std::vector<V3> t, b;
+        for (const auto& [x, f] : blk)
+        {
+            t.push_back (P (x, f, bZ1));
+            b.push_back (P (x, f, bZ0));
+        }
+        path (t, alu, 1, true);
+        path (b, dim, 1, true);
+        for (size_t i = 0; i < t.size(); ++i)
+            seg (t[i], b[i], dim);
+    }
+    const V3 exit0 = P (cx, gF + gR, bZ1);
+    for (int k = 0; k < 6; ++k)   // the ferrule's hex nut
+    {
+        const double t0 = 2 * kPi * k / 6, t1 = 2 * kPi * (k + 1) / 6;
+        const V3 e0 = 0.24 * (std::cos (t0) * F + std::sin (t0) * X), e1 = 0.24 * (std::cos (t1) * F + std::sin (t1) * X);
+        seg (exit0 + e0, exit0 + e1, dim);
+        seg (exit0 + 0.3 * Z + e0, exit0 + 0.3 * Z + e1, dim);
+        seg (exit0 + e0, exit0 + 0.3 * Z + e0, dim * 0.8);
+    }
+    cylinder (exit0 + 0.3 * Z, Z, F, X, 0.45, 0.16, alu, 12);   // the ferrule's thread
     x0 = y0 = 1.0e9f;
     x1 = y1 = -1.0e9f;
     for (const auto& s : out)

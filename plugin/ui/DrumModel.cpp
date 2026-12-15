@@ -2154,16 +2154,20 @@ void addKickPedal (DrumDrawing& out, const DrumSpec& kick, const Camera& cam, do
     };
     const Rgb alu = kChrome, dim = kChromeD * 0.8, dark = kChromeD * 0.45;
     // the single post on the drummer's left; the axle's housing on top; the hub and cam on the axle
-    const double postX = -1.95, axleF = -1.9, axleZ = 7.3, camX = 0.95, camR = 1.25;
-    // the footboard 13" long (Trick's long board), 2.75" wide (measured from Kris's photos)
-    const double heelF = -15.55, toeF = -2.55, heelZ = 0.85, toeZ = 2.7 - 1.4 * swing, bw = 1.375;
+    const double postX = -1.95, axleF = -1.9, axleZ = 7.3, camX = 0.95;
+    // the footboard (Kris, 2026-12-15, from his photos of the Pro1-V and Black Widow): from its heel hinge at the base
+    // plate's back edge to its tongue's end just ahead of the axle, 15"; 3.7" wide at the heel, narrowing toward the
+    // toe; the toe 4.75" up at rest and 1" down at the hit (it sat too low and travelled too far; then a little lower
+    // with the link's straight end, Kris, 2026-12-15)
+    const double heelF = -16.2, toeF = -1.25, heelZ = 0.85, toeZ = 4.75 - 1.0 * swing, bwHeel = 1.85, bwToe = 1.3;
     const auto out0 = out.segments.size();
 
     if (fixedParts)
     {
-        // the base plate: wide at the hoop, tapering to the heel, rounded corners, 0.35" thick
-        slab ({ { -2.5, -0.1 }, { 2.0, -0.1 }, { 2.2, -0.4 }, { 2.2, -4.2 }, { 1.75, heelF - 0.6 }, { 1.55, heelF - 0.9 }, { -1.55, heelF - 0.9 },
-                { -1.75, heelF - 0.6 }, { -2.5, -4.2 }, { -2.7, -0.4 } },
+        // the base plate: wide at the hoop, narrowing to the heel, out to just past the heel hinge, rounded
+        // corners, 0.35" thick
+        slab ({ { -2.5, -0.1 }, { 2.2, -0.1 }, { 2.45, -0.4 }, { 2.45, -4.6 }, { 2.1, heelF - 0.1 }, { 1.85, heelF - 0.4 }, { -1.85, heelF - 0.4 },
+                { -2.1, heelF - 0.1 }, { -2.5, -4.6 }, { -2.7, -0.4 } },
               0.35, 0.35, alu * 0.75, dim * 0.7);
         // the hoop clamp and its two rubber bumpers
         path ({ P (-0.9, -0.15, 0.35), P (-0.9, 0.1, 1.3), P (0.9, 0.1, 1.3), P (0.9, -0.15, 0.35) }, dim);
@@ -2196,23 +2200,36 @@ void addKickPedal (DrumDrawing& out, const DrumSpec& kick, const Camera& cam, do
             const V3 e = std::cos (t) * F + std::sin (t) * Z;
             seg (P (-0.3, axleF, axleZ) + 0.8 * e, P (-0.3, axleF, axleZ) + 0.62 * e, dim * 0.6);
         }
-        // the heel: the hinge rod across, its two end caps, the base's heel block
-        seg (P (-bw - 0.2, heelF, heelZ - 0.1), P (bw + 0.2, heelF, heelZ - 0.1), dim);
-        for (double x : { -bw - 0.2, bw + 0.2 })
-            cylinder (P (x < 0 ? x - 0.3 : x, heelF, heelZ - 0.1), X, F, Z, 0.3, 0.28, alu, 12);
-        slab ({ { -bw - 0.15, heelF + 0.4 }, { bw + 0.15, heelF + 0.4 }, { bw + 0.15, heelF - 0.5 }, { -bw - 0.15, heelF - 0.5 } }, 0.7, 0.35, dim, dark);
+        // the heel at the plate's back edge: the hinge block on the plate, the hinge rod across, its two round end
+        // caps outside the board, their screws
+        slab ({ { -bwHeel + 0.1, heelF + 0.45 }, { bwHeel - 0.1, heelF + 0.45 }, { bwHeel - 0.1, heelF - 0.3 }, { -bwHeel + 0.1, heelF - 0.3 } }, 0.62, 0.27, dim, dark);
+        seg (P (-bwHeel - 0.05, heelF, heelZ - 0.15), P (bwHeel + 0.05, heelF, heelZ - 0.15), dim);
+        for (double sd : { -1.0, 1.0 })
+        {
+            const double x0 = sd < 0 ? -bwHeel - 0.38 : bwHeel + 0.05;
+            cylinder (P (x0, heelF, heelZ - 0.15), X, F, Z, 0.33, 0.3, alu, 14);
+            circle (P (sd < 0 ? x0 : x0 + 0.33, heelF, heelZ - 0.15), F, Z, 0.11, dim, 8);
+        }
+        // the axle's end cap outside the drive arm and link
+        cylinder (P (1.02, axleF, axleZ), X, F, Z, 0.12, 0.34, alu, 18);
+        circle (P (1.14, axleF, axleZ), F, Z, 0.14, dim, 6);   // its hex socket
     }
 
     if (movingParts)
     {
-        // the footboard: one flat plate, hinged at the heel; full width (2.75") to near the toe, then
-        // a tongue on the right half, clear of the post, out to the toe link; 0.3" thick
+        // the footboard: one flat plate, hinged at the heel; wide at the heel, narrowing toward the toe, then
+        // (a curved step on its left) a tongue on the right, clear of the post, out to the link; 0.3" thick
         auto board = [&] (double x, double f) {
             const double t = (f - heelF) / (toeF - heelF);
             return P (x, f, heelZ + t * (toeZ - heelZ));
         };
-        const double notchF = toeF - 1.6;
-        const std::vector<std::pair<double, double>> outline { { -bw, heelF }, { -bw, notchF }, { 0.0, notchF }, { 0.0, toeF }, { bw, toeF }, { bw, heelF } };
+        const double notchF = toeF - 2.6;
+        const auto rightEdge = [&] (double f) { return bwHeel + (bwToe - bwHeel) * (f - heelF) / (toeF - heelF); };
+        const double leftAtNotch = -1.45;
+        const std::vector<std::pair<double, double>> outline {
+            { -bwHeel + 0.15, heelF - 0.25 }, { -bwHeel, heelF - 0.1 }, { leftAtNotch, notchF }, { -1.0, notchF + 0.06 }, { -0.35, notchF + 0.22 },
+            { 0.05, notchF + 0.48 }, { 0.3, notchF + 0.9 }, { 0.3, toeF - 0.1 }, { 0.4, toeF }, { bwToe - 0.1, toeF }, { bwToe, toeF - 0.1 },
+            { rightEdge (heelF - 0.1), heelF - 0.1 }, { bwHeel - 0.15, heelF - 0.25 } };
         std::vector<V3> top, bottom;
         const V3 down { 0, 0, -0.3 };
         for (const auto& [x, f] : outline)
@@ -2224,58 +2241,126 @@ void addKickPedal (DrumDrawing& out, const DrumSpec& kick, const Camera& cam, do
         path (bottom, dim * 0.75, 1, true);
         for (size_t i = 0; i < top.size(); ++i)
             seg (top[i], bottom[i], dim * 0.75);
-        // the two screws at the heel end, and a faint brushed line down the middle
-        for (double x : { -0.45, 0.45 })
-            circle (board (x, heelF + 0.75), X, normalised (board (0, toeF) - board (0, heelF)), 0.14, dim, 10);
+        // the two screws at the heel end (the hinge under them), and a faint brushed line down the middle
+        const V3 alongBoard = normalised (board (0, toeF) - board (0, heelF));
+        for (double x : { -0.75, 0.75 })
+            circle (board (x, heelF + 0.35), X, alongBoard, 0.14, dim, 10);
         seg (board (0.0, heelF + 1.4), board (0.0, notchF - 0.6), dim * 0.45);
-        // the toe link: a short bar from the tongue's end up to the chain
-        const V3 toe = board (0.7, toeF + 0.15);
-        const V3 link = toe + V3 { 0, 0, 0.9 } + 0.25 * F;
-        for (double o : { -0.22, 0.22 })
-            seg (toe + o * X, link + o * X, alu);
-        circle (link, F, Z, 0.16, dim, 10);
+        // the toe stop: a hex bolt out of the tongue's end, under the clevis
+        {
+            const V3 b = board (0.5, toeF) - V3 { 0, 0, 0.15 };
+            for (int k = 0; k < 6; ++k)
+            {
+                const double t0 = 2 * kPi * k / 6, t1 = 2 * kPi * (k + 1) / 6;
+                const V3 e0 = 0.11 * (std::cos (t0) * X + std::sin (t0) * Z), e1 = 0.11 * (std::cos (t1) * X + std::sin (t1) * Z);
+                seg (b + 0.35 * alongBoard + e0, b + 0.35 * alongBoard + e1, dim);
+                seg (b + e0, b + 0.35 * alongBoard + e0, dim * 0.8);
+            }
+        }
+        // the direct drive (Kris, 2026-12-14, his photos of Trick's Pro1-V): no chain and no sprocket. A curved
+        // aluminium link from a clevis on the footboard's toe up to a pivot on the black hub's drive arm: straight
+        // at its foot, with three holes for the board's height (the middle one used), then bowed toward the drum.
+        // The arm turns with the beater: 1.22" from the axle, 25 degrees above forward at rest, 24 below at the
+        // hit, so its pivot drops 1" (the toe's travel) almost straight down and the link keeps its length (2.74"
+        // pivot to pivot) through the stroke.
+        const double rest = 40.0 * kPi / 180, hit = -9.0 * kPi / 180;
+        const double th = rest + swing * (hit - rest);
+        const double armR = 1.22, armA = th - 15.0 * kPi / 180;
+        const V3 axle = P (0.0, axleF, axleZ);
+        const V3 armDir = std::cos (armA) * F + std::sin (armA) * Z, armN = -std::sin (armA) * F + std::cos (armA) * Z;
+        const double armX0 = 0.5, armX1 = 0.72, linkX0 = 0.78, linkX1 = 0.98;
+        const V3 pivTop = axle + armR * armDir;
+        const V3 pivBot = board (0.0, toeF) + 0.15 * normalised (board (0, toeF) - board (0, heelF)) + V3 { 0, 0, 0.3 };
+        // the arm: a black plate from the hub (0.75" round the axle) tapering to the pivot's boss (0.3")
+        const Rgb hubCol = dark * 1.7;   // black anodised: its edges catch the light
+        for (double x : { armX0, armX1 })
+        {
+            const V3 o = x * X;
+            const V3 a0 = axle + o, a1 = pivTop + o;
+            seg (a0 + 0.62 * armN, a1 + 0.3 * armN, hubCol);
+            seg (a0 - 0.62 * armN, a1 - 0.3 * armN, hubCol);
+            arc (a1, armDir, armN, 0.3, hubCol, -kPi / 2, kPi / 2, 12);
+        }
+        for (double sg : { -1.0, 1.0 })
+            seg (pivTop + armX0 * X + sg * 0.3 * armN, pivTop + armX1 * X + sg * 0.3 * armN, hubCol);
+        // the clevis on the toe: two cheeks either side of the link's lower eye
+        const V3 boardDir = normalised (board (0, toeF) - board (0, heelF));
+        for (double x : { linkX0 - 0.1, linkX1 + 0.1 })
+        {
+            const V3 b0 = board (x, toeF - 0.45), b1 = board (x, toeF);
+            path ({ b0, b0 + V3 { 0, 0, 0.42 }, pivBot + (x - 0.0) * X + 0.22 * boardDir + V3 { 0, 0, 0.12 }, pivBot + x * X + 0.25 * boardDir - V3 { 0, 0, 0.2 }, b1 },
+                  alu * 0.9);
+        }
+        // the link: a flat bar 0.3" deep, 0.2" thick: straight from below its lowest hole to 0.6" above the middle
+        // one (the pivot), then a curve bowed 0.3" toward the drum up to the top pivot; its eyes and holes
+        {
+            const V3 up = normalised (pivTop - pivBot);
+            const V3 j0 = pivBot - 0.55 * up, j1 = pivBot + 0.6 * up;   // the straight part's ends
+            const V3 mid = 0.5 * (pivTop + j1), chord = pivTop - j1;
+            V3 bow = F - (dot (F, chord) / dot (chord, chord)) * chord;
+            bow = normalised (bow);
+            const V3 ctrl = mid + 0.6 * bow;   // a quadratic's control point: the curve's middle 0.3" out
+            const int n = 12;
+            for (double x : { linkX0, linkX1 })
+            {
+                const Rgb c = x == linkX1 ? alu : dim * 0.85;
+                for (double sd : { -0.15, 0.15 })
+                {
+                    const V3 nn0 = normalised (cross (X, up));
+                    std::vector<V3> pts { j0 + sd * nn0 + x * X };
+                    for (int i = 0; i <= n; ++i)
+                    {
+                        const double t = (double) i / n;
+                        const V3 q = (1 - t) * (1 - t) * j1 + 2 * (1 - t) * t * ctrl + t * t * pivTop;
+                        const V3 tg = i == 0 ? up : normalised (2 * (1 - t) * (ctrl - j1) + 2 * t * (pivTop - ctrl));
+                        const V3 nn = normalised (cross (X, tg));
+                        pts.push_back (q + sd * nn + x * X);
+                    }
+                    path (pts, c);
+                }
+                // its rounded foot
+                const V3 nn0 = normalised (cross (X, up));
+                arc (j0 + x * X, nn0, -1.0 * up, 0.15, c, 0, kPi, 6);
+            }
+            for (const V3& e : { pivTop, pivBot })
+            {
+                circle (e + linkX1 * X, F, Z, 0.2, alu, 14);
+                circle (e + (linkX1 + 0.08) * X, F, Z, 0.12, dim, 10);   // the shoulder bolt
+                circle (e + linkX0 * X, F, Z, 0.2, dim * 0.8, 14);
+            }
+            for (double o : { -0.3, 0.3 })   // the two other holes
+                circle (pivBot + o * up + linkX1 * X, F, Z, 0.08, dim, 8);
+        }
 
-        // the cam: an arc sprocket on the axle, the drummer's side, turning with the beater
-        const double turn = swing * 0.55;
-        const V3 cc = P (camX, axleF, axleZ);
-        const double c0 = kPi * 0.55 + turn, c1 = kPi * 1.35 + turn;
-        for (double o : { -0.18, 0.18 })
-            arc (cc + o * X, F, Z, camR, alu, c0 - kPi, c1 - kPi, 20);
-        for (double t : { c0 - kPi, c1 - kPi })
+        // the spring unit on the plate at the front right, beside the tongue (Kris's photos): a compression spring
+        // along the board between two blocks on a bracket, its rod through it, its flip lever outside; it
+        // shortens a little at the hit
         {
-            const V3 e = std::cos (t) * F + std::sin (t) * Z;
-            seg (cc + 0.2 * e, cc + camR * e, alu * 0.85);
-        }
-        // the chain: over the cam's drummer side, down to the toe link
-        const V3 chain0 = cc - camR * F;
-        for (double o : { -0.14, 0.14 })
-            seg (chain0 + o * X, link + o * X, alu);
-        for (int k = 1; k < 16; ++k)
-        {
-            const V3 q = chain0 + (k / 16.0) * (link - chain0);
-            seg (q - 0.14 * X, q + 0.14 * X, dim);
-        }
-        // the spring: a coil low on the plate at the front right, its lever up to the cam
-        const V3 s0 = P (0.4, -0.95, 0.95), s1 = P (2.0, -0.95, 0.95) - (0.25 * swing) * X;
-        {
+            const double sx = 1.9, sz = 0.85, fFront = -1.25, fRear = -3.95 + 0.25 * swing;
+            slab ({ { sx - 0.42, -4.5 }, { sx + 0.42, -4.5 }, { sx + 0.42, -1.05 }, { sx - 0.42, -1.05 } }, 0.5, 0.15, dim, dark);
+            for (const auto& [f0, f1] : { std::pair<double, double> { fRear - 0.5, fRear }, std::pair<double, double> { fFront - 0.45, fFront } })
+                slab ({ { sx - 0.36, f0 }, { sx + 0.36, f0 }, { sx + 0.36, f1 }, { sx - 0.36, f1 } }, 1.25, 0.75, dark * 1.7, dark * 1.3);
+            const V3 c0 = P (sx, fRear, sz), c1 = P (sx, fFront - 0.45, sz);
             std::vector<V3> coil;
-            const int turns = 9, n = turns * 10;
+            const int turns = 8, n = turns * 12;
             for (int i = 0; i <= n; ++i)
             {
                 const double t = (double) i / n, ang = 2 * kPi * turns * t;
-                coil.push_back (s0 + t * (s1 - s0) + 0.3 * std::cos (ang) * F + 0.3 * std::sin (ang) * Z);
+                coil.push_back (c0 + t * (c1 - c0) + 0.27 * std::cos (ang) * X + 0.27 * std::sin (ang) * Z);
             }
             path (coil, alu * 0.85);
+            seg (P (sx, fRear - 0.5, sz), P (sx, fFront + 0.25, sz), dim * 0.7);   // the rod
+            circle (P (sx, fFront + 0.25, sz), X, Z, 0.12, dim, 8);
+            // the flip lever, pivoted on the front block's outer side, angled down toward the hoop
+            const V3 lp = P (sx + 0.42, fFront - 0.22, sz + 0.1);
+            circle (lp, F, Z, 0.16, alu, 10);
+            for (double o : { -0.09, 0.09 })
+                seg (lp + o * Z + 0.1 * F, lp + o * Z + 1.05 * F - 0.38 * Z, alu);
+            circle (lp + 1.1 * F - 0.38 * Z, F, Z, 0.1, alu, 8);
         }
-        const V3 lev = P (camX + 0.35, axleF + 0.55 + 0.35 * swing, axleZ - 1.15 + 0.25 * swing);
-        for (double o : { -0.15, 0.15 })
-            seg (s1 + V3 { 0, 0, o }, lev + V3 { 0, 0, o }, alu * 0.9);
-        circle (s1, F, Z, 0.2, dim, 10);
 
         // the beater: its clamp on the hub, the shaft (back toward the drummer at rest), the
         // disc beater with its holder
-        const double rest = 40.0 * kPi / 180, hit = -9.0 * kPi / 180;
-        const double th = rest + swing * (hit - rest);
         const V3 hub = P (0.25, axleF, axleZ);
         const V3 dir = -std::sin (th) * F + std::cos (th) * Z; // along the shaft, up
         const V3 face = std::cos (th) * F + std::sin (th) * Z; // the disc's face, toward the drum
@@ -2321,18 +2406,59 @@ void addKickPedal (DrumDrawing& out, const DrumSpec& kick, const Camera& cam, do
         }
         else
         {
-        const double fr = 0.9, fl = 0.75;
-        const V3 front = tip + fl * face, cup = tip - 0.45 * face;
-        circle (front, X, dir, fr, kHead * 0.95, 26);
-        circle (tip, X, dir, fr, kHead * 0.76, 26);
-        circle (cup, X, dir, fr * 0.7, alu * 0.8, 20);
-        for (int k = 0; k < 4; ++k)
-        {
-            const double t = 2 * kPi * (k + 0.5) / 4;
-            const V3 e = std::cos (t) * X + std::sin (t) * dir;
-            seg (tip + fr * e, front + fr * e, kHead * 0.85);
-            seg (cup + 0.7 * fr * e, tip + fr * e, alu * 0.7);
-        }
+            // the disc beater (Kris, 2026-12-15, his photos of Trick's): the rod through a round head (a ball), the
+            // rod's end just out past it; from the ball a neck flaring like a bell to a lip, the black disc on it
+            // (2" across, 0.3" thick, its striking face 0.75" in front of the rod, where the old one's was); a stud
+            // and nut on the ball's back
+            const V3 ax = face;   // the disc's axis, toward the drum
+            auto revolve = [&] (const std::vector<std::pair<double, double>>& prof, Rgb col, std::initializer_list<int> rings, int meridians) {
+                for (int m = 0; m < meridians; ++m)
+                {
+                    const double t = 2 * kPi * (m + 0.5) / meridians;
+                    const V3 e = std::cos (t) * X + std::sin (t) * dir;
+                    std::vector<V3> pts;
+                    for (const auto& [h, r] : prof)
+                        pts.push_back (tip + h * ax + r * e);
+                    path (pts, col * 0.85);
+                }
+                for (int i : rings)
+                    if (prof[(size_t) i].second > 0.02)
+                        circle (tip + prof[(size_t) i].first * ax, X, dir, prof[(size_t) i].second, col, 24);
+            };
+            std::vector<std::pair<double, double>> body;
+            const double rb = 0.38, hn = 0.24, rn = std::sqrt (rb * rb - hn * hn);
+            for (int i = 0; i <= 8; ++i)   // the ball, from its back round to the neck
+            {
+                const double ph = kPi - (kPi - std::acos (hn / rb)) * i / 8;
+                body.push_back ({ rb * std::cos (ph), rb * std::sin (ph) });
+            }
+            for (int i = 1; i <= 6; ++i)   // the bell: flaring out to the lip
+            {
+                const double u = i / 6.0;
+                body.push_back ({ hn + 0.2 * u, rn + (0.86 - rn) * std::pow (u, 2.2) });
+            }
+            body.push_back ({ 0.44, 0.92 });
+            body.push_back ({ 0.47, 0.92 });
+            revolve (body, alu, { 4, 8, 11, 14, 15, 16 }, 8);
+            circle (tip, dir, ax, rb, alu, 24);   // the ball's outline seen side on
+            // the rod through the ball, its end out past it
+            for (double o : { -0.08, 0.08 })
+                seg (tip + o * X, tip + 0.48 * dir + o * X, alu);
+            circle (tip + 0.48 * dir, X, ax, 0.08, alu, 8);
+            // the stud and its nut on the ball's back
+            cylinder (tip - 0.3 * ax, -1.0 * ax, X, dir, 0.35, 0.07, dim, 8);
+            for (int k = 0; k < 6; ++k)
+            {
+                const double t0 = 2 * kPi * k / 6, t1 = 2 * kPi * (k + 1) / 6;
+                const V3 e0 = 0.15 * (std::cos (t0) * X + std::sin (t0) * dir), e1 = 0.15 * (std::cos (t1) * X + std::sin (t1) * dir);
+                const V3 n0 = tip - 0.42 * ax, n1 = tip - 0.55 * ax;
+                seg (n0 + e0, n0 + e1, dim);
+                seg (n1 + e0, n1 + e1, dim);
+                seg (n0 + e0, n1 + e0, dim * 0.8);
+            }
+            // the disc: black, its edges rounded
+            revolve ({ { 0.47, 0.9 }, { 0.5, 0.98 }, { 0.7, 0.98 }, { 0.75, 0.88 } }, kHead * 0.9, { 0, 1, 2, 3 }, 10);
+            circle (tip + 0.75 * ax, X, dir, 0.55, kHead * 0.6, 20);   // the face's worn ring
         }
     }
 
