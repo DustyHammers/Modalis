@@ -480,7 +480,7 @@ Pt Camera::project (V3 p) const noexcept
     const V3 d = drawn (p) - pos;
     // a point nearer than 1" in front of the camera (never in the kit area: KitMap.h) drawn as at 1", so no
     // drawing reaches astronomically far off the page (1e-6 before)
-    const double z = std::max (1.0, dot (d, f));
+    const double z = ortho > 0 ? ortho : std::max (1.0, dot (d, f));
     return { (float) (cx + F * dot (d, r) / z), (float) (cy - F * dot (d, u) / z) };
 }
 
@@ -2747,50 +2747,53 @@ Framed frameDrum (int drum, Pt centre, double maxW, double maxH, double depthOff
 namespace
 {
 // The default kit's layout, KitMap.h order.
+// The drawing order (far to near by depth): a bass drum drawn as if 25" further back, so the rack toms resting on
+// it and anything beside it draw over it. Was: every rack tom drawn as if 25" nearer, which put it over the snare
+// and floor toms in front of it (Kris, 2026-12-14, Offset3 kits).
+constexpr double kKickDrawBack = 25.0;
+
 const std::vector<KitItem>& defaultLayout()
 {
     static const std::vector<KitItem> items = [] {
         std::vector<KitItem> it;
-        auto lean = [] (double f, double s) { return V3 { s, -f, 1.0 }; };
-        const double vk = 20 * kPi / 180;
-        // the kicks in a V; the rack toms over them, in front of the kick shells they sit on
-        it.push_back ({ 0, { Kind::kick, { -13.8, 7, 11.5 }, { std::sin (vk), -std::cos (vk), 0 }, 11, 18, 10 }, 0 });
-        it.push_back ({ 1, { Kind::kick, { 13.8, 7, 11.5 }, { -std::sin (vk), -std::cos (vk), 0 }, 11, 18, 10 }, 0 });
-        it.push_back ({ 2, { Kind::snare, { 0, -14, 25 }, lean (0.1, 0), 7, 6.5, 8 }, 0 });           // the Snare (8 lugs)
-        // the Popcorn Snare, 10": under the octobans, toward the camera, clear of Octoban 3 and the hats
-        // (Kris, 2026-12-09, the KIT page's cymbals; at -27, -12, 25 and lean (0.12, 0.08) before)
-        it.push_back ({ 3, { Kind::snare, { -27, -26, 23 }, lean (0.12, 0.18), 5, 5.0, 8 }, 0 });
-        it.push_back ({ 4, { Kind::tom, { -24.5, 14.5, 33.5 }, lean (0.45, 0.16), 5, 10, 6 }, -25 }); // head level with the others
-        it.push_back ({ 5, { Kind::tom, { -9.5, 16, 34.5 }, lean (0.45, 0.05), 6, 9, 6 }, -25 });
-        it.push_back ({ 6, { Kind::tom, { 6.5, 16, 35.5 }, lean (0.45, -0.05), 6.5, 10, 6 }, -25 });
-        it.push_back ({ 7, { Kind::tom, { 23, 14.5, 36.5 }, lean (0.45, -0.16), 7, 11, 6 }, -25 });
-        // the floor toms side by side, coming toward the camera, turned slightly to the snare
-        it.push_back ({ 8, { Kind::floor, { 27.5, -1, 20.5 }, { -0.12, -0.08, 1.0 }, 8, 16, 8 }, 0 });
-        it.push_back ({ 9, { Kind::floor, { 37.5, -18, 21.5 }, { -0.14, -0.06, 1.0 }, 9, 16, 8 }, 0 });
-        // the gong drum on its stand right of the floor toms, tilted to the drummer (Kris's markup,
-        // mockup approved 2026-11-26), its head turned 35 degrees toward the toms about the
-        // vertical, the tilt kept (Kris, 2026-11-27)
-        const double gt = 35 * kPi / 180;
-        it.push_back ({ 10, { Kind::gong, { 54, -6, 32 }, { -0.75 * std::cos (gt) - 0.6 * std::sin (gt), 0.75 * std::sin (gt) - 0.6 * std::cos (gt), 1.0 },
-                              10, 14, 10, 11 }, 0 });
-        // the octobans left of the Popcorn Snare and toward the camera, tied in a square of two by two on
-        // their stand, their heads in one plane at the gong drum's angle mirrored, up and to the right
-        // toward the kit (Kris's TAMA photo, mockup A approved 2026-12-07); the shortest at the back on
-        // the left, the longest at the front on the right, the bottoms ending at different heights
-        {
-            const V3 c0 = { -36, -18, 34 };                     // the middle of the four heads
-            const V3 ax = { 0.958, -0.061, 1.0 };               // the gong drum's axis, x mirrored
-            const V3 a = normalised (ax);
-            const V3 w = normalised (cross (a, { 0, 0, 1 }));   // across the slope, level
-            const V3 sl = cross (w, a);                         // up the slope
-            const double h = 3.65;                              // half the spacing: 6" heads, hoops and ears
-            const double sx[4] = { 1, -1, 1, -1 }, sy[4] = { 1, 1, -1, -1 };   // +w is to the left on screen
-            for (int k = 0; k < 4; ++k)
-            {
-                const auto& look = defaultLook (11 + k);
-                it.push_back ({ 11 + k, { Kind::octo, c0 + (sx[k] * h) * w + (sy[k] * h) * sl, ax, look.diameter / 2, look.depth, look.lugs }, 0 });
-            }
-        }
+        // Kris's default kit (2026-12-14, `New_Default.modaliskit`, placed with the views of no perspective): each
+        // drum's head centre and its pose (forward, sideways, turn degrees), as the kit builder places a drum
+        // (poseAxis); the sizes as before. Was: the approved layout of 2026-11-25 .. 2026-12-09 (kicks in a V at
+        // y 7, the Snare at 0, -14, 25, the rack toms over the kicks, the octobans tied in a square).
+        const auto at = [] (double x, double y, double z, double f, double sd, double t) {
+            KitPose p;
+            p.x = x; p.y = y; p.z = z; p.forward = f; p.sideways = sd; p.turn = t;
+            return std::make_pair (V3 { x, y, z }, poseAxis (p));
+        };
+        // each drum's size as a placed one's (its look: the shell's radius, the head's when larger, depth, lugs)
+        const auto add = [&it] (int drum, std::pair<V3, V3> ca) {
+            const DrumLook look = defaultLook (drum);
+            DrumSpec s {};
+            s.kind = look.kind;
+            s.C = ca.first;
+            s.axis = ca.second;
+            s.r = (look.shellDiameter > 0 ? look.shellDiameter : look.diameter) / 2;
+            s.headR = look.shellDiameter > 0 ? look.diameter / 2 : 0.0;
+            s.d = look.depth;
+            s.lugs = look.lugs;
+            s.copper = look.copper;
+            it.push_back ({ drum, s, look.kind == Kind::kick ? kKickDrawBack : 0.0 });
+        };
+        add (0, at (-19.0, -6.0, 11.5, 90, 20, 0));
+        add (1, at (9.0, -6.5, 11.5, 90, -20, 0));
+        add (2, at (-5.5, -11.0, 26.5, 6, 0, 0));        // the Snare
+        add (3, at (-30.5, -30.0, 24.0, 7, 10, 0));      // the Popcorn Snare, 10"
+        add (4, at (-27.0, -2.0, 35.5, 24, 8, 0));       // Toms 1-4
+        add (5, at (-13.5, 2.5, 34.5, 24, 3, 0));
+        add (6, at (2.0, 2.5, 35.5, 24, -3, 0));
+        add (7, at (18.5, 1.0, 36.5, 24, -8, 0));
+        add (8, at (23.0, -14.5, 20.5, 5, -7, 0));       // the floor toms
+        add (9, at (33.0, -31.5, 21.5, 3, -8, 0));
+        add (10, at (49.5, -39.5, 34.0, 4, -44, -8));    // the gong drum
+        add (11, at (-43.5, -35.0, 36.5, 3, 44, 0));     // Octobans 1-4
+        add (12, at (-43.0, -27.5, 36.5, 3, 44, 0));
+        add (13, at (-38.5, -35.5, 31.5, 3, 44, 0));
+        add (14, at (-38.0, -28.0, 31.5, 3, 44, 0));
         return it;
     }();
     return items;
@@ -2825,7 +2828,7 @@ std::vector<KitItem> buildLayout()
             item.spec.C = { slot.pose.x, slot.pose.y, slot.pose.z };
             item.spec.axis = poseAxis (slot.pose);
             shape (item.spec);
-            item.depthBias = look.kind == Kind::tom ? -25 : 0;
+            item.depthBias = look.kind == Kind::kick ? kKickDrawBack : 0;
             item.drawScale = slot.pose.size;
         }
         else if (look.kind == Kind::kick && kicks == 1)
@@ -2833,6 +2836,7 @@ std::vector<KitItem> buildLayout()
             // a lone bass drum straight ahead, right of the snare (the Kit 2 renders; Kris, 2026-12-10)
             item.spec.C = { 9, 7, 11.5 };
             item.spec.axis = { 0, -1, 0 };
+            item.depthBias = kKickDrawBack;
             shape (item.spec);
         }
         else if (di >= 0)
@@ -2853,9 +2857,9 @@ std::vector<KitItem> buildLayout()
             const double n = (double) spare++;
             switch (look.kind)
             {
-                case Kind::tom: item.spec.C = { -38.0 - 12.0 * n, 12, 33 }; item.spec.axis = { 0.16, -0.45, 1.0 }; item.depthBias = -25; break;
+                case Kind::tom: item.spec.C = { -38.0 - 12.0 * n, 12, 33 }; item.spec.axis = { 0.16, -0.45, 1.0 }; break;
                 case Kind::floor: item.spec.C = { 50.0 + 16.0 * n, -24, 21 }; item.spec.axis = { -0.12, -0.08, 1.0 }; break;
-                case Kind::kick: item.spec.C = { -10.0 + 24.0 * n, 30, 11.5 }; item.spec.axis = { 0, -1, 0 }; break;
+                case Kind::kick: item.spec.C = { -10.0 + 24.0 * n, 30, 11.5 }; item.spec.axis = { 0, -1, 0 }; item.depthBias = kKickDrawBack; break;
                 default: item.spec.C = { -14.0 - 14.0 * n, -30, 24 }; item.spec.axis = { 0.12, -0.12, 1.0 }; break;
             }
             shape (item.spec);
@@ -2935,19 +2939,42 @@ DrumSpec kitSpec (const KitItem& item, double depthOffIn)
 namespace
 {
 const V3 kKitEye { tympanis::kKitEyeX, tympanis::kKitEyeY, tympanis::kKitEyeZ }, kKitAim { tympanis::kKitAimX, tympanis::kKitAimY, tympanis::kKitAimZ };
-const double kKitFocal = 1480 * 0.95 * 0.932 * 0.88 * 106.0424 / 136.8211;   // 88 % of the old lens's at the new distance
+// Before (perspective): Kris, 2026-11-27, 95 % of the approved size (focal length 1480), centre 680, 575; 2026-12-07,
+// 93.2 % of that for the octobans, centre 862, 605, eye (11, -128, 58); 2026-12-10 (the kit builder, CAM_3 of three):
+// 95" behind the snare at kKitEye, focal length 1480 x 0.95 x 0.932 x 0.88 x 106.04 / 136.82 (about 894), centre
+// 870, 600; BEHIND 83 % of that at 990, 584.
+// the no-perspective scale (pixels an inch, design units), set so the default kit is drawn about as wide as it was
+const double kKitPixelsPerIn = 10.1;
+}
+
+// No perspective (Kris, 2026-12-14, after his Offset3 kits: with the close camera, a drum further back and one higher
+// looked the same, so a kit placed right in ABOVE looked wrong in BEHIND): the KIT page and BEHIND look along the same
+// line as before (from kKitEye to kKitAim, 21 degrees down) from far away, every piece at one scale. Was: a perspective
+// camera at kKitEye (CAM_3, Kris 2026-12-10), the focal lengths below.
+namespace
+{
+constexpr double kOrthoFar = 4000;   // inches back along the line: its lines of sight all but parallel
+Camera orthoKitCamera (double pixelsPerIn, double cx, double cy)
+{
+    const V3 back = normalised (kKitEye - kKitAim);
+    Camera c (kKitAim + kOrthoFar * back, kKitAim, pixelsPerIn * kOrthoFar, cx, cy);
+    c.ortho = kOrthoFar;
+    return c;
+}
 }
 
 Camera kitCamera()
 {
-    // Kris, 2026-11-27: 95 % of the approved size (focal length 1480), 70 right and 30 down of the
-    // page's centre (centre 680, 575), so the kit sits right of the title and clear of the logo;
-    // 2026-12-07, room for the octobans on the left: 93.2 % of that, 112 right (centre 862, 605)
-    // Kris, 2026-12-10 (the kit builder, CAM_3 of three): closer, 95" behind the snare instead of 128", at the
-    // same height and aim, the lens widened to keep the kit's size (88 % of the same distance's focal
-    // length): the cymbals and the drums near the drummer drawn larger, no longer looking far off. Before:
-    // eye (11, -128, 58), focal length 1310, centre 862, 605.
-    return Camera (kKitEye, kKitAim, kKitFocal, 870, 600);
+    return orthoKitCamera (kKitPixelsPerIn, 870, 600);
+}
+
+Camera kitSideCamera (int side)
+{
+    constexpr double scale = 6.6, yMid = 7.5, zMid = 48.0, cx = 485.0 + scale * (yMid + 55.0), cy = 908.0 - scale * zMid;
+    const double s = side < 0 ? -1.0 : 1.0;
+    Camera c ({ 11.0 + s * kOrthoFar, yMid, zMid }, { 11.0, yMid, zMid }, scale * kOrthoFar, cx, cy);
+    c.ortho = kOrthoFar;
+    return c;
 }
 
 Camera kitAimCamera()
@@ -2957,7 +2984,7 @@ Camera kitAimCamera()
 
 Camera kitEditCamera()
 {
-    return Camera (kKitEye, kKitAim, kKitFocal * 0.83, 990, 584);
+    return orthoKitCamera (kKitPixelsPerIn * 0.83, 990, 584);
 }
 
 int kitItemForDrum (int drum)

@@ -47,6 +47,9 @@ public:
     // edit panel). projectKit: a point of the kit (inches) on the editor (design units), by the camera now.
     void setEditCamera (bool on);
     bool isEditCamera() const noexcept { return editCamera; }
+    // The edit mode's side views (wire::kitSideCamera): +1 from the drummer's right, -1 from the left, 0 BEHIND.
+    void setSideView (int side);
+    int sideView() const noexcept { return side; }
     juce::Point<float> projectKit (double x, double y, double z) const;
     wire::Camera itemCamera (const wire::KitItem& item) const;   // a drum's camera at its drawn size
     enum class Mode
@@ -142,6 +145,14 @@ public:
     // How many times the pixels the KIT page's drums are drawn at (1: the other pages).
     int drumSupersample() const noexcept;
     const juce::Image& frameForTest() const noexcept { return frame; }
+    // The drums in the order the KIT page draws them (far first; a later one drawn over an earlier one).
+    std::vector<int> drumDrawOrderForTest() const
+    {
+        std::vector<int> v;
+        for (const auto& it : items)
+            if (it.kind == ItemKind::drum) v.push_back (it.drum);
+        return v;
+    }
     double lastStillMs() const noexcept { return stillMs; }
     double lastFrameMs() const noexcept { return frameMs; }
     int activeHits() const noexcept { return numHits; }
@@ -298,6 +309,7 @@ private:
     wire::Finish finish = wire::Finish::green;
     int shownDrum = 8;
     bool editCamera = false;
+    int side = 0;
     wire::Camera kitCam() const;
     std::array<double, wire::kDrumCount> depthOff {};
     std::array<bool, wire::kDrumCount> snaresOff {};

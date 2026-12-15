@@ -66,6 +66,10 @@ struct Camera
 
     V3 pos, f, r, u;
     double F = 1000, cx = 0, cy = 0;
+    // Above 0: no perspective (Kris, 2026-12-14): every point drawn as if this far in front of the camera, so a piece
+    // is drawn at one size wherever it stands (F / ortho pixels an inch). Its eye stays where its lines of sight come
+    // from (which faces show), far back along them.
+    double ortho = 0;
     V3 about {};
     double scale = 1;
     V3 drawn (V3 p) const noexcept { return scale == 1 ? p : about + scale * (p - about); }
@@ -305,6 +309,11 @@ Camera kitAimCamera();
 // The KIT page's camera in the kit builder's edit mode, BEHIND (mockup KB_B, approved 2026-12-10): the kit
 // smaller (83 %) and right of the edit panel; the same eye and aim, so every angle is drawn as before.
 Camera kitEditCamera();
+// The kit builder's side views (Kris, 2026-12-14, mockup approved): the kit from the drummer's right (side +1: the throne
+// on the left) or left (-1: the throne on the right), level, no perspective, at the ABOVE plan's scale (6.6 an inch),
+// in the plan's place on the page: back / front across (y -55 .. 70), height up (the floor 70 above the plan's
+// bottom, 100" at its top).
+Camera kitSideCamera (int side);
 // The default kit's Snare's axis, where it stands in the default kit (the hats' tilt is set from it).
 V3 defaultSnareAxis();
 // The kit item a drum is drawn as, or -1.

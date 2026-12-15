@@ -1146,10 +1146,12 @@ public:
     void setLit (bool l) { lit = l; repaint(); }
     // dim: the other of a pair of switches (the kit builder's BEHIND / ABOVE), its text and outline darker
     void setDim (bool d) { dim = d; repaint(); }
+    // its text's size and spacing (the kit builder's four view buttons: smaller, to fit)
+    void setFont (float size, float tracking) { fontSize = size; fontTracking = tracking; repaint(); }
     void paint (juce::Graphics& g) override
     {
         drawBoxOutline (g, getLocalBounds(), isMouseButtonDown() ? palette::openOutline : (isMouseOver() || lit ? palette::bronze : (dim ? palette::rowOutline : palette::boxOutline)));
-        drawValue (g, assets.font (kRowSize, 2.6f), text, getLocalBounds().toFloat(), lit ? palette::openOutline : (dim ? palette::secondary : palette::label));
+        drawValue (g, assets.font (fontSize, fontTracking), text, getLocalBounds().toFloat(), lit ? palette::openOutline : (dim ? palette::secondary : palette::label));
     }
     void mouseEnter (const juce::MouseEvent&) override { repaint(); }
     void mouseExit (const juce::MouseEvent&) override { repaint(); }
@@ -1165,6 +1167,7 @@ private:
     const Assets& assets;
     juce::String text;
     bool lit = false, dim = false;
+    float fontSize = kRowSize, fontTracking = 2.6f;
 };
 
 // =====================================================================================
@@ -3785,11 +3788,9 @@ constexpr double kPlanScale = 6.6;                       // design units per inc
 // kit where it was on the page
 const juce::Rectangle<int> kPlanArea (430, 170, 935, 808);
 const juce::Point<float> kPlanOrigin (410.0f, 452.0f);   // x 0, y 0 in the plan's own coordinates (840, 622 on the page; 600 before the offset)
-// ABOVE's cymbals drawn as BEHIND shows them (Kris, 2026-12-13): inches back per inch of height above kAboveBackFrom; the
-// sideways spread away from the camera's centre line (x kAboveCentreX) per inch of height above kAboveSpreadFrom
-// (kAboveBackPerIn and kAboveBackFrom: KitMap.h, which the kit area's back edge follows)
-constexpr double kAboveSpreadPerIn = 0.00956, kAboveSpreadFrom = 20.0, kAboveCentreX = 11.0;
-const juce::Rectangle<int> kEditDone (36, 262, 277, 44), kEditBehind (36, 322, 134, 36), kEditAbove (179, 322, 134, 36),
+// the view buttons, four in BEHIND and ABOVE's row (the side views, Kris 2026-12-14, mockup approved)
+const juce::Rectangle<int> kEditLeft (178, 322, 64, 36), kEditRight (249, 322, 64, 36);
+const juce::Rectangle<int> kEditDone (36, 262, 277, 44), kEditBehind (36, 322, 64, 36), kEditAbove (107, 322, 64, 36),
     kEditAdd (36, 376, 277, 44), kEditSel (36, 494, 277, 46), kEditDelete (36, 814, 134, 40), kEditDuplicate (179, 814, 134, 40),
     kEditSave (36, 880, 134, 40), kEditLoad (179, 880, 134, 40);
 // the pose rows and, under them, DRAWN SIZE (Kris, 2026-12-14): seven rows 36 apart (six 40 apart before), clear of
@@ -4047,6 +4048,15 @@ public:
             g.setColour (palette::bronze.withAlpha (0.9f));
             g.strokePath (ringPath (o), juce::PathStrokeType (1.6f));
         }
+        if (view.sideView() != 0)
+        {
+            // a side view: a box round the selection's head (drag in it: back / front and height); no tilts or TURN
+            g.setColour (palette::bronze.withAlpha (0.9f));
+            for (const auto& o : others)
+                g.drawRoundedRectangle (sideBox (o), 4.0f, 1.6f);
+            g.drawRoundedRectangle (sideBox (target), 4.0f, 1.6f);
+            return;
+        }
         const auto ring = ringPath();
         g.setColour (palette::bronze.withAlpha (0.9f));
         g.strokePath (ring, juce::PathStrokeType (1.6f));
@@ -4110,7 +4120,18 @@ public:
         const auto d = m - startMouse;
         const auto C = startTarget.C;
         const auto p0 = view.projectKit (C.x, C.y, C.z);
-        if (dragPart == Part::move)
+        if (dragPart == Part::move && view.sideView() != 0)
+        {
+            // a side view: back / front across, height up, as they look from here
+            const auto py = view.projectKit (C.x, C.y + 1, C.z) - p0, pz = view.projectKit (C.x, C.y, C.z + 1) - p0;
+            const double det = (double) py.x * pz.y - (double) pz.x * py.y;
+            if (std::abs (det) < 1e-9)
+                return;
+            const double dy = ((double) d.x * pz.y - (double) pz.x * d.y) / det;
+            const double dz = ((double) py.x * d.y - (double) d.x * py.y) / det;
+            onDrag (0, dy, target.flat ? 0 : dz, 0, 0, 0);
+        }
+        else if (dragPart == Part::move)
         {
             // the floor's x and y as they look from here: solve for the move that lands under the mouse
             const auto px = view.projectKit (C.x + 1, C.y, C.z) - p0, py = view.projectKit (C.x, C.y + 1, C.z) - p0;
@@ -4160,6 +4181,12 @@ private:
         }
         return pts;
     }
+    // a side view's box round a selection: its ring (from the side about a line) at least 24 high
+    juce::Rectangle<float> sideBox (const EditTarget& t) const
+    {
+        const auto b = ringPath (t).getBounds();
+        return b.expanded (4.0f, std::max (4.0f, 12.0f - 0.5f * b.getHeight()));
+    }
     juce::Path ringPath() const { return ringPath (target); }
     juce::Path ringPath (const EditTarget& t) const
     {
@@ -4204,6 +4231,13 @@ private:
     }
     Part part (juce::Point<float> p) const
     {
+        if (view.sideView() != 0)
+        {
+            for (const auto& o : others)
+                if (sideBox (o).contains (p))
+                    return Part::move;
+            return sideBox (target).contains (p) ? Part::move : Part::none;
+        }
         if (p.getDistanceFrom (knob()) < 11.0f)
             return Part::turn;
         if (! target.flat && p.getDistanceFrom (frontHandle()) < 13.0f)
@@ -4225,6 +4259,59 @@ private:
     std::vector<EditTarget> others;
     Part dragPart = Part::none;
     juce::Point<float> startMouse;
+};
+
+// The side views' grid (Kris, 2026-12-14, mockup approved), under the kit's drawing in the ABOVE plan's place: 6" squares
+// (back / front across, height up), the floor, the heights every 12", the throne from the side (its 15.4" seat 23" up).
+class KitSideGrid final : public juce::Component
+{
+public:
+    KitSideGrid (const Assets& a) : assets (a) { setInterceptsMouseClicks (false, false); }
+    void setSide (int s)
+    {
+        if (s != side) { side = s; repaint(); }
+    }
+    void paint (juce::Graphics& g) override
+    {
+        if (side == 0)
+            return;
+        g.addTransform (juce::AffineTransform::translation (-getPosition().toFloat()));
+        const auto cam = wire::kitSideCamera (side);
+        const auto at = [&cam] (double y, double z) { const auto p = cam.project ({ 11.0, y, z }); return juce::Point<float> (p.x, p.y); };
+        const double y0 = -54, y1 = 66, z1 = 96;
+        g.setColour (palette::divider.withAlpha (0.55f));
+        for (double y = y0; y <= y1 + 1e-9; y += 6)
+            g.drawLine ({ at (y, 0), at (y, z1) }, 1.0f);
+        for (double z = 6; z <= z1 + 1e-9; z += 6)
+            g.drawLine ({ at (y0, z), at (y1, z) }, 1.0f);
+        g.setColour (palette::divider);
+        g.drawRect (getBounds(), 1);
+        g.setColour (palette::secondary);
+        g.drawLine ({ at (y0, 0), at (y1, 0) }, 1.6f);   // the floor
+        const auto fnt = assets.font (11.0f, 2.0f);
+        const bool right = side > 0;   // the throne's side of the page: left from the right
+        for (int z = 0; z <= 96; z += 12)
+        {
+            const auto p = at (right ? y0 : y1, z);
+            drawAt (g, fnt, juce::String (z) + "\"", p.x - 8.0f, p.y, palette::secondary, Anchor::right);
+        }
+        // the throne: its seat 15.4" across, 20" .. 23" up, on a post to the floor
+        const double ty = -41, tr = 7.7;
+        juce::Path seat;
+        seat.addQuadrilateral (at (ty - tr, 23).x, at (ty - tr, 23).y, at (ty + tr, 23).x, at (ty + tr, 23).y,
+                               at (ty + tr, 20).x, at (ty + tr, 20).y, at (ty - tr, 20).x, at (ty - tr, 20).y);
+        g.strokePath (seat, juce::PathStrokeType (1.0f));
+        g.drawLine ({ at (ty, 20), at (ty, 0) }, 1.0f);
+        g.drawLine ({ at (ty - 6, 0), at (ty + 6, 0) }, 1.6f);
+        const auto th = at (ty, 23);
+        drawAt (g, fnt, "THRONE", th.x, th.y - 12.0f, palette::secondary, Anchor::centre);
+        const auto b = getBounds().toFloat();
+        drawAt (g, fnt, "1 SQUARE = 6\"", b.getRight() - 12.0f, b.getBottom() - 20.0f, palette::secondary, Anchor::right);
+    }
+
+private:
+    const Assets& assets;
+    int side = 0;
 };
 
 // ABOVE: the kit from above, its outlines on a 6" grid (mockup KB_C): the drums white, the bass drums
@@ -4254,18 +4341,9 @@ public:
         repaint();
     }
     static juce::Point<float> at (double x, double y) { return kPlanOrigin + juce::Point<float> ((float) (x * kPlanScale), (float) (-y * kPlanScale)); }
-    // ABOVE as the KIT page's BEHIND view shows the kit (Kris, 2026-12-13, fitted to two pairs of his kits, each one
-    // placed right in BEHIND and one moved until ABOVE matched): a cymbal is drawn further back by 0.98" for each inch
-    // it stands above 16.8", and spread sideways away from the camera's centre line (x 11") by 0.0096 of its distance
-    // from it for each inch above 20" (as perspective does). Least squares over nine cymbals; leave-one-out rms 6.2"
-    // back, 6.3" sideways. The drums and pedals are drawn where they stand (they never moved in the pairs). Drawing
-    // only: the stored positions and BEHIND are as they were, and a drag moves the real position by as much.
-    static wire::V3 seen (wire::V3 p, bool cymbal)
-    {
-        if (! cymbal) return p;
-        return { p.x + kAboveSpreadPerIn * (p.x - kAboveCentreX) * std::max (0.0, p.z - kAboveSpreadFrom), p.y + kAboveBackPerIn * (p.z - kAboveBackFrom), p.z };
-    }
-    static juce::Point<float> at3 (wire::V3 p, bool cymbal) { const auto q = seen (p, cymbal); return at (q.x, q.y); }
+    // ABOVE is a true plan (Kris, 2026-12-14: BEHIND has no perspective now): every piece drawn where it stands. Was
+    // (#97, 2026-12-13): a cymbal drawn further back and spread sideways by its height, as the perspective BEHIND showed it.
+    static juce::Point<float> at3 (wire::V3 p, bool) { return at (p.x, p.y); }
     static juce::Point<float> atH (double x, double y, double z) { return at3 ({ x, y, z }, false); }
 
     void paint (juce::Graphics& g) override
@@ -4562,8 +4640,12 @@ void Content::buildEditMode()
         addChildComponent (*b);
     };
     button (doneButton, "DONE", kEditDone, [this] { setEditing (false); });
-    button (behindButton, "BEHIND", kEditBehind, [this] { editAbove = false; showPage (page); });
-    button (aboveButton, "ABOVE", kEditAbove, [this] { editAbove = true; showPage (page); });
+    button (behindButton, "BEHIND", kEditBehind, [this] { editAbove = false; editSide = 0; showPage (page); });
+    button (aboveButton, "ABOVE", kEditAbove, [this] { editAbove = true; editSide = 0; showPage (page); });
+    button (leftButton, "LEFT", kEditLeft, [this] { editAbove = false; editSide = -1; showPage (page); });
+    button (rightButton, "RIGHT", kEditRight, [this] { editAbove = false; editSide = 1; showPage (page); });
+    for (auto* b : { behindButton.get(), aboveButton.get(), leftButton.get(), rightButton.get() })
+        b->setFont (12.5f, 1.6f);
     button (addButton, "+  ADD", kEditAdd, [this] { openAddMenu(); });
     button (deleteButton, "DELETE", kEditDelete, [this] { editDelete(); });
     button (duplicateButton, "DUPLICATE", kEditDuplicate, [this] { editDuplicate(); });
@@ -4606,6 +4688,11 @@ void Content::buildEditMode()
     plan->onDrag = [this] (double dx, double dy, double dz, double dt, double df, double ds) { editDrag (dx, dy, dz, dt, df, ds); };
     addChildComponent (*plan);
     planView = std::move (plan);
+    auto grid = std::make_unique<KitSideGrid> (assets);
+    grid->setBounds (kPlanArea);
+    addChildComponent (*grid);
+    grid->toBehind (kitView.get());
+    sideGrid = std::move (grid);
     auto h = std::make_unique<KitHandles> (*kitView);
     h->setBounds (WireView::area (WireView::Mode::kit));
     h->onDragStart = [this] { editDragStart(); };
@@ -4632,20 +4719,28 @@ void Content::layoutEdit()
 {
     const bool kitP = page == kitPage, ed = kitP && editing;
     editKitButton->setVisible (kitP && ! editing);
-    for (auto* b : { doneButton.get(), behindButton.get(), aboveButton.get(), addButton.get(), deleteButton.get(), duplicateButton.get(),
+    for (auto* b : { doneButton.get(), behindButton.get(), aboveButton.get(), leftButton.get(), rightButton.get(), addButton.get(), deleteButton.get(), duplicateButton.get(),
                      saveKitButton.get(), loadKitButton.get() })
         b->setVisible (ed);
-    behindButton->setLit (! editAbove);
-    aboveButton->setLit (editAbove);
-    behindButton->setDim (editAbove);
-    aboveButton->setDim (! editAbove);
+    const int view = editAbove ? 1 : editSide < 0 ? 2 : editSide > 0 ? 3 : 0;   // BEHIND, ABOVE, LEFT, RIGHT
+    int i = 0;
+    for (auto* b : { behindButton.get(), aboveButton.get(), leftButton.get(), rightButton.get() })
+    {
+        b->setLit (i == view);
+        b->setDim (i++ != view);
+    }
     editSelBox->setVisible (ed);
     for (auto& b : poseBoxes)
         b->setVisible (ed);
     planView->setVisible (ed && editAbove);
+    const int side = ed && ! editAbove ? editSide : 0;
+    sideGrid->setVisible (side != 0);
+    static_cast<KitSideGrid&> (*sideGrid).setSide (side);
     handles->setVisible (ed && ! editAbove);
     kitView->setVisible (kitP && ! (editing && editAbove));
     kitView->setEditCamera (editing);
+    kitView->setSideView (editing ? side : 0);
+    handles->repaint();
 }
 
 int Content::kitCymbalsShown() const

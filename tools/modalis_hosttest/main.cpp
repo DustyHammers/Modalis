@@ -2197,34 +2197,86 @@ void kitCymbalChecks()
               "PRIMAL STACK: each row strikes its own piece (CHINA on the china, HATS on the top hat, CHIME on the bell); a hit moves it and flashes");
     }
     {
+        // the drawing order (Kris, 2026-12-14, his Offset3 kits): a drum in front of a rack tom is drawn over it (a rack tom
+        // was drawn as if 25" nearer, under the snare and floor tom in front of it); a bass drum under the toms resting on it
+        using Content = tympanis::ui::Content;
+        const auto drumOf = [](const char* key) { for (size_t i = 0; i < kDrums.size(); ++i) if (std::string(kDrums[i].key) == key) return (int) i; return -1; };
+        const auto order = [](Host& h) {
+            h.p->setEditorPage(Content::kitPage);
+            std::unique_ptr<TympanisEditor> e(dynamic_cast<TympanisEditor*>(h.p->createEditor()));
+            e->content().refresh();
+            e->content().kitViewForTest().renderNow(1.0f);
+            return e->content().kitViewForTest().drumDrawOrderForTest();
+        };
+        const auto before = [](const std::vector<int>& o, int a, int b) {
+            const auto ia = std::find(o.begin(), o.end(), a), ib = std::find(o.begin(), o.end(), b);
+            return ia != o.end() && ib != o.end() && ia < ib;
+        };
+        const int k1 = drumOf("kick1"), k2 = drumOf("kick2"), sn = drumOf("snare1"), t1 = drumOf("tom1"), t4 = drumOf("tom4"), f16 = drumOf("tom5");
+        Host d(44100, 256);
+        const auto o0 = order(d);
+        bool kicks = true;
+        for (const char* t : { "tom1", "tom2", "tom3", "tom4" })
+            kicks = kicks && before(o0, k1, drumOf(t)) && before(o0, k2, drumOf(t));
+        Host h(44100, 256);
+        const auto pose = [](double x, double y, double z, double fwd, double side) { Pose p; p.placed = true; p.x = x; p.y = y; p.z = z; p.forward = fwd; p.sideways = side; return p; };
+        h.p->setDrumPose(sn, pose(-3, -2.5, 30, 13, 3));     // 12.5" in front of the rack tom
+        h.p->setDrumPose(t1, pose(-7, 10, 30.5, 24, 8));
+        h.p->setDrumPose(t4, pose(23.5, -3.5, 29, 18, -8));
+        h.p->setDrumPose(f16, pose(27, -16.5, 33, 9, -12));  // 13" in front of the rack tom
+        const auto o1 = order(h);
+        check(kicks && before(o1, t1, sn) && before(o1, t4, f16),
+              "the drawing order: the default kit's rack toms over their bass drums; a snare 12.5\" and a floor tom 13\" in front of a rack tom drawn over it");
+    }
+    {
+        // no perspective (Kris, 2026-12-14): the KIT page and BEHIND draw a piece at one scale wherever it stands; the side
+        // views (LEFT, RIGHT) draw back / front across and height up at the ABOVE plan's scale, the same from either side
+        // but mirrored, a piece's left / right not moving it
+        namespace wire = tympanis::ui::wire;
+        const auto kc = wire::kitCamera();
+        const auto w = [&kc](double y) { const auto a = kc.project({ 0, y, 30 }), b = kc.project({ 10, y, 30 }); return b.x - a.x; };
+        const auto r = wire::kitSideCamera(1), l = wire::kitSideCamera(-1);
+        const auto pr = [](const wire::Camera& c, double x, double y, double z) { return c.project({ x, y, z }); };
+        const auto r0 = pr(r, 0, 0, 0), r1 = pr(r, 40, 6, 6), l1 = pr(l, -40, 6, 6), l0 = pr(l, 0, 0, 0);
+        const bool scale = std::abs(w(-40) - w(40)) < 1e-3;
+        const bool side = std::abs((r1.x - r0.x) - 6 * 6.6) < 1e-3 && std::abs((r1.y - r0.y) + 6 * 6.6) < 1e-3
+                          && std::abs((l1.x - l0.x) + 6 * 6.6) < 1e-3 && std::abs((l1.y - l0.y) + 6 * 6.6) < 1e-3;
+        Host v(44100, 256);
+        v.p->setEditorPage(tympanis::ui::Content::kitPage);
+        std::unique_ptr<TympanisEditor> e(dynamic_cast<TympanisEditor*>(v.p->createEditor()));
+        e->content().setEditingForTest(true, false, -1);
+        const int left = e->content().kitViewForTest().sideView();
+        e->content().setEditingForTest(true, false, 1);
+        const int right = e->content().kitViewForTest().sideView();
+        e->content().setEditingForTest(true, false, 0);
+        const int behind = e->content().kitViewForTest().sideView();
+        check(scale && side && left == -1 && right == 1 && behind == 0,
+              "no perspective: a drum drawn as wide 40\" back as 40\" forward; LEFT and RIGHT draw 6\" back / front and 6\" of height as one 6\" square of "
+              "the plan (39.6), mirrored, left / right not moving a piece; the edit mode's LEFT, RIGHT and BEHIND switch the view");
+    }
+    {
         // the kit area (Kris, 2026-12-14; to-do 4o: a piece dragged in BEHIND back past the throne froze the plugin): every
         // pose kept inside it, however it comes (KitMap.h's inKitArea)
         using Content = tympanis::ui::Content;
         Host h(44100, 256);
         const auto drumOf = [](const char* key) { for (size_t i = 0; i < kDrums.size(); ++i) if (std::string(kDrums[i].key) == key) return (int) i; return -1; };
-        const int sn = drumOf("snare1"), pop = drumOf("snare4");
+        const int sn = drumOf("snare1");
         Pose far; far.placed = true; far.x = -500; far.y = -500; far.z = 500;
         h.p->setDrumPose(sn, far);
         const auto a = h.p->drumPose(sn);
         Pose bad; bad.placed = true; bad.x = std::nan(""); bad.y = std::numeric_limits<double>::infinity(); bad.z = 30; bad.turn = 999;
         h.p->setKitCymbalPose(kNova, bad);
         const auto c = h.p->kitCymbalPose(kNova);
-        check(a.x == kKitXMin && a.y >= kKitYMin && a.z == kKitZMax && std::abs(kitCameraDepth(a.x, a.y, a.z) - kKitMinDepth) < 1e-6
-                  && c.x == 0.0 && c.y == 0.0 && c.z == 30 && c.turn == 180,
-              "the kit area: a pose set past its edges is held at them (left, 96\" up, back until 30\" in front of the camera: y "
-              + juce::String(a.y, 1) + "); not a number (or infinite) is 0");
-        // a cymbal stands as far back as ABOVE draws it at the plan's bottom edge (Kris, 2026-12-14: the 22" SWISH
-        // 50" up stopped at the throne's line, the plan's lower third empty), the camera's 30" still holding
+        check(a.x == kKitXMin && a.y == kKitYMin && a.z == kKitZMax && c.x == 0.0 && c.y == 0.0 && c.z == 30 && c.turn == 180,
+              "the kit area: a pose set past its edges is held at them (left, back at the plan's bottom edge, 96\" up); not a number (or infinite) is 0");
+        // a cymbal's area is a drum's (ABOVE a true plan, Kris 2026-12-14): back to the plan's bottom edge at any height
         Pose swish; swish.placed = true; swish.x = 33; swish.y = -200; swish.z = 50;
         h.p->setKitCymbalPose(kSwish, swish);
         const auto sw = h.p->kitCymbalPose(kSwish);
         Pose low = swish; low.z = 10;
         h.p->setKitCymbalPose(kSwish, low);
         const auto lo = h.p->kitCymbalPose(kSwish);
-        check(sw.y < -60 && std::abs(kitCameraDepth(sw.x, sw.y, sw.z) - kKitMinDepth) < 1e-6 && lo.y > kKitYMin
-                  && lo.y + kAboveBackPerIn * (lo.z - kAboveBackFrom) >= kKitYMin - 1e-9,
-              "the kit area: a cymbal 50\" up goes back to " + juce::String(sw.y, 1) + "\" (30\" in front of the camera; drawn in ABOVE above the "
-              "plan's bottom edge), one 10\" up to " + juce::String(lo.y, 1) + "\" (its drawn place on the edge)");
+        check(sw.y == kKitYMin && lo.y == kKitYMin, "the kit area: a cymbal 50\" up and one 10\" up both go back to the plan's bottom edge");
         // a kit file (or a session) with a pose outside: loaded inside
         Pose near; near.placed = true; near.y = -14; near.z = 25;
         h.p->setDrumPose(sn, near);
@@ -2255,8 +2307,8 @@ void kitCymbalChecks()
             // every piece by the same move (a drag puts each on the half inch: within 0.5")
             same = same && std::abs(dy - shift) <= 0.5 && std::abs(dx) <= 0.5;
         }
-        check(same && shift < 0 && std::abs(d.p->drumPose(pop).y - kKitYMin) <= 0.5,
-              "the kit area: the whole kit dragged toward the throne stops as one (shape kept) when its first piece (the Popcorn Snare) reaches the "
+        check(same && shift < 0 && std::abs(minY - kKitYMin) <= 0.5,
+              "the kit area: the whole kit dragged toward the throne stops as one (shape kept) when its first piece (the gong drum in the default kit) reaches the "
               "plan's bottom edge; moved " + juce::String(shift, 1) + "\"");
     }
     {

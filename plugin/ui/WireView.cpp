@@ -1641,6 +1641,8 @@ void WireView::mouseUp (const juce::MouseEvent& e)
 
 wire::Camera WireView::kitCam() const
 {
+    if (editCamera && side != 0)
+        return wire::kitSideCamera (side);
     return editCamera ? wire::kitEditCamera() : wire::kitCamera();
 }
 
@@ -1658,6 +1660,20 @@ void WireView::setEditCamera (bool on)
     if (on == editCamera)
         return;
     editCamera = on;
+    for (auto& c : cymbalSlots)
+    {
+        c.wire.reset();
+        c.numHits = 0;
+    }
+    needsBuild = true;
+    repaint();
+}
+
+void WireView::setSideView (int s)
+{
+    if (s == side)
+        return;
+    side = s;
     for (auto& c : cymbalSlots)
     {
         c.wire.reset();

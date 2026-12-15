@@ -389,11 +389,18 @@ int main (int argc, char** argv)
     if (argc > 3 && juce::String (argv[2]) == "kit-files")
     {
         auto views = [&] (const juce::String& stem) {
+            save (*open (Content::kitPage, drumOf ("snare1")), dir.getChildFile (stem + "-kit.png"));
             for (const bool above : { false, true })
             {
                 auto e = open (Content::kitPage, drumOf ("snare1"));
                 e->content().setEditingForTest (true, above);
                 save (*e, dir.getChildFile (stem + (above ? "-above.png" : "-behind.png")));
+            }
+            for (const int side : { -1, 1 })
+            {
+                auto e = open (Content::kitPage, drumOf ("snare1"));
+                e->content().setEditingForTest (true, false, side);
+                save (*e, dir.getChildFile (stem + (side < 0 ? "-left.png" : "-right.png")));
             }
         };
         for (int i = 3; i < argc; ++i)
