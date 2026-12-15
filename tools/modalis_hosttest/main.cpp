@@ -939,6 +939,31 @@ void cymbalChecks()
         check(gm && unique && ! owner.count(44) && h.p->getMidiChannel() == 10,
               "General MIDI by default: ride 51, ride bell 53, ride 2 59, china 52, crashes 49 and 57, hats 42 and 46, the rest in blocks of five from 78; "
               "no note on channel 10 shared by two rows or with a drum; 44 none" + clash);
+        // Only what is seen plays (Kris, 2026-12-14): the default kit's kit cymbals on are exactly those the KIT page
+        // draws (its default places, CymbalWire.cpp); the 20" PAPER-THIN, 22" SWISH and 22" RAVEN off, their presets
+        // and notes kept; General MIDI's china (52) plays nothing until a SWISH is added
+        namespace wire = tympanis::ui::wire;
+        wire::setKitCymbalPlaces({});
+        bool seen = true;
+        juce::String unseen;
+        for (int k = 0; k < kNumKitCymbals; ++k)
+        {
+            const bool plays = h.p->isKitCymbalOn(k) && h.p->getKitCymbalPreset(k) >= 0, drawn = wire::positionOfKitCymbal(k) >= 0;
+            if (plays != drawn || kitCymbalHasDefaultPlace(k) != drawn) { seen = false; unseen << " kit cymbal " << k + 1; }
+        }
+        const bool keptOff = ! h.p->isKitCymbalOn(2) && ! h.p->isKitCymbalOn(kSwish) && ! h.p->isKitCymbalOn(4)
+                             && h.p->getKitCymbalPreset(2) == cymbalPresetIndex("hammered_thin_ride") && h.p->getKitCymbalPreset(kSwish) == cymbalPresetIndex("swish")
+                             && h.p->getKitCymbalPreset(4) == cymbalPresetIndex("raven") && h.p->getKitCymbalNote(kSwish, kEdge) == 52;
+        check(seen && keptOff, "the default kit plays only the kit cymbals the KIT page draws: kit cymbals 3, 4 and 5 off, their presets and notes "
+                               "kept (the SWISH's EDGE on 52)" + unseen);
+        {
+            Host g(sr, blk);
+            clearCymbalHits(g);
+            g.playMidi({ { 10, noteOn(10, 52, 100) } }, 2048, blk);
+            bool none = true;
+            for (int k = 0; k < kNumKitCymbals; ++k) none = none && cymbalHits(g, k).empty();
+            check(none, "the default kit: General MIDI's china (52) plays nothing (the SWISH not in the kit)");
+        }
         const auto lib = h.p->cymbalLibraryForTesting();
         juce::String errors;
         for (int k = 0; k < cymbalis::kNumPresets; ++k)
@@ -1135,6 +1160,7 @@ void cymbalChecks()
         // row (its preset's note set) and moves the kit cymbal to that channel, its other rows keeping
         // their notes; it plays. On its own channel as in Cymbalis.
         Host h(sr, blk);
+        h.p->setKitCymbalOn(kSwish, true); // off in the default kit (no place there)
         clearCymbalHits(h);
         std::vector<int> others;
         for (int r = 0; r < kCymbalRows; ++r) others.push_back(h.p->getKitCymbalNote(kSwish, r));
@@ -1214,6 +1240,7 @@ void cymbalChecks()
               "learn replaces: a row learned onto its own kit cymbal's other row's note takes it (one row plays, not both)");
         // a learn that moves the kit cymbal to another channel: its other notes take their places there too
         Host m(sr, blk);
+        m.p->setKitCymbalOn(kSwish, true);
         const int swishBow = m.p->getKitCymbalNote(kSwish, kBow);
         m.p->setKitCymbalChannel(kSwish, 4);
         m.p->setRowNote(tom2Head, swishBow);
@@ -1328,7 +1355,7 @@ void cymbalChecks()
         // from before the kit cymbals opens the defaults; saved presets fall back as Cymbalis's do.
         const int hammered = cymbalPresetIndex("hammered_thin_ride");
         Host a(sr, blk);
-        a.p->setKitCymbalOn(kSwish, false);
+        a.p->setKitCymbalOn(kAzCrash, false);
         a.p->setKitCymbalPreset(kNova, hammered);
         a.p->setKitCymbalChannel(kNova, 12);
         a.p->setKitCymbalNote(kNova, kBow, 70);
@@ -1342,6 +1369,14 @@ void cymbalChecks()
         a.p->setKitCymbalOn(kEmptyKit, true);
         a.p->setKitCymbalPreset(kEmptyKit, cymbalPresetIndex("raven"));
         a.p->setKitCymbalNote(kEmptyKit, kBow, 55);
+        {
+            Pose placed;
+            placed.placed = true;
+            placed.x = 30;
+            placed.y = 10;
+            placed.z = 50;
+            a.p->setKitCymbalPose(kEmptyKit, placed);
+        }
         a.p->setKitCymbalPreset(kStine, -1);
         a.p->setKitCymbalPedalCc(kHatKit, 11);
         a.p->setKitCymbalNote(kHatKit, kEdge, 90);
@@ -1353,6 +1388,20 @@ void cymbalChecks()
         b.p->getStateInformation(mb2);
         check(allKitCymbalsText(*a.p) == allKitCymbalsText(*b.p) && mb == mb2,
               "session: every kit cymbal's on/off, preset (or none), channel, pedal CC, notes, sticks and chains per preset, and five values, round-trip");
+        // Only what is seen plays (Kris, 2026-12-14): a session (or kit file) with a kit cymbal on but no place on the
+        // KIT page (one from before) opens it off, its preset and notes kept; placed, it opens on
+        Host u(sr, blk);
+        u.p->setKitCymbalOn(kSwish, true);
+        u.p->setKitCymbalNote(kSwish, kBow, 71);
+        juce::MemoryBlock mu;
+        u.p->getStateInformation(mu);
+        Host v(sr, blk);
+        v.p->setStateInformation(mu.getData(), (int) mu.getSize());
+        Host w(sr, blk);
+        w.p->loadKitJson(u.p->kitFileJson());
+        check(! v.p->isKitCymbalOn(kSwish) && v.p->getKitCymbalPreset(kSwish) == cymbalPresetIndex("swish") && v.p->getKitCymbalNote(kSwish, kBow) == 71
+                  && ! w.p->isKitCymbalOn(kSwish) && w.p->getKitCymbalNote(kSwish, kBow) == 71 && b.p->isKitCymbalOn(kEmptyKit) && v.p->isKitCymbalOn(kNova),
+              "a session or kit file with a kit cymbal on but nowhere on the KIT page opens it off (preset and notes kept); placed, or in a default place, on");
 
         gCymbalisLayout = false;
         Host c(sr, blk);
@@ -1628,17 +1677,17 @@ void cymbalMapChecks()
         // the first keeps it; a kit cymbal row on the same note and channel keeps its note.
         Host h(sr, blk);
         const auto json = editedMap(h.p->mapToJson(), [&](juce::DynamicObject& o) {
-            if (auto* n = mapObject(juce::var(&o), "notes")) n->setProperty(kRows[(size_t) snareHead].id, 36);   // Kick 1's
+            if (auto* n = mapObject(juce::var(&o), "notes")) n->setProperty(kRows[(size_t) snareHead].id, kRows[(size_t) kickHead].defaultNote);   // Kick 1's
             if (auto* c = mapObject(juce::var(&o), "cymbals"))
                 if (auto* k = c->getProperty("cymbal7").getDynamicObject())
                 {
                     k->setProperty("channel", 10);
-                    if (auto* n = k->getProperty("notes").getDynamicObject()) n->setProperty("note_EDGE", 36);
+                    if (auto* n = k->getProperty("notes").getDynamicObject()) n->setProperty("note_EDGE", kRows[(size_t) kickHead].defaultNote);
                 }
         });
         const bool ok = h.p->applyMapJson(json);
-        check(ok && h.p->getRowNote(kickHead) == 36 && h.p->getRowNote(snareHead) == kNoteNone && h.p->getKitCymbalChannel(kAzCrash) == 10
-                  && h.p->getKitCymbalNote(kAzCrash, kEdge) == 36,
+        check(ok && h.p->getRowNote(kickHead) == kRows[(size_t) kickHead].defaultNote && h.p->getRowNote(snareHead) == kNoteNone && h.p->getKitCymbalChannel(kAzCrash) == 10
+                  && h.p->getKitCymbalNote(kAzCrash, kEdge) == kRows[(size_t) kickHead].defaultNote,
               "a map's drum rows sharing a note on a channel: the first keeps it; a kit cymbal row on that note and channel keeps it too");
         // out of range and missing values: Cymbalis's ranges; what a version 2 map lacks takes its default
         const auto odd = editedMap(TympanisProcessor::generalMidiJson(), [&](juce::DynamicObject& o) {
@@ -2104,6 +2153,7 @@ void cymbalTabChecks()
     {
         // every control edits the selected kit cymbal only
         const int k = kSwish;
+        h.p->setKitCymbalOn(k, true); // off in the default kit (no place there)
         c.selectKitCymbal(k);
         c.refresh();
         bool only = true;
@@ -2174,6 +2224,34 @@ void cymbalTabChecks()
 // drawn, selection by playing and clicking, a preset changed, the hats and their pedal
 void kitCymbalChecks()
 {
+    {
+        // + ADD gives back an off kit cymbal that kept the preset (Kris, 2026-12-14): the default kit's 22" SWISH is kit
+        // cymbal 4, off; added, it is on, placed, drawn, on its own notes (General MIDI's china, 52), and plays there
+        Host a(44100, 256);
+        a.p->setEditorPage(tympanis::ui::Content::kitPage);
+        std::unique_ptr<TympanisEditor> e(dynamic_cast<TympanisEditor*>(a.p->createEditor()));
+        auto& ac = e->content();
+        ac.refresh();
+        const int edge = a.p->getKitCymbalNote(kSwish, kEdge), channel = a.p->getKitCymbalChannel(kSwish);
+        ac.addCymbalForTest(cymbalPresetIndex("swish"));
+        ac.refresh();
+        for (int wait = 0; wait < 400 && a.p->kitCymbalInstrumentForTesting(kSwish).playingPreset() != cymbalPresetIndex("swish"); ++wait)
+        {
+            a.playMidi({}, 256, 256);   // the loader builds it off the audio thread
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        clearCymbalHits(a);
+        a.playMidi({ { 10, noteOn(channel, edge, 100) } }, 2048, 256);
+        int swishes = 0;
+        for (int k = 0; k < kNumKitCymbals; ++k)
+            swishes += a.p->isKitCymbalOn(k) && a.p->getKitCymbalPreset(k) == cymbalPresetIndex("swish") ? 1 : 0;
+        const auto hits = cymbalHits(a, kSwish);
+        check(a.p->isKitCymbalOn(kSwish) && swishes == 1 && a.p->kitCymbalPose(kSwish).placed && tympanis::ui::wire::positionOfKitCymbal(kSwish) >= 0
+                  && edge >= 0 && a.p->getKitCymbalNote(kSwish, kEdge) == edge
+                  && a.p->getKitCymbalChannel(kSwish) == channel && hits.size() == 1 && hits[0].slot == kEdge,
+              "+ ADD SWISH on the default kit: kit cymbal 4 again (one SWISH), placed and drawn, on the notes it kept (General MIDI's china "
+              "by default); its EDGE note plays it");
+    }
     gCymbalisLayout = true;
     std::cout << "The KIT page's cymbals\n";
     {
@@ -3729,21 +3807,21 @@ int runChecks()
         // the same note on two channels: two drums
         Host sh(44100, 256);
         sh.p->setDrumChannel(tom1, 3);
-        sh.p->setRowNote(tom1Head, 36);
-        check(sh.p->getRowNote(kickHead) == 36 && sh.p->getRowNote(tom1Head) == 36,
-              "MIDI map: Tom 1 on channel 3 can share Kick 1's note 36");
-        // moving Tom 1 back to 10: it keeps 36, Kick 1's 36 goes to none (the drum moved keeps its notes)
+        sh.p->setRowNote(tom1Head, kRows[(size_t) kickHead].defaultNote);
+        check(sh.p->getRowNote(kickHead) == kRows[(size_t) kickHead].defaultNote && sh.p->getRowNote(tom1Head) == kRows[(size_t) kickHead].defaultNote,
+              "MIDI map: Tom 1 on channel 3 can share Kick 1's note");
+        // moving Tom 1 back to 10: it keeps the note, Kick 1's goes to none (the drum moved keeps its notes)
         sh.p->setDrumChannel(tom1, 10);
-        check(sh.p->getRowNote(tom1Head) == 36 && sh.p->getRowNote(kickHead) == kNoteNone,
+        check(sh.p->getRowNote(tom1Head) == kRows[(size_t) kickHead].defaultNote && sh.p->getRowNote(kickHead) == kNoteNone,
               "MIDI map: moving a drum onto a channel, its notes win a clash there");
         // SETTINGS: one channel for all overrides every drum's own; the first row keeps a clashed note
         Host all(44100, 256);
         all.p->setDrumChannel(tom1, 3);
-        all.p->setRowNote(tom1Head, 36);
+        all.p->setRowNote(tom1Head, kRows[(size_t) kickHead].defaultNote);
         all.p->setMidiChannel(5);
         bool all5 = true;
         for (size_t d = 0; d < kDrums.size(); ++d) all5 = all5 && all.p->getDrumChannel((int) d) == 5;
-        check(all5 && all.p->getMidiChannel() == 5 && all.p->getRowNote(kickHead) == 36 && all.p->getRowNote(tom1Head) == kNoteNone,
+        check(all5 && all.p->getMidiChannel() == 5 && all.p->getRowNote(kickHead) == kRows[(size_t) kickHead].defaultNote && all.p->getRowNote(tom1Head) == kNoteNone,
               "MIDI map: setting the channel for all puts every drum on it; the first row keeps a shared note");
         // MIDI learn takes the channel too (Kris, 2026-12-09): a note-on on any channel sets the row's
         // note and moves its drum there, its other rows keeping their notes; the note rule then clears
@@ -3759,8 +3837,8 @@ int runChecks()
               "MIDI learn on another channel: the row takes the note, its drum moves to that channel (its other rows keep their notes), it plays; the map shows \" *\"");
         ln.p->setDrumChannel(snare, 2);
         ln.p->startMidiLearn(snareHead);
-        ln.play({ { 100, 36, 100 } }, 2048, 256, 10); // Kick 1's note on its channel
-        check(ln.p->getDrumChannel(snare) == 10 && ln.p->getRowNote(snareHead) == 36 && ln.p->getRowNote(kickHead) == kNoteNone,
+        ln.play({ { 100, kRows[(size_t) kickHead].defaultNote, 100 } }, 2048, 256, 10); // Kick 1's note on its channel
+        check(ln.p->getDrumChannel(snare) == 10 && ln.p->getRowNote(snareHead) == kRows[(size_t) kickHead].defaultNote && ln.p->getRowNote(kickHead) == kNoteNone,
               "MIDI learn on another channel: the note rule clears another drum's row on that channel and note");
         ln.p->startMidiLearn(snareHead);
         ln.play({ { 100, 91, 100 } }, 2048, 256, 10);

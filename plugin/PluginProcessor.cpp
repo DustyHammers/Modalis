@@ -2005,6 +2005,11 @@ void TympanisProcessor::readKitCymbals(const juce::ValueTree& root)
             setKitCymbalValue((int) k, (CymbalValue) v, (float) t.getProperty(kCymbalValues[v].key, kCymbalValues[v].def));
         c.on.store((int) t.getProperty("on", kKitCymbals[k].on ? 1 : 0) != 0);
     }
+    // Only what is seen plays (Kris, 2026-12-14): a kit cymbal on with no place on the KIT page (a session or kit
+    // file from before, the default kit's 20" PAPER-THIN, 22" SWISH and 22" RAVEN in it) is off; its preset and
+    // notes are kept for + ADD.
+    for (size_t k = 0; k < cymbals.size(); ++k)
+        if (! cymbalPoses[k].placed && ! kitCymbalHasDefaultPlace((int) k)) cymbals[k].on.store(false);
 }
 
 VelocityMap TympanisProcessor::getVelocityMap(int drum) const

@@ -5175,8 +5175,8 @@ void Content::addDrumEntry (int id)
     refreshEdit();
 }
 
-// A cymbal added: a kit cymbal playing the preset with no place yet (one of the default kit's), else the
-// first free kit cymbal, on, playing it; placed over the kit.
+// A cymbal added: an off kit cymbal that kept the preset (the default kit's 20" PAPER-THIN, 22" SWISH and 22" RAVEN,
+// or one deleted: its notes come back with it), else the first free kit cymbal, on, playing it; placed over the kit.
 // A kit cymbal playing the preset (as addCymbal finds one) at a pose; its index, or -1.
 int Content::addCymbalAt (int preset, const tympanis::Pose& p)
 {
@@ -5184,7 +5184,7 @@ int Content::addCymbalAt (int preset, const tympanis::Pose& p)
         return -1;
     int k = -1;
     for (int c = 0; c < kNumKitCymbals && k < 0; ++c)
-        if (processor.isKitCymbalOn (c) && processor.getKitCymbalPreset (c) == preset && wire::positionOfKitCymbal (c) < 0)
+        if (! processor.isKitCymbalOn (c) && processor.getKitCymbalPreset (c) == preset)
             k = c;
     for (int c = 0; c < kNumKitCymbals && k < 0; ++c)
         if (! processor.isKitCymbalOn (c) || processor.getKitCymbalPreset (c) < 0)
@@ -5201,7 +5201,7 @@ void Content::addCymbal (int preset)
 {
     int k = -1;
     for (int c = 0; c < kNumKitCymbals && k < 0; ++c)
-        if (processor.isKitCymbalOn (c) && processor.getKitCymbalPreset (c) == preset && wire::positionOfKitCymbal (c) < 0)
+        if (! processor.isKitCymbalOn (c) && processor.getKitCymbalPreset (c) == preset)
             k = c;
     for (int c = 0; c < kNumKitCymbals && k < 0; ++c)
         if (! processor.isKitCymbalOn (c) || processor.getKitCymbalPreset (c) < 0)
