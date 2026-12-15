@@ -2197,6 +2197,38 @@ void kitCymbalChecks()
               "PRIMAL STACK: each row strikes its own piece (CHINA on the china, HATS on the top hat, CHIME on the bell); a hit moves it and flashes");
     }
     {
+        // the drawing order (Kris, 2026-12-14, his Offset3 kits): a drum in front of a rack tom is drawn over it (a rack tom
+        // was drawn as if 25" nearer, under the snare and floor tom in front of it); a bass drum under the toms resting on it
+        using Content = tympanis::ui::Content;
+        const auto drumOf = [](const char* key) { for (size_t i = 0; i < kDrums.size(); ++i) if (std::string(kDrums[i].key) == key) return (int) i; return -1; };
+        const auto order = [](Host& h) {
+            h.p->setEditorPage(Content::kitPage);
+            std::unique_ptr<TympanisEditor> e(dynamic_cast<TympanisEditor*>(h.p->createEditor()));
+            e->content().refresh();
+            e->content().kitViewForTest().renderNow(1.0f);
+            return e->content().kitViewForTest().drumDrawOrderForTest();
+        };
+        const auto before = [](const std::vector<int>& o, int a, int b) {
+            const auto ia = std::find(o.begin(), o.end(), a), ib = std::find(o.begin(), o.end(), b);
+            return ia != o.end() && ib != o.end() && ia < ib;
+        };
+        const int k1 = drumOf("kick1"), k2 = drumOf("kick2"), sn = drumOf("snare1"), t1 = drumOf("tom1"), t4 = drumOf("tom4"), f16 = drumOf("tom5");
+        Host d(44100, 256);
+        const auto o0 = order(d);
+        bool kicks = true;
+        for (const char* t : { "tom1", "tom2", "tom3", "tom4" })
+            kicks = kicks && before(o0, k1, drumOf(t)) && before(o0, k2, drumOf(t));
+        Host h(44100, 256);
+        const auto pose = [](double x, double y, double z, double fwd, double side) { Pose p; p.placed = true; p.x = x; p.y = y; p.z = z; p.forward = fwd; p.sideways = side; return p; };
+        h.p->setDrumPose(sn, pose(-3, -2.5, 30, 13, 3));     // 12.5" in front of the rack tom
+        h.p->setDrumPose(t1, pose(-7, 10, 30.5, 24, 8));
+        h.p->setDrumPose(t4, pose(23.5, -3.5, 29, 18, -8));
+        h.p->setDrumPose(f16, pose(27, -16.5, 33, 9, -12));  // 13" in front of the rack tom
+        const auto o1 = order(h);
+        check(kicks && before(o1, t1, sn) && before(o1, t4, f16),
+              "the drawing order: the default kit's rack toms over their bass drums; a snare 12.5\" and a floor tom 13\" in front of a rack tom drawn over it");
+    }
+    {
         // the kit area (Kris, 2026-12-14; to-do 4o: a piece dragged in BEHIND back past the throne froze the plugin): every
         // pose kept inside it, however it comes (KitMap.h's inKitArea)
         using Content = tympanis::ui::Content;

@@ -2747,6 +2747,11 @@ Framed frameDrum (int drum, Pt centre, double maxW, double maxH, double depthOff
 namespace
 {
 // The default kit's layout, KitMap.h order.
+// The drawing order (far to near by depth): a bass drum drawn as if 25" further back, so the rack toms resting on
+// it and anything beside it draw over it. Was: every rack tom drawn as if 25" nearer, which put it over the snare
+// and floor toms in front of it (Kris, 2026-12-14, Offset3 kits).
+constexpr double kKickDrawBack = 25.0;
+
 const std::vector<KitItem>& defaultLayout()
 {
     static const std::vector<KitItem> items = [] {
@@ -2754,16 +2759,16 @@ const std::vector<KitItem>& defaultLayout()
         auto lean = [] (double f, double s) { return V3 { s, -f, 1.0 }; };
         const double vk = 20 * kPi / 180;
         // the kicks in a V; the rack toms over them, in front of the kick shells they sit on
-        it.push_back ({ 0, { Kind::kick, { -13.8, 7, 11.5 }, { std::sin (vk), -std::cos (vk), 0 }, 11, 18, 10 }, 0 });
-        it.push_back ({ 1, { Kind::kick, { 13.8, 7, 11.5 }, { -std::sin (vk), -std::cos (vk), 0 }, 11, 18, 10 }, 0 });
+        it.push_back ({ 0, { Kind::kick, { -13.8, 7, 11.5 }, { std::sin (vk), -std::cos (vk), 0 }, 11, 18, 10 }, kKickDrawBack });
+        it.push_back ({ 1, { Kind::kick, { 13.8, 7, 11.5 }, { -std::sin (vk), -std::cos (vk), 0 }, 11, 18, 10 }, kKickDrawBack });
         it.push_back ({ 2, { Kind::snare, { 0, -14, 25 }, lean (0.1, 0), 7, 6.5, 8 }, 0 });           // the Snare (8 lugs)
         // the Popcorn Snare, 10": under the octobans, toward the camera, clear of Octoban 3 and the hats
         // (Kris, 2026-12-09, the KIT page's cymbals; at -27, -12, 25 and lean (0.12, 0.08) before)
         it.push_back ({ 3, { Kind::snare, { -27, -26, 23 }, lean (0.12, 0.18), 5, 5.0, 8 }, 0 });
-        it.push_back ({ 4, { Kind::tom, { -24.5, 14.5, 33.5 }, lean (0.45, 0.16), 5, 10, 6 }, -25 }); // head level with the others
-        it.push_back ({ 5, { Kind::tom, { -9.5, 16, 34.5 }, lean (0.45, 0.05), 6, 9, 6 }, -25 });
-        it.push_back ({ 6, { Kind::tom, { 6.5, 16, 35.5 }, lean (0.45, -0.05), 6.5, 10, 6 }, -25 });
-        it.push_back ({ 7, { Kind::tom, { 23, 14.5, 36.5 }, lean (0.45, -0.16), 7, 11, 6 }, -25 });
+        it.push_back ({ 4, { Kind::tom, { -24.5, 14.5, 33.5 }, lean (0.45, 0.16), 5, 10, 6 }, 0 }); // head level with the others
+        it.push_back ({ 5, { Kind::tom, { -9.5, 16, 34.5 }, lean (0.45, 0.05), 6, 9, 6 }, 0 });
+        it.push_back ({ 6, { Kind::tom, { 6.5, 16, 35.5 }, lean (0.45, -0.05), 6.5, 10, 6 }, 0 });
+        it.push_back ({ 7, { Kind::tom, { 23, 14.5, 36.5 }, lean (0.45, -0.16), 7, 11, 6 }, 0 });
         // the floor toms side by side, coming toward the camera, turned slightly to the snare
         it.push_back ({ 8, { Kind::floor, { 27.5, -1, 20.5 }, { -0.12, -0.08, 1.0 }, 8, 16, 8 }, 0 });
         it.push_back ({ 9, { Kind::floor, { 37.5, -18, 21.5 }, { -0.14, -0.06, 1.0 }, 9, 16, 8 }, 0 });
@@ -2825,7 +2830,7 @@ std::vector<KitItem> buildLayout()
             item.spec.C = { slot.pose.x, slot.pose.y, slot.pose.z };
             item.spec.axis = poseAxis (slot.pose);
             shape (item.spec);
-            item.depthBias = look.kind == Kind::tom ? -25 : 0;
+            item.depthBias = look.kind == Kind::kick ? kKickDrawBack : 0;
             item.drawScale = slot.pose.size;
         }
         else if (look.kind == Kind::kick && kicks == 1)
@@ -2833,6 +2838,7 @@ std::vector<KitItem> buildLayout()
             // a lone bass drum straight ahead, right of the snare (the Kit 2 renders; Kris, 2026-12-10)
             item.spec.C = { 9, 7, 11.5 };
             item.spec.axis = { 0, -1, 0 };
+            item.depthBias = kKickDrawBack;
             shape (item.spec);
         }
         else if (di >= 0)
@@ -2853,9 +2859,9 @@ std::vector<KitItem> buildLayout()
             const double n = (double) spare++;
             switch (look.kind)
             {
-                case Kind::tom: item.spec.C = { -38.0 - 12.0 * n, 12, 33 }; item.spec.axis = { 0.16, -0.45, 1.0 }; item.depthBias = -25; break;
+                case Kind::tom: item.spec.C = { -38.0 - 12.0 * n, 12, 33 }; item.spec.axis = { 0.16, -0.45, 1.0 }; break;
                 case Kind::floor: item.spec.C = { 50.0 + 16.0 * n, -24, 21 }; item.spec.axis = { -0.12, -0.08, 1.0 }; break;
-                case Kind::kick: item.spec.C = { -10.0 + 24.0 * n, 30, 11.5 }; item.spec.axis = { 0, -1, 0 }; break;
+                case Kind::kick: item.spec.C = { -10.0 + 24.0 * n, 30, 11.5 }; item.spec.axis = { 0, -1, 0 }; item.depthBias = kKickDrawBack; break;
                 default: item.spec.C = { -14.0 - 14.0 * n, -30, 24 }; item.spec.axis = { 0.12, -0.12, 1.0 }; break;
             }
             shape (item.spec);

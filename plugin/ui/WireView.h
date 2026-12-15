@@ -142,6 +142,14 @@ public:
     // How many times the pixels the KIT page's drums are drawn at (1: the other pages).
     int drumSupersample() const noexcept;
     const juce::Image& frameForTest() const noexcept { return frame; }
+    // The drums in the order the KIT page draws them (far first; a later one drawn over an earlier one).
+    std::vector<int> drumDrawOrderForTest() const
+    {
+        std::vector<int> v;
+        for (const auto& it : items)
+            if (it.kind == ItemKind::drum) v.push_back (it.drum);
+        return v;
+    }
     double lastStillMs() const noexcept { return stillMs; }
     double lastFrameMs() const noexcept { return frameMs; }
     int activeHits() const noexcept { return numHits; }
