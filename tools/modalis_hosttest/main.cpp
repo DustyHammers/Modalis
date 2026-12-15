@@ -2037,9 +2037,11 @@ void cymbalTabChecks()
         int nRides = 0, nCrashes = 0, nHats = 0, nMulti = 0;
         for (int q = 0; q < cymbalis::kNumPresets; ++q)
             (cymbalType(q) == CymbalType::ride ? nRides : cymbalType(q) == CymbalType::crash ? nCrashes : cymbalType(q) == CymbalType::hiHats ? nHats : nMulti)++;
-        check(nRides == 6 && nCrashes == 2 && nHats == 1 && nMulti == 1 && cymbalType(kSwish) == CymbalType::ride
-                  && cymbalType(cymbalPresetIndex("primal_stack")) == CymbalType::multi && listH == 443,
-              "the types: six rides (the SWISH a ride), two crashes, one hi-hat, one MULTI (PRIMAL STACK); the list 443 tall (the mockup's 383 and MULTI)");
+        check(nRides == 6 && nCrashes == 2 && nHats == 1 && nMulti == 3 && cymbalType(kSwish) == CymbalType::ride
+                  && cymbalType(cymbalPresetIndex("primal_stack")) == CymbalType::multi && cymbalType(cymbalPresetIndex("chime_stack_9_6")) == CymbalType::multi
+                  && cymbalType(cymbalPresetIndex("chime_stack_10_7")) == CymbalType::multi && listH == 507,
+              "the types: six rides (the SWISH a ride), two crashes, one hi-hat, three MULTI (PRIMAL STACK and the two CHIME STACKS); the list 507 tall "
+              "(the mockup's 383, MULTI's header and three lines)");
         // the kit builder's SELECTED list (Kris, 2026-12-13): a stack takes a ride's or a crash's place, never the hats'
         {
             bool ok = true;
