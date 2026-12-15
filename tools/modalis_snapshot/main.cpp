@@ -68,6 +68,8 @@
 //                           tab on each kit cymbal drawn on the KIT page, at those sizes (Cymbalis's own)
 // and prints how long the wireframes took to draw: the still drawing, and one moving frame.
 //
+//   modalis_snapshot OUT pedals: only the pedals close up (pedals-kick-*, pedals-hats-*: docs/UI.md, "Bass drum pedals").
+//
 // The plugin is built without JUCE's splash logo (JUCE_DISPLAY_SPLASH_SCREEN=0).
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
@@ -161,6 +163,89 @@ int main (int argc, char** argv)
     };
 
     // The roto-toms (Kris, 2026-12-11, mockup RT_B): added to the kit, on the DRUM, TUNING, KIT and SETTINGS pages
+    // The pedals close up (Kris, 2026-12-15: the bass drum pedal's direct drive and the hi-hat's remote cable pedal):
+    // pedals-kick-<view>-{rest,hit}.png and pedals-hats-<view>-{closed,open}.png, the pedal alone, 800 x 800 (2x
+    // antialiased), from the drummer's right front, its side, and its left front
+    if (argc > 2 && juce::String (argv[2]) == "pedals")
+    {
+        namespace wire = tympanis::ui::wire;
+        const auto write = [&dir] (const std::vector<wire::Segment>& segs, const char* name) {
+            wire::Canvas c;
+            c.reset (1600, 1600, 0, 0, 2.0f);
+            c.draw (segs, false);
+            juce::Image im (juce::Image::RGB, 800, 800, false);
+            for (int y = 0; y < 800; ++y)
+                for (int x = 0; x < 800; ++x)
+                {
+                    float v[3] = { 0, 0, 0 };
+                    for (int k = 0; k < 4; ++k)
+                    {
+                        const float* q = c.pixel (2 * x + (k & 1), 2 * y + (k >> 1));
+                        for (int ch = 0; ch < 3; ++ch)
+                            v[ch] += 0.25f * q[ch];
+                    }
+                    const auto b = [] (float f) { return (juce::uint8) juce::jlimit (0, 255, (int) (17 + f)); };
+                    im.setPixelAt (x, y, juce::Colour (b (v[0]), b (v[1]), b (v[2])));
+                }
+            const auto file = dir.getChildFile (name);
+            file.deleteFile();
+            juce::FileOutputStream out (file);
+            juce::PNGImageFormat png;
+            if (! out.openedOk() || ! png.writeImageToStream (im, out))
+                ++failures;
+            else
+                std::printf ("%s\n", name);
+        };
+        struct View { const char* name; double elev, az; };
+        const View views[] = { { "right", 18, 270 }, { "side", 4, 90 }, { "left", 18, 130 } };
+        // the bass drum pedal: Kick 1's
+        const auto& item = wire::kitLayout()[(size_t) wire::kitItemForDrum (drumOf ("kick1"))];
+        const wire::V3 a = wire::normalised (item.spec.axis);
+        const wire::V3 kb = wire::normalised (wire::V3 { a.x, a.y, 0 });
+        const wire::V3 kO = wire::V3 { item.spec.C.x, item.spec.C.y, item.spec.C.z - item.spec.r - item.spec.riser } + 0.9 * kb;
+        const double kAz = std::atan2 (kb.x, kb.y) * 180 / juce::MathConstants<double>::pi;
+        for (const auto& v : views)
+            for (double sw : { 0.0, 1.0 })
+            {
+                const auto cam = wire::Camera::orbit (kO + 7.0 * kb + wire::V3 { 0, 0, 6.5 }, v.elev, 60, 1000 * 60 / 29.0, 400, 400, kAz + v.az);
+                wire::DrumDrawing d;
+                d.x0 = d.y0 = 1e9f;
+                d.x1 = d.y1 = -1e9f;
+                wire::addKickPedal (d, item.spec, cam, 0.0, sw);
+                write (d.segments, (juce::String ("pedals-kick-") + v.name + (sw > 0 ? "-hit.png" : "-rest.png")).toRawUTF8());
+            }
+        // the beater's head close up at rest, from three sides
+        for (const auto& v : { View { "beater-front", 10, 300 }, View { "beater-side", 2, 90 }, View { "beater-back", 25, 200 } })
+        {
+            const auto cam = wire::Camera::orbit (kO + 7.6 * kb + wire::V3 { 0, 0, 13.9 }, v.elev, 60, 1000 * 60 / 5.0, 400, 400, kAz + v.az);
+            wire::DrumDrawing d;
+            d.x0 = d.y0 = 1e9f;
+            d.x1 = d.y1 = -1e9f;
+            wire::addKickPedal (d, item.spec, cam, 0.0, 0.0);
+            write (d.segments, (juce::String ("pedals-kick-") + v.name + ".png").toRawUTF8());
+        }
+        // the hi-hat pedal where the default kit has it
+        const auto& hats = wire::cymbalPositions()[0];
+        const auto hp = wire::hiHatPedalPlace (hats);
+        const double hd = hp.headingDeg * juce::MathConstants<double>::pi / 180;
+        const wire::V3 hF { -std::sin (hd), std::cos (hd), 0 }, hO { hp.x, hp.y, 0 };
+        const double hAz = std::atan2 (-hF.x, -hF.y) * 180 / juce::MathConstants<double>::pi;
+        // its front close up (the pulley, guide wheel and linkage) from three sides, and the whole pedal
+        const View hv[] = { { "right", 20, 250 }, { "side", 5, 90 }, { "left", 22, 130 }, { "whole", 16, 290 } };
+        for (const auto& v : hv)
+            for (double op : { 0.0, 1.0 })
+            {
+                const bool whole = std::string (v.name) == "whole";
+                const auto cam = wire::Camera::orbit (whole ? hO - 7.5 * hF + wire::V3 { 0, 0, 2.5 } : hO - 0.3 * hF + wire::V3 { 0, 0, 2.0 }, v.elev, 60,
+                                                      1000 * 60 / (whole ? 24.0 : 9.0), 400, 400, hAz + v.az);
+                std::vector<wire::Segment> segs;
+                float x0, y0, x1, y1;
+                wire::drawHiHatPedal (hp, cam, op, 0.0, segs, x0, y0, x1, y1);
+                write (segs, (juce::String ("pedals-hats-") + v.name + (op > 0 ? "-open.png" : "-closed.png")).toRawUTF8());
+            }
+        return failures == 0 ? 0 : 1;
+    }
+
     if (argc > 2 && juce::String (argv[2]) == "roto")
     {
         auto shot = [&] (const char* name, int page, int d) {

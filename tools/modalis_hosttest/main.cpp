@@ -2276,6 +2276,45 @@ void kitCymbalChecks()
               "the plan (39.6), mirrored, left / right not moving a piece; the edit mode's LEFT, RIGHT and BEHIND switch the view");
     }
     {
+        // the gong drum and the octobans (Kris, 2026-12-14): the gong hides only its shell and its head ring on the KIT page
+        // (its whole outline, 0.9" past the shell, darkened a band beside its head over the ride behind it, as the floor
+        // toms' did before 2026-11-28); an open end facing the camera shows the inside, within the opening (the RIGHT
+        // view's gong was a black hole below its arch)
+        namespace wire = tympanis::ui::wire;
+        const auto itemOf = [](const char* key) {
+            for (size_t i = 0; i < kDrums.size(); ++i)
+                if (std::string(kDrums[i].key) == key)
+                    return wire::kitLayout()[(size_t) wire::kitItemForDrum((int) i)];
+            return wire::kitLayout()[0];
+        };
+        bool within = true;
+        int openSeen = 0, openShown = 0, insideOnly = 0;
+        for (const char* key : { "gong", "octo1", "tom5" })
+        {
+            const auto item = itemOf(key);
+            for (const auto& cam : { wire::kitCamera(), wire::kitEditCamera(), wire::kitSideCamera(1), wire::kitSideCamera(-1) })
+            {
+                const auto d = wire::drawDrum(item.spec, cam);
+                // the gong: no more than 2 units (0.2" on the KIT page, 0.3" in the side views) past its lines (its old
+                // outline reached 7 to 11)
+                if (std::string(key) == "gong")
+                    for (const auto& h : d.hides)
+                        for (const auto& q : h)
+                            within = within && q.x >= d.x0 - 2 && q.x <= d.x1 + 2 && q.y >= d.y0 - 2 && q.y <= d.y1 + 2;
+                if (std::string(key) == "tom5")
+                    insideOnly += d.inside.empty() && d.opening.empty() ? 0 : 1;
+                else if (! d.opening.empty())
+                {
+                    ++openSeen;
+                    openShown += d.inside.size() > 20 ? 1 : 0;
+                }
+            }
+        }
+        check(within && openSeen >= 2 && openShown == openSeen && insideOnly == 0,
+              "the gong drum and the octobans: the gong hides on the KIT page no further than its lines; an open end facing the camera "
+              "(the gong in RIGHT, the octobans in LEFT) shows its inside; a drum with two heads has none");
+    }
+    {
         // the kit area (Kris, 2026-12-14; to-do 4o: a piece dragged in BEHIND back past the throne froze the plugin): every
         // pose kept inside it, however it comes (KitMap.h's inKitArea)
         using Content = tympanis::ui::Content;

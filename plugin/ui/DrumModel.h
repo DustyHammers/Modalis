@@ -187,6 +187,11 @@ struct DrumDrawing
     std::vector<Segment> segments;
     std::vector<Pt> bodyHull, silhouette;
     std::vector<std::vector<Pt>> hides;
+    // A drum with no bottom head (the gong drum, the octobans) whose open end faces the camera (Kris, 2026-12-14:
+    // seen from that end it looked half drawn, a black hole): what shows inside it, the inner wall and the head's
+    // underside, drawn only within the opening (its outline on the screen).
+    std::vector<Segment> inside;
+    std::vector<Pt> opening;
     bool headVisible = false;
     HeadMesh head;
     double depth = 0; // the KIT page's drawing order: far first
