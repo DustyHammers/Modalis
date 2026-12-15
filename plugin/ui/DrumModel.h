@@ -66,6 +66,10 @@ struct Camera
 
     V3 pos, f, r, u;
     double F = 1000, cx = 0, cy = 0;
+    // Above 0: no perspective (Kris, 2026-12-14): every point drawn as if this far in front of the camera, so a piece
+    // is drawn at one size wherever it stands (F / ortho pixels an inch). Its eye stays where its lines of sight come
+    // from (which faces show), far back along them.
+    double ortho = 0;
     V3 about {};
     double scale = 1;
     V3 drawn (V3 p) const noexcept { return scale == 1 ? p : about + scale * (p - about); }

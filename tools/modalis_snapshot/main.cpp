@@ -389,6 +389,7 @@ int main (int argc, char** argv)
     if (argc > 3 && juce::String (argv[2]) == "kit-files")
     {
         auto views = [&] (const juce::String& stem) {
+            save (*open (Content::kitPage, drumOf ("snare1")), dir.getChildFile (stem + "-kit.png"));
             for (const bool above : { false, true })
             {
                 auto e = open (Content::kitPage, drumOf ("snare1"));

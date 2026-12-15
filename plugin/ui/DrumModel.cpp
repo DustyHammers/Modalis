@@ -480,7 +480,7 @@ Pt Camera::project (V3 p) const noexcept
     const V3 d = drawn (p) - pos;
     // a point nearer than 1" in front of the camera (never in the kit area: KitMap.h) drawn as at 1", so no
     // drawing reaches astronomically far off the page (1e-6 before)
-    const double z = std::max (1.0, dot (d, f));
+    const double z = ortho > 0 ? ortho : std::max (1.0, dot (d, f));
     return { (float) (cx + F * dot (d, r) / z), (float) (cy - F * dot (d, u) / z) };
 }
 
@@ -2941,19 +2941,33 @@ DrumSpec kitSpec (const KitItem& item, double depthOffIn)
 namespace
 {
 const V3 kKitEye { tympanis::kKitEyeX, tympanis::kKitEyeY, tympanis::kKitEyeZ }, kKitAim { tympanis::kKitAimX, tympanis::kKitAimY, tympanis::kKitAimZ };
-const double kKitFocal = 1480 * 0.95 * 0.932 * 0.88 * 106.0424 / 136.8211;   // 88 % of the old lens's at the new distance
+// Before (perspective): Kris, 2026-11-27, 95 % of the approved size (focal length 1480), centre 680, 575; 2026-12-07,
+// 93.2 % of that for the octobans, centre 862, 605, eye (11, -128, 58); 2026-12-10 (the kit builder, CAM_3 of three):
+// 95" behind the snare at kKitEye, focal length 1480 x 0.95 x 0.932 x 0.88 x 106.04 / 136.82 (about 894), centre
+// 870, 600; BEHIND 83 % of that at 990, 584.
+// the no-perspective scale (pixels an inch, design units), set so the default kit is drawn about as wide as it was
+const double kKitPixelsPerIn = 10.1;
+}
+
+// No perspective (Kris, 2026-12-14, after his Offset3 kits: with the close camera, a drum further back and one higher
+// looked the same, so a kit placed right in ABOVE looked wrong in BEHIND): the KIT page and BEHIND look along the same
+// line as before (from kKitEye to kKitAim, 21 degrees down) from far away, every piece at one scale. Was: a perspective
+// camera at kKitEye (CAM_3, Kris 2026-12-10), the focal lengths below.
+namespace
+{
+constexpr double kOrthoFar = 4000;   // inches back along the line: its lines of sight all but parallel
+Camera orthoKitCamera (double pixelsPerIn, double cx, double cy)
+{
+    const V3 back = normalised (kKitEye - kKitAim);
+    Camera c (kKitAim + kOrthoFar * back, kKitAim, pixelsPerIn * kOrthoFar, cx, cy);
+    c.ortho = kOrthoFar;
+    return c;
+}
 }
 
 Camera kitCamera()
 {
-    // Kris, 2026-11-27: 95 % of the approved size (focal length 1480), 70 right and 30 down of the
-    // page's centre (centre 680, 575), so the kit sits right of the title and clear of the logo;
-    // 2026-12-07, room for the octobans on the left: 93.2 % of that, 112 right (centre 862, 605)
-    // Kris, 2026-12-10 (the kit builder, CAM_3 of three): closer, 95" behind the snare instead of 128", at the
-    // same height and aim, the lens widened to keep the kit's size (88 % of the same distance's focal
-    // length): the cymbals and the drums near the drummer drawn larger, no longer looking far off. Before:
-    // eye (11, -128, 58), focal length 1310, centre 862, 605.
-    return Camera (kKitEye, kKitAim, kKitFocal, 870, 600);
+    return orthoKitCamera (kKitPixelsPerIn, 870, 600);
 }
 
 Camera kitAimCamera()
@@ -2963,7 +2977,7 @@ Camera kitAimCamera()
 
 Camera kitEditCamera()
 {
-    return Camera (kKitEye, kKitAim, kKitFocal * 0.83, 990, 584);
+    return orthoKitCamera (kKitPixelsPerIn * 0.83, 990, 584);
 }
 
 int kitItemForDrum (int drum)
