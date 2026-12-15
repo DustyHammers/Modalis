@@ -327,6 +327,7 @@ private:
     bool justShown = false;
     int tick = 0; // the timer's frames
     std::vector<Item> items;           // kit: far first
+    std::vector<float> insideKeep;     // drawDrumLines: 0 within a drum's opening, 1 elsewhere
     std::vector<std::uint8_t> base;    // RGB: the still drawing over the background (kit: without the cymbals' and pedal's lines)
     std::vector<std::uint8_t> bgRGB;   // RGB: the view's copy of the editor's background; a pixel still equal to it is left
                                        // transparent in `frame`, so the editor's own background shows there (no seam at the view's edges)

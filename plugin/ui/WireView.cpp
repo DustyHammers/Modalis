@@ -872,6 +872,14 @@ void WireView::drawDrumLines (const wire::DrumDrawing& dr, bool withHead)
     c.fillMask (dr.bodyHull, m);
     c.draw (dr.segments, true, m.data());
     c.clearMask (dr.bodyHull, m);
+    if (! dr.inside.empty() && dr.opening.size() >= 3)
+    {
+        // what shows inside an open end, only within the opening
+        auto& in = insideKeep;
+        in.assign ((size_t) c.width() * (size_t) c.height(), 1.0f);
+        c.occlude (dr.opening, 1.0f, in);
+        c.draw (dr.inside, true, in.data());
+    }
     if (withHead && dr.headVisible)
     {
         segs.clear();

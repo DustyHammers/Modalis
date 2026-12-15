@@ -689,10 +689,22 @@ struct DrumBuilder
             const V3 toCam = cam.pos - (C - 0.5 * d * a);
             const double cu = dot (toCam, u), cv = dot (toCam, v);
             const double lu = dot (kLight, u), lv = dot (kLight, v), ru = dot (cam.r, u), rv = dot (cam.r, v);
+            const bool openSeen = ! two && vis (C - d * a, -1.0 * a);
             for (const auto& g : *grain)
             {
                 if (cu * g.c0 + cv * g.s0 <= r || cu * g.c1 + cv * g.s1 <= r)
+                {
+                    // the far side's inner wall, seen through the open end: its grain, dim (in the shell's shadow)
+                    if (openSeen && cu * g.c0 + cv * g.s0 <= r && cu * g.c1 + cv * g.s1 <= r)
+                    {
+                        const double x = 0.5 * (g.h0 + g.h1) / d;
+                        const Palette px = palAt (x);
+                        const Rgb c = (px.dark + (px.body - px.dark) * 0.5) * (0.42 * g.k);
+                        out.inside.push_back ({ cam.project (C - (double) g.h0 * a + r * ((double) g.c0 * u + (double) g.s0 * v)),
+                                                cam.project (C - (double) g.h1 * a + r * ((double) g.c1 * u + (double) g.s1 * v)), c, 1.0f, true });
+                    }
                     continue;
+                }
                 const double mc = 0.5 * (g.c0 + g.c1), ms = 0.5 * (g.s0 + g.s1), x = 0.5 * (g.h0 + g.h1) / d;
                 const double l = std::clamp (mc * lu + ms * lv, 0.0, 1.0), sd = std::abs (mc * ru + ms * rv);
                 const double burst = std::pow (std::max (0.0, 1 - std::abs (x - 0.45) / 0.75), 0.8);
@@ -710,6 +722,9 @@ struct DrumBuilder
         // the shell's two end edges (the batter edge all round when the head faces the camera); under a
         // wood hoop they're inside it, covered by the head's collar, so not drawn (they showed through
         // between the hoop and the head, Kris 2026-12-05)
+        // a drum with no bottom head: its open end's edge all round when that end faces the camera, and the
+        // opening's outline (what shows inside it is drawn within it: headUnderside, the inner wall above)
+        const bool openEnd = ! two && vis (C - d * a, -1.0 * a);
         for (int e = 0; e < 2 && ! woodHoop; ++e)
         {
             const double off = e == 0 ? 0.0 : -d, kcol = e == 0 ? 0.8 : 0.55;
@@ -719,9 +734,16 @@ struct DrumBuilder
             {
                 const double t0 = 2 * kPi * i / 96, t1 = 2 * kPi * (i + 1) / 96;
                 const V3 P = ringPoint (r, off, t0);
-                if (vis (P, normalAt (t0)) || (e == 0 && vis (C, a)))
+                if (vis (P, normalAt (t0)) || (e == 0 && vis (C, a)) || (e == 1 && openEnd))
                     line (P, ringPoint (r, off, t1), c);
             }
+        }
+        if (openEnd)
+        {
+            out.opening.clear();
+            for (int i = 0; i < 64; ++i)
+                out.opening.push_back (cam.project (ringPoint (r - 0.15, -d, 2 * kPi * i / 64)));
+            headUnderside();
         }
     }
 
@@ -1862,6 +1884,28 @@ struct DrumBuilder
         return convexHull (std::move (pts));
     }
 
+    // The batter head's underside, seen through a drum's open end: rings and spokes, dim, within the opening.
+    void headUnderside()
+    {
+        const V3 Ch = C + hh * a;
+        const Rgb c = kHead * (0.30 * bright);
+        const int nr = s.kind == Kind::octo ? 3 : 6, np = s.kind == Kind::octo ? 8 : 16;
+        for (int i = 1; i <= nr; ++i)
+        {
+            const double rr = rh * i / (nr + 0.4);
+            for (int k = 0; k < 72; ++k)
+            {
+                const double t0 = 2 * kPi * k / 72, t1 = 2 * kPi * (k + 1) / 72;
+                out.inside.push_back ({ cam.project (Ch + rr * normalAt (t0)), cam.project (Ch + rr * normalAt (t1)), c, 1.0f, true });
+            }
+        }
+        for (int k = 0; k < np; ++k)
+        {
+            const double t = 2 * kPi * k / np;
+            out.inside.push_back ({ cam.project (Ch), cam.project (Ch + (rh * nr / (nr + 0.4)) * normalAt (t)), c, 1.0f, true });
+        }
+    }
+
     void headMesh()
     {
         out.headVisible = vis (C, a);
@@ -1986,7 +2030,13 @@ struct DrumBuilder
         // hoops, behind which the drum behind it went missing; Kris, 2026-11-28)
         out.hides.clear();
         if (s.kind == Kind::gong)
-            out.hides.push_back (out.silhouette);
+        {
+            // its shell, and its head ring: the counter hoop 0.24" past the 22" head, from the head down to the
+            // hoop's lower edge (the flare under it inside); not its whole outline, 0.9" past the shell all along,
+            // which darkened a band round it (Kris, 2026-12-14: black edges in the KIT view)
+            out.hides.push_back (hull (0.0, 0.0, -d));
+            out.hides.push_back (hull2 (rh + 0.24, hh, rh + 0.24, hh - 0.80));
+        }
         else if (s.kind == Kind::kick)
         {
             // the wood hoops, 2" past each end, 0.6" thick (the claws over them)
