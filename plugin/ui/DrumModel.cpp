@@ -2332,11 +2332,11 @@ void addKickPedal (DrumDrawing& out, const DrumSpec& kick, const Camera& cam, do
                 circle (pivBot + o * up + linkX1 * X, F, Z, 0.08, dim, 8);
         }
 
-        // the spring unit on the plate at the front right, beside the tongue (Kris's photos): a compression spring
-        // along the board between two blocks on a bracket, its rod through it, its flip lever outside; it
-        // shortens a little at the hit
+        // the hoop clamp's spring unit on the plate at the front right, beside the tongue (Kris's photos): a
+        // compression spring along the board between two blocks on a bracket, its rod through it, its flip lever
+        // outside. It clamps the pedal to the bass drum's hoop: it does not move with the beater (Kris, 2026-12-15)
         {
-            const double sx = 1.9, sz = 0.85, fFront = -1.25, fRear = -3.95 + 0.25 * swing;
+            const double sx = 1.9, sz = 0.85, fFront = -1.25, fRear = -3.95;
             slab ({ { sx - 0.42, -4.5 }, { sx + 0.42, -4.5 }, { sx + 0.42, -1.05 }, { sx - 0.42, -1.05 } }, 0.5, 0.15, dim, dark);
             for (const auto& [f0, f1] : { std::pair<double, double> { fRear - 0.5, fRear }, std::pair<double, double> { fFront - 0.45, fFront } })
                 slab ({ { sx - 0.36, f0 }, { sx + 0.36, f0 }, { sx + 0.36, f1 }, { sx - 0.36, f1 } }, 1.25, 0.75, dark * 1.7, dark * 1.3);

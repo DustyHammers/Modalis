@@ -136,26 +136,30 @@ juce::String drumTitle (const TympanisProcessor& processor, int d)
 }
 
 // depthIn: the shell's depth played (Size on Toms 1-4 and the floor toms), < 0: as drawn by default.
-juce::String drumSpecLine (int d, double depthIn = -1)
+// The spec line's rows (Kris, 2026-12-15): the size; the shell; the hoops and lugs (the lugs with the size when
+// the hoops' row is too wide for the box); the roto-toms one row
+juce::StringArray drumSpecRows (int d, double depthIn, const juce::Font& font, float width)
 {
     auto look = wire::drumLook (d);
     if (depthIn > 0)
         look.depth = depthIn;
     const juce::String sep = "  " + juce::String (kDot) + "  ";
-    const juce::String lugs = sep + juce::String (look.lugs) + " LUGS";
-    // the maple drums (Kris, 2026-12-14: the toms, floor toms, the Snare, the piccolo, the Popcorn Snare,
-    // the bass drums and the gong drum): their shell and hoops named as at their defaults; the HOOPS switch
-    // (wood) leaves the line as it is (Kris)
-    const juce::String maple = " 9-PLY MAPLE SHELL" + sep + "DIE-CAST ZINC HOOPS";
-    if (look.kind == wire::Kind::roto) // no shell: the head and its tuning rods (Kris, 2026-12-11)
-        return sizeText (look.diameter) + " ROTO-TOM  " + juce::String (kDot) + "  " + juce::String (look.lugs) + " RODS";
-    if (look.copper) // the copper snare (Kris, 2026-12-12)
-        return sizeText (look.diameter) + " " + kTimes + " " + sizeText (look.depth) + " 2MM SEAMLESS COPPER SHELL" + sep + "LASER-CUT STAINLESS STEEL HOOPS" + lugs;
-    if (look.shellDiameter > 0) // the gong drum: its head is larger than its shell
-        return sizeText (look.diameter) + " HEAD ON A " + sizeText (look.shellDiameter) + " " + kTimes + " " + sizeText (look.depth) + maple + lugs;
-    if (look.kind == wire::Kind::octo) // the octobans (Kris, 2026-12-14)
-        return sizeText (look.diameter) + " " + kTimes + " " + sizeText (look.depth) + " 5MM FIBERGLASS SHELL" + sep + "DIE-CAST ZINC HOOPS" + lugs;
-    return sizeText (look.diameter) + " " + kTimes + " " + sizeText (look.depth) + maple + lugs;
+    const juce::String lugs = juce::String (look.lugs) + " LUGS";
+    if (look.kind == wire::Kind::roto)
+        return { sizeText (look.diameter) + " ROTO-TOM" + sep + juce::String (look.lugs) + " RODS" };
+    juce::String size = sizeText (look.diameter) + " " + kTimes + " " + sizeText (look.depth), shell = "9-PLY MAPLE SHELL", hoops = "DIE-CAST ZINC HOOPS";
+    if (look.copper)
+    {
+        shell = "2MM SEAMLESS COPPER SHELL";
+        hoops = "LASER-CUT STAINLESS STEEL HOOPS";
+    }
+    else if (look.shellDiameter > 0) // the gong drum: its head is larger than its shell
+        size = sizeText (look.diameter) + " HEAD ON A " + sizeText (look.shellDiameter) + " " + kTimes + " " + sizeText (look.depth);
+    else if (look.kind == wire::Kind::octo)
+        shell = "5MM FIBERGLASS SHELL";
+    if (inkBounds (font, hoops + sep + lugs).getWidth() <= width)
+        return { size, shell, hoops + sep + lugs };
+    return { size + sep + lugs, shell, hoops };
 }
 
 const char* artLabel (Art a)
@@ -2705,7 +2709,7 @@ void Content::refresh()
         drumView->setDepths (depthOff);
         kitView->setDepths (depthOff);
         smallView->setDepths (depthOff);
-        repaint (juce::Rectangle<int> (0, (int) kSpecLineY - 22, 400, 60)); // the spec line (two lines on the gong drum)
+        repaint (juce::Rectangle<int> (0, kDrumBox.getBottom(), 400, kTuneButton.getY() - kDrumBox.getBottom())); // the spec line's rows
     }
     // the SNARES switches: the throw-offs' levers follow
     std::array<bool, kMaxDrums> snaresOff {};
@@ -3630,33 +3634,25 @@ void Content::paintCommon (juce::Graphics& g)
     if (page == drumPage || page == tuningPage)
     {
         drawAt (g, assets.font (kHeaderSize, 3.45f), "DRUM", kLeftColumnMidX, kDrumLabelY, palette::label, Anchor::centre);
-        // a line wider than the drum box (the gong drum's) on two lines, its lugs under the rest
-        // (Kris, 2026-12-06), centred as the one-line ones; the buttons stay where they are
+        // the spec line in rows (Kris, 2026-12-15): size, shell, hoops and lugs, each centred on the box and
+        // inside it (10 in from either edge; a row still too wide closes its letters up), the rows 19 apart and
+        // centred between the drum box and TUNING  >
         const auto specFont = assets.font (kRowSize, 2.4f);
-        const auto spec = drumSpecLine (drum, processor.drumInfo (drum).depth ? processor.drumInfo (drum).depthIn + shownDepthOff[(size_t) drum] : -1.0);
-        const juce::String sep = "  " + kDot + "  ";
-        if (inkBounds (specFont, spec).getWidth() > (float) kDrumBox.getWidth() && spec.contains (sep))
-        {
-            // split at the last separator; if its first part is still too wide (the copper snare's), at the
-            // first; a part still too wide closes its letters up to fit (Kris, 2026-12-13)
-            juce::String l1 = spec.upToLastOccurrenceOf (sep, false, false), l2 = spec.fromLastOccurrenceOf (sep, false, false);
-            if (inkBounds (specFont, l1).getWidth() > (float) kDrumBox.getWidth())
-            {
-                l1 = spec.upToFirstOccurrenceOf (sep, false, false);
-                l2 = spec.fromFirstOccurrenceOf (sep, false, false);
-            }
-            auto fitted = [&] (const juce::String& t) {
-                float track = 2.4f;
-                auto f = assets.font (kRowSize, track);
-                while (inkBounds (f, t).getWidth() > (float) kDrumBox.getWidth() && track > 0.6f)
-                    f = assets.font (kRowSize, track -= 0.2f);
-                return f;
-            };
-            drawAt (g, fitted (l1), l1, kLeftColumnMidX, kSpecLineY, palette::secondary, Anchor::centre);
-            drawAt (g, fitted (l2), l2, kLeftColumnMidX, kSpecLineY + 19.0f, palette::secondary, Anchor::centre);
-        }
-        else
-            drawAt (g, specFont, spec, kLeftColumnMidX, kSpecLineY, palette::secondary, Anchor::centre);
+        const float specWidth = (float) kDrumBox.getWidth() - 20.0f;
+        const auto rows = drumSpecRows (drum, processor.drumInfo (drum).depth ? processor.drumInfo (drum).depthIn + shownDepthOff[(size_t) drum] : -1.0,
+                                        specFont, specWidth);
+        auto fitted = [&] (const juce::String& t) {
+            float track = 2.4f;
+            auto f = specFont;
+            while (inkBounds (f, t).getWidth() > specWidth && track > 0.6f)
+                f = assets.font (kRowSize, track -= 0.2f);
+            return f;
+        };
+        const float capH = inkBounds (specFont, "H").getHeight(), pitch = 19.0f;
+        const float block = (float) (rows.size() - 1) * pitch + capH;
+        const float top = (float) kDrumBox.getBottom() + ((float) (kTuneButton.getY() - kDrumBox.getBottom()) - block) * 0.5f;
+        for (int i = 0; i < rows.size(); ++i)
+            drawAt (g, fitted (rows[i]), rows[i], kLeftColumnMidX, top + (float) i * pitch, palette::secondary, Anchor::centre);
     }
     if (! logoPath.isEmpty())
     {
