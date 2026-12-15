@@ -806,6 +806,46 @@ void kitSlotChecks()
         std::printf("        copper snare, wires on, CALFTONE minus Standard (attack): 4 kHz %.1f dB, 8 kHz %.1f dB, 150-1000 Hz %.1f dB\n", d4, d8, dl);
         check(d4 < -6 && d8 < -6 && dl > -4 && dl < 0.5, "the copper snare's CALFTONE with its wires on: the attack darker at 4-8 kHz (6 dB or more), the body within 4 dB");
     }
+    // the copper's rim shot with its wires on (Kris, 2026-12-15, render F; Drum::setRimContact): the stick on the steel
+    // hoop, its first 6 ms' top (8-16 kHz) against its crack (125-1000 Hz), mean energy per bin, at least 3 dB under the
+    // wires-off rim shot's (as before: about 6 dB hardest, 4.5 dB soft; before the change the two were within 1 dB)
+    {
+        auto tiltDb = [](const std::vector<float>& y) {
+            const int n = (int) (0.006 * 44100);
+            auto meanE = [&](double flo, double fhi) {
+                double e = 0; int c = 0;
+                for (int k = 1; k < n / 2; ++k)
+                {
+                    const double fq = k * 44100.0 / n;
+                    if (fq < flo || fq >= fhi) continue;
+                    double re = 0, im = 0;
+                    for (int i = 0; i < n && i < (int) y.size(); ++i)
+                    {
+                        const double a = 2 * juce::MathConstants<double>::pi * k * i / n;
+                        re += y[(size_t) i] * std::cos(a); im -= y[(size_t) i] * std::sin(a);
+                    }
+                    e += re * re + im * im; ++c;
+                }
+                return e / std::max(c, 1);
+            };
+            return 10 * std::log10(meanE(8000, 16000) / (meanE(125, 1000) + 1e-30) + 1e-30);
+        };
+        auto rim = [&](bool wiresOn, int vel) {
+            Host w(44100, 256);
+            const int dc = w.p->addDrum("snarecu");
+            const juce::String kc(w.p->drumInfo(dc).key);
+            int rr = -1;
+            for (size_t r2 = 0; r2 < w.p->rows().size(); ++r2)
+                if (w.p->rows()[r2].drum == dc && w.p->rows()[r2].art == tympanis::Art::Rim) rr = (int) r2;
+            w.set("snare_buzz", 0.0f);
+            w.set((kc + "_hit_variation").toRawUTF8(), 0.0f);
+            w.set((kc + "_snares").toRawUTF8(), wiresOn ? 1.0f : 0.0f);
+            return tiltDb(w.play({ { 0, w.p->getRowNote(rr), vel } }, (int64_t) (0.1 * 44100), 256));
+        };
+        const double h = rim(false, 127) - rim(true, 127), s = rim(false, 40) - rim(true, 40);
+        std::printf("        copper snare's rim shot, attack top vs crack, wires off minus on: velocity 127 %.1f dB, 40 %.1f dB\n", h, s);
+        check(h > 3 && s > 3, "the copper snare's rim shot with its wires on: the stick on the hoop, its attack's top at least 3 dB darker against its crack than wires off");
+    }
 
     // poses and the kit file
     {

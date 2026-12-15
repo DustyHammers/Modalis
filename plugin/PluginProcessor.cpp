@@ -29,6 +29,9 @@ constexpr double kWireLoosePiccoloDb = 16.5, kWireLoosePopcornDb = 18.0;
 // The model as fitted (s 0.5) falls at t 0.237. On the knob's steps (0.001): it plays the fit exactly there.
 // CALFTONE on the copper with its wires on: how far the wires follow the head's change near each band (Drum::setCalfWireSplit)
 constexpr double kCopperCalfLocal = 0.5;
+// The copper snare's rim shot with the wires on: the stick on the steel hoop (Drum::setRimContact; Kris, 2026-12-15,
+// render F): the contact's time at full velocity (s) and the stick's crack (dB)
+constexpr double kCopperRimTau = 68e-6, kCopperRimCrackDb = 6.0;
 const std::vector<double> kCopperRangeT { 0.000, 0.042, 0.078, 0.110, 0.137, 0.161, 0.181, 0.198, 0.211, 0.222, 0.230, 0.235, 0.237, 0.245, 0.265, 0.297, 0.341, 0.397, 0.466, 0.546, 0.638, 0.735, 0.829, 0.918, 1.000 };
 double lugShare(const char* key)
 {
@@ -411,6 +414,44 @@ void TympanisProcessor::configureKit(Kit& kk)
                     kk.drum(e).addRingCap(Art::Rim, 862.8, 868.0, 1.808);
                     kk.drum(e).addRingCap(Art::Rim, 991.32, 997.28, 1.68);
                 }
+        // the copper snare with its wires on (Kris, 2026-12-15; the wires-off model and every other drum as before):
+        //  - the head (render D): its softer layers' overtones from 561 Hz to 3.6 kHz, a third of an octave at a time, no
+        //    higher against the fundamental (177-223 Hz) than the hardest layer's + 2 dB (they sounded tinny and nasal at
+        //    low velocities); each layer's slot amplitudes (0-0.3 s), the layer's energy kept (its last row); the models
+        //    untouched; the hardest layer as before
+        //  - the rim shot (render F): the stick on the steel hoop (setRimContact)
+        if (typeKey(info) == "snarecu")
+        {
+            struct G { Art art; int layer; double lo, hi, db; };
+            static const G kCopperHead[] = {
+                { Art::Head, 1, 707.11, 890.9, -1.99 },
+                { Art::Head, 1, 1414.21, 1781.8, -1.21 },
+                { Art::Head, 1, 2244.92, 2828.4, -5.38 },
+                { Art::Head, 1, 2828.43, 3563.6, -3.17 },
+                { Art::Head, 1, 0.00, 1000000.0, 0.06 },
+                { Art::Head, 2, 561.23, 707.1, -4.46 },
+                { Art::Head, 2, 707.11, 890.9, -0.81 },
+                { Art::Head, 2, 1414.21, 1781.8, -5.81 },
+                { Art::Head, 2, 0.00, 1000000.0, 0.07 },
+                { Art::Head, 3, 561.23, 707.1, -6.62 },
+                { Art::Head, 3, 707.11, 890.9, -3.70 },
+                { Art::Head, 3, 890.90, 1122.5, -12.00 },
+                { Art::Head, 3, 1122.46, 1414.2, -0.45 },
+                { Art::Head, 3, 1414.21, 1781.8, -10.70 },
+                { Art::Head, 3, 0.00, 1000000.0, 0.45 },
+                { Art::Head, 4, 561.23, 707.1, -8.52 },
+                { Art::Head, 4, 707.11, 890.9, -4.85 },
+                { Art::Head, 4, 890.90, 1122.5, -5.05 },
+                { Art::Head, 4, 1122.46, 1414.2, -4.21 },
+                { Art::Head, 4, 1414.21, 1781.8, -8.96 },
+                { Art::Head, 4, 1781.80, 2244.9, -6.04 },
+                { Art::Head, 4, 2244.92, 2828.4, -7.21 },
+                { Art::Head, 4, 2828.43, 3563.6, -5.07 },
+                { Art::Head, 4, 0.00, 1000000.0, 0.40 },
+            };
+            for (const auto& g : kCopperHead) kk.drum(info.engine).addLayerGain(g.art, g.layer, g.lo, g.hi, g.db);
+            kk.drum(info.engine).setRimContact(kCopperRimTau, kCopperRimCrackDb);
+        }
     }
     for (const auto& info : activeDrums())                         // the bass drums: half the air on the wires
     {

@@ -518,6 +518,16 @@ void Drum::strike(double vel, Art art)
     const size_t K = (size_t) K_, S = d_->lug.slots.size();
     vel = clampd(vel, 0.0, 1.0);
     const bool twinsOn = (lug_ > 0 || twinActive_) && S > 0;
+    // the rim shot's stick on the hoop (setRimContact): its half-sine force's spectrum, 1 when off
+    const double rimTau = (art == Art::Rim && rimTau0_ > 0)
+                              ? rimTau0_ * std::pow((kStickVmin + (kStickVmax - kStickVmin) * vel) / kStickVmax, -0.2) : 0.0;
+    const auto rimF = [rimTau](double f) {
+        if (rimTau <= 0) return 1.0;
+        const double x = 2 * f * rimTau;
+        if (std::abs(x - 1) < 1e-6) return 0.25 * kPi;
+        return std::abs(std::cos(0.5 * kPi * x) / (1 - x * x));
+    };
+    const auto crack = [&](double f) { return (rimTau > 0 || rimCrack_ != 1.0) && art == Art::Rim && f < rimCrackHz_ ? rimCrack_ : 1.0; };
 
     // ---- re-strike damping: the stick loads what is already ringing
     if (restrike_ && bankActive_)
@@ -688,6 +698,7 @@ void Drum::strike(double vel, Art art)
     {
         double a = amp[k];
         if (art == Art::Rim && woodKind_[k] != 1) a *= rimRing_;   // a rim shot drives the drum harder (not the hoop's own ring)
+        if (rimTau > 0) a *= rimF((1 - fr) * A.freq[k] + fr * B.freq[k]);
         if (tilt != 0)
             a *= std::pow(10.0, tilt * std::log2(std::max(A.freq[k] / (2 * d_->fMain), 1.0)) / 20.0);
         amp[k] = gain * a * sg[k];
@@ -890,7 +901,7 @@ void Drum::strike(double vel, Art art)
                     }
                     tr.f[q] = wood ? m[0] * kWoodClickF : m[0];
                     tr.d[q] = wood ? m[1] * kWoodClickDecay : m[1];
-                    tr.c[q] = cpol(g * m[2] * (wood && m[0] > 2500 ? kWoodBright : 1.0), m[3]);
+                    tr.c[q] = cpol(g * m[2] * (wood && m[0] > 2500 ? kWoodBright : 1.0) * rimF(m[0]) * crack(m[0]), m[3]);
                     if (driven)
                     {
                         // the head's click modes: the heavier head, driven as the partials
@@ -925,7 +936,7 @@ void Drum::strike(double vel, Art art)
                 const double ct = wood ? kWoodContact : (woodRim ? wt.contact : 1.0);
                 pu.tc = (wood || woodRim) ? p[0] * ct : p[0];
                 pu.fp = (wood || woodRim) ? p[1] / ct : p[1];
-                pu.a = g * p[2];
+                pu.a = g * p[2] * rimF(pu.fp) * crack(pu.fp);
                 if (driven)
                 {
                     // the head's contact pulse, convolved with the softer contact's force (one-shot)
@@ -949,7 +960,8 @@ void Drum::strike(double vel, Art art)
             for (size_t j = 0; j < A.trBurst.size(); ++j)
             {
                 bu.pk[j] = gain * clickMix_ * std::exp((1 - fr) * std::log(A.trBurst[j][0] + 1e-12) + fr * std::log(B.trBurst[j][0] + 1e-12))
-                           * (driven ? Fmag(std::sqrt(kit_->burstBands[j][0] * kit_->burstBands[j][1])) / mu : 1.0);
+                           * (driven ? Fmag(std::sqrt(kit_->burstBands[j][0] * kit_->burstBands[j][1])) / mu : 1.0)
+                           * rimF(std::sqrt(kit_->burstBands[j][0] * kit_->burstBands[j][1]));
                 bu.tp[j] = (1 - fr) * A.trBurst[j][1] + fr * B.trBurst[j][1];
                 bu.dd[j] = ((1 - fr) * A.trBurst[j][2] + fr * B.trBurst[j][2]) * (wood ? kWoodClickDecay : (woodRim ? wt.clickD : 1.0));
                 bu.decaying[j] = false;
