@@ -201,7 +201,7 @@ std::shared_ptr<const cw::Geometry> cymbalGeometry (const cymbalis::ui::CymbalSh
 double cymbalRadius (const cymbalis::ui::CymbalShape& shape)
 {
     double r = shape.R;
-    if (shape.numLower > 1)
+    if (shape.hasStackRows)   // a stack: its largest piece (a CHIME STACK's is under its top)
         for (int k = 0; k < shape.numLower; ++k)
             if (shape.lower[(size_t) k] != nullptr)
                 r = std::max (r, shape.lower[(size_t) k]->R);
@@ -356,14 +356,15 @@ KitCymbalWire::KitCymbalWire (const CymbalPosition& position, int preset, const 
     const auto& shape = *cymbalis::kPresets[(size_t) preset].shape;
     top = cymbalGeometry (shape);
     topMesh = meshFor (*top, topDetail);
-    // the hats' bottom cymbal (Cymbalis's lower[0])
-    if (shape.numLower == 1 && shape.lower[0] != nullptr)
+    // the hats' bottom cymbal (Cymbalis's lower[0]; a stack's rows say it is a stack, not hats: a CHIME STACK has
+    // one piece under its top, Cymbalis #116)
+    if (shape.numLower == 1 && shape.lower[0] != nullptr && ! shape.hasStackRows)
     {
         lower = cymbalGeometry (*shape.lower[0]);
         lowerMesh = meshFor (*lower, lowerDetail);
     }
-    // a stack (PRIMAL STACK): its pieces under its top one, each at its own size and height
-    if (shape.numLower > 1)
+    // a stack (PRIMAL STACK, the CHIME STACKS): its pieces under its top one, each at its own size and height
+    if (shape.hasStackRows)
         for (int k = 0; k < shape.numLower; ++k)
         {
             Piece p;

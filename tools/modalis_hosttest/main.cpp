@@ -2197,6 +2197,25 @@ void kitCymbalChecks()
         const bool moving = w.draw(&edge, 1, 100.0, 0.0, 0.0, hit);
         check(pieces && edge.piece == 3 && moving && hit.flashes.size() == 1,
               "PRIMAL STACK: each row strikes its own piece (CHINA on the china, HATS on the top hat, CHIME on the bell); a hit moves it and flashes");
+        // the CHIME STACKS (Cymbalis #116): one piece under the top, yet a stack (its rows), never hats with a pedal
+        bool chimes = true;
+        juce::String chimesBad;
+        for (const char* id : { "chime_stack_9_6", "chime_stack_10_7" })
+        {
+            const int cp = cymbalPresetIndex(id);
+            const auto& cs = *cymbalis::kPresets[(size_t) cp].shape;
+            wire::KitCymbalWire cw(wire::cymbalPositions()[1], cp, wire::kitCamera());
+            wire::CymbalDrawing cd;
+            cw.draw(nullptr, 0, 0.0, 0.0, 0.0, cd);
+            bool rows = true;
+            for (int row = 0; row < 4; ++row) rows = rows && (int) cw.makeHit(0.5, 1.0, false, false, 0.0, 0.5, row).piece == cs.stackRows[(size_t) row].piece;
+            const bool ok = cw.stack() && ! cw.hiHat() && cd.hides.size() == 2 && ! cd.segments.empty() && ! cd.segments2.empty() && rows
+                            && std::abs(wire::cymbalRadius(cs) - cs.lower[0]->R) < 1e-9;
+            if (! ok) chimesBad << " " << id;
+            chimes = chimes && ok;
+        }
+        check(chimes, "the CHIME STACKS on the KIT page: drawn as stacks (the larger chime, the smaller over it), not as hi-hats (no pedal); "
+                      "each row on its chime; as wide as the larger chime" + chimesBad);
     }
     {
         // the drawing order (Kris, 2026-12-14, his Offset3 kits): a drum in front of a rack tom is drawn over it (a rack tom
