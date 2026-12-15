@@ -3785,10 +3785,6 @@ constexpr double kPlanScale = 6.6;                       // design units per inc
 // kit where it was on the page
 const juce::Rectangle<int> kPlanArea (430, 170, 935, 808);
 const juce::Point<float> kPlanOrigin (410.0f, 452.0f);   // x 0, y 0 in the plan's own coordinates (840, 622 on the page; 600 before the offset)
-// ABOVE's cymbals drawn as BEHIND shows them (Kris, 2026-12-13): inches back per inch of height above kAboveBackFrom; the
-// sideways spread away from the camera's centre line (x kAboveCentreX) per inch of height above kAboveSpreadFrom
-// (kAboveBackPerIn and kAboveBackFrom: KitMap.h, which the kit area's back edge follows)
-constexpr double kAboveSpreadPerIn = 0.00956, kAboveSpreadFrom = 20.0, kAboveCentreX = 11.0;
 const juce::Rectangle<int> kEditDone (36, 262, 277, 44), kEditBehind (36, 322, 134, 36), kEditAbove (179, 322, 134, 36),
     kEditAdd (36, 376, 277, 44), kEditSel (36, 494, 277, 46), kEditDelete (36, 814, 134, 40), kEditDuplicate (179, 814, 134, 40),
     kEditSave (36, 880, 134, 40), kEditLoad (179, 880, 134, 40);
@@ -4254,18 +4250,9 @@ public:
         repaint();
     }
     static juce::Point<float> at (double x, double y) { return kPlanOrigin + juce::Point<float> ((float) (x * kPlanScale), (float) (-y * kPlanScale)); }
-    // ABOVE as the KIT page's BEHIND view shows the kit (Kris, 2026-12-13, fitted to two pairs of his kits, each one
-    // placed right in BEHIND and one moved until ABOVE matched): a cymbal is drawn further back by 0.98" for each inch
-    // it stands above 16.8", and spread sideways away from the camera's centre line (x 11") by 0.0096 of its distance
-    // from it for each inch above 20" (as perspective does). Least squares over nine cymbals; leave-one-out rms 6.2"
-    // back, 6.3" sideways. The drums and pedals are drawn where they stand (they never moved in the pairs). Drawing
-    // only: the stored positions and BEHIND are as they were, and a drag moves the real position by as much.
-    static wire::V3 seen (wire::V3 p, bool cymbal)
-    {
-        if (! cymbal) return p;
-        return { p.x + kAboveSpreadPerIn * (p.x - kAboveCentreX) * std::max (0.0, p.z - kAboveSpreadFrom), p.y + kAboveBackPerIn * (p.z - kAboveBackFrom), p.z };
-    }
-    static juce::Point<float> at3 (wire::V3 p, bool cymbal) { const auto q = seen (p, cymbal); return at (q.x, q.y); }
+    // ABOVE is a true plan (Kris, 2026-12-14: BEHIND has no perspective now): every piece drawn where it stands. Was
+    // (#97, 2026-12-13): a cymbal drawn further back and spread sideways by its height, as the perspective BEHIND showed it.
+    static juce::Point<float> at3 (wire::V3 p, bool) { return at (p.x, p.y); }
     static juce::Point<float> atH (double x, double y, double z) { return at3 ({ x, y, z }, false); }
 
     void paint (juce::Graphics& g) override

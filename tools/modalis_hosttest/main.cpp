@@ -2241,22 +2241,16 @@ void kitCymbalChecks()
         Pose bad; bad.placed = true; bad.x = std::nan(""); bad.y = std::numeric_limits<double>::infinity(); bad.z = 30; bad.turn = 999;
         h.p->setKitCymbalPose(kNova, bad);
         const auto c = h.p->kitCymbalPose(kNova);
-        check(a.x == kKitXMin && a.y >= kKitYMin && a.z == kKitZMax && std::abs(kitCameraDepth(a.x, a.y, a.z) - kKitMinDepth) < 1e-6
-                  && c.x == 0.0 && c.y == 0.0 && c.z == 30 && c.turn == 180,
-              "the kit area: a pose set past its edges is held at them (left, 96\" up, back until 30\" in front of the camera: y "
-              + juce::String(a.y, 1) + "); not a number (or infinite) is 0");
-        // a cymbal stands as far back as ABOVE draws it at the plan's bottom edge (Kris, 2026-12-14: the 22" SWISH
-        // 50" up stopped at the throne's line, the plan's lower third empty), the camera's 30" still holding
+        check(a.x == kKitXMin && a.y == kKitYMin && a.z == kKitZMax && c.x == 0.0 && c.y == 0.0 && c.z == 30 && c.turn == 180,
+              "the kit area: a pose set past its edges is held at them (left, back at the plan's bottom edge, 96\" up); not a number (or infinite) is 0");
+        // a cymbal's area is a drum's (ABOVE a true plan, Kris 2026-12-14): back to the plan's bottom edge at any height
         Pose swish; swish.placed = true; swish.x = 33; swish.y = -200; swish.z = 50;
         h.p->setKitCymbalPose(kSwish, swish);
         const auto sw = h.p->kitCymbalPose(kSwish);
         Pose low = swish; low.z = 10;
         h.p->setKitCymbalPose(kSwish, low);
         const auto lo = h.p->kitCymbalPose(kSwish);
-        check(sw.y < -60 && std::abs(kitCameraDepth(sw.x, sw.y, sw.z) - kKitMinDepth) < 1e-6 && lo.y > kKitYMin
-                  && lo.y + kAboveBackPerIn * (lo.z - kAboveBackFrom) >= kKitYMin - 1e-9,
-              "the kit area: a cymbal 50\" up goes back to " + juce::String(sw.y, 1) + "\" (30\" in front of the camera; drawn in ABOVE above the "
-              "plan's bottom edge), one 10\" up to " + juce::String(lo.y, 1) + "\" (its drawn place on the edge)");
+        check(sw.y == kKitYMin && lo.y == kKitYMin, "the kit area: a cymbal 50\" up and one 10\" up both go back to the plan's bottom edge");
         // a kit file (or a session) with a pose outside: loaded inside
         Pose near; near.placed = true; near.y = -14; near.z = 25;
         h.p->setDrumPose(sn, near);
