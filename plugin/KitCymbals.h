@@ -38,7 +38,9 @@ struct KitCymbalInfo
 // each keeps a channel of its own to change, and MIDI learn.
 // Cymbalis's first nine presets, one per kit cymbal; the tenth, 20" 13" 9" PRIMAL STACK (Cymbalis #115, 2026-12-12), is
 // not in the default kit (Kris, 2026-12-13: the kit builder's MULTI)
-static_assert(cymbalis::kNumPresets == 10, "the default kit: Cymbalis's first nine presets; PRIMAL STACK the tenth");
+// The two CHIME STACKS (Cymbalis #116, 2026-12-14: 9" 6" and 10" 7") the eleventh and twelfth, MULTI too, not in the
+// default kit (Kris, 2026-12-14).
+static_assert(cymbalis::kNumPresets == 12, "the default kit: Cymbalis's first nine presets; PRIMAL STACK and the two CHIME STACKS after");
 constexpr std::array<KitCymbalInfo, kNumKitCymbals> kKitCymbals { {
     { "cymbal1", "nova_ride", true, 10 },
     { "cymbal2", "stine_flat_ride", true, 10 },
@@ -154,6 +156,8 @@ constexpr std::array<PresetTypeLine, cymbalis::kNumPresets> kPresetTypes { {
     { "crash18", CymbalType::crash },           // 18" MEDIUM-THIN CRASH
     { "hihat", CymbalType::hiHats },            // 14" HI HATS
     { "primal_stack", CymbalType::multi },      // 20" 13" 9" PRIMAL STACK (a china, hats and a chime on one stand)
+    { "chime_stack_9_6", CymbalType::multi },   // 9" 6" CHIME STACK (two chimes, bell to bell)
+    { "chime_stack_10_7", CymbalType::multi },  // 10" 7" CHIME STACK
 } };
 
 // A preset's type (kPresetTypes; a preset with no line there is a ride).

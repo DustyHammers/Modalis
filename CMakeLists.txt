@@ -127,20 +127,32 @@ target_link_libraries(CymbalisPackBake
 
 # Cymbalis's presets (its kPresets, shared/cymbal/SlotTable.h; modalis_hosttest checks every one
 # loads): one bake each, and a preset made of parts one bake per part (Cymbalis's partBakeFile: 20" 13"
-# 9" PRIMAL STACK's five, Cymbalis #115), the list Cymbalis's own CMakeLists.txt packs. Their packed
-# names (nova_ride.bake.pack, ...) sit beside the drums' in the binary data, so none may be a drum's.
+# 9" PRIMAL STACK's three since Cymbalis #117, the two CHIME STACKS' two each, #116), the list Cymbalis's
+# own CMakeLists.txt packs. A part delta (the chime stacks' chimes: Cymbalis's plugin/dsp/PartDelta.h) is
+# packed as it is, checked against the base bake it names, and packed again when either changes, as
+# Cymbalis does. Their packed names (nova_ride.bake.pack, ...) sit beside the drums' in the binary data, so
+# none may be a drum's.
 set(MODALIS_CYMBAL_PRESETS nova_ride stine_flat_ride hammered_thin_ride swish raven paperthin azcrash crash18 hihat
-    primal_stack_china_tip primal_stack_china_edge primal_stack_hats_tip primal_stack_hats_edge primal_stack_chime)
+    primal_stack_china primal_stack_hats primal_stack_chime
+    chime_stack_9_6_chime_9 chime_stack_9_6_chime_6 chime_stack_10_7_chime_10 chime_stack_10_7_chime_7)
 foreach(preset ${MODALIS_CYMBAL_PRESETS})
     if(preset IN_LIST MODALIS_BAKE_KEYS)
         message(FATAL_ERROR "Cymbalis preset ${preset} has a drum's packed name (${preset}.bake.pack)")
     endif()
     set(json "${MODALIS_CYMBALIS}/resources/presets/${preset}.bake.json")
     set(packed "${CMAKE_CURRENT_BINARY_DIR}/presets/${preset}.bake.pack")
+    set(base_json)
+    file(READ "${json}" head LIMIT 200)
+    if(head MATCHES "\"format\": *\"cymbalis-part-delta\"")
+        file(READ "${json}" delta_text)
+        string(JSON base_file GET "${delta_text}" base file)
+        set(base_json "${MODALIS_CYMBALIS}/resources/presets/${base_file}")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${json}")
+    endif()
     add_custom_command(OUTPUT "${packed}"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/presets"
         COMMAND CymbalisPackBake "${json}" "${packed}"
-        DEPENDS CymbalisPackBake "${json}"
+        DEPENDS CymbalisPackBake "${json}" ${base_json}
         COMMENT "Packing Cymbalis's ${preset}.bake.json"
         VERBATIM)
     list(APPEND MODALIS_RESOURCES "${packed}")
