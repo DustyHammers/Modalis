@@ -98,6 +98,17 @@ public:
     // (setRimRing; the engine as ported plays the rim shots as recorded, 1).
     static constexpr double kRimRing = 1.125;
     void setRimRing(double g) { rimRing_ = g; }
+    // The rim shot's stick on the hoop (plugin only; off: as recorded): the stick's shaft meets the steel
+    // hoop for a finite time, tau0 s at full velocity and longer as it slows (Hertz contact,
+    // tau ~ v^-1/5, the stick's speed as kStickVmin .. kStickVmax), a half-sine force whose spectrum
+    // |F(f)| = |cos(pi f tau) / (1 - (2 f tau)^2)| (1 at 0 Hz) scales everything the rim shot starts
+    // at f: its partials, click modes, contact pulses (at their peak) and burst bands (at their
+    // centre). crackDb: the stick's own bending modes (a hickory stick's ~330, 910, 1800 Hz), its
+    // pulses and click modes below crackHz, x this many dB louder.
+    void setRimContact(double tau0, double crackDb = 0.0, double crackHz = 2000.0)
+    {
+        rimTau0_ = tau0; rimCrack_ = std::pow(10.0, crackDb / 20.0); rimCrackHz_ = crackHz;
+    }
     static constexpr double kWoodKnockF[5] = { 240, 395, 610, 880, 1270 };    // Hz
     static constexpr double kWoodKnockD[5] = { 62, 78, 98, 130, 170 };        // decay rates, 1/s (40-110 ms)
     static constexpr double kWoodKnockA[5] = { 0.30, 0.26, 0.20, 0.14, 0.10 };
@@ -313,6 +324,7 @@ private:
     double sr_ = 44100;
     bool restrike_ = true, variation_ = true, noiseless_ = false, layerBlend_ = false, wood_ = false;
     double rimRing_ = 1.0;   // setRimRing
+    double rimTau0_ = 0.0, rimCrack_ = 1.0, rimCrackHz_ = 2000.0;   // setRimContact
     const WoodTone* wt_ = &kWoodTone;
     // the head type and the felt beater (setCalf, setFeltBeater), from the next hit
     bool calf_ = false, felt_ = false;
