@@ -2932,7 +2932,7 @@ const std::vector<KitItem>& defaultLayout()
 {
     static const std::vector<KitItem> items = [] {
         std::vector<KitItem> it;
-        // Kris's default kit (2026-12-14, `New_Default.modaliskit`, placed with the views of no perspective): each
+        // Kris's default kit (2026-12-15, his second `New_Default.modaliskit`, placed with the views of no perspective): each
         // drum's head centre and its pose (forward, sideways, turn degrees), as the kit builder places a drum
         // (poseAxis); the sizes as before. Was: the approved layout of 2026-11-25 .. 2026-12-09 (kicks in a V at
         // y 7, the Snare at 0, -14, 25, the rack toms over the kicks, the octobans tied in a square).
@@ -2955,21 +2955,21 @@ const std::vector<KitItem>& defaultLayout()
             s.copper = look.copper;
             it.push_back ({ drum, s, look.kind == Kind::kick ? kKickDrawBack : 0.0 });
         };
-        add (0, at (-19.0, -6.0, 11.5, 90, 20, 0));
-        add (1, at (9.0, -6.5, 11.5, 90, -20, 0));
-        add (2, at (-5.5, -11.0, 26.5, 6, 0, 0));        // the Snare
-        add (3, at (-30.5, -30.0, 24.0, 7, 10, 0));      // the Popcorn Snare, 10"
-        add (4, at (-27.0, -2.0, 35.5, 24, 8, 0));       // Toms 1-4
-        add (5, at (-13.5, 2.5, 34.5, 24, 3, 0));
-        add (6, at (2.0, 2.5, 35.5, 24, -3, 0));
-        add (7, at (18.5, 1.0, 36.5, 24, -8, 0));
-        add (8, at (23.0, -14.5, 20.5, 5, -7, 0));       // the floor toms
-        add (9, at (33.0, -31.5, 21.5, 3, -8, 0));
-        add (10, at (49.5, -39.5, 34.0, 4, -44, -8));    // the gong drum
-        add (11, at (-43.5, -35.0, 36.5, 3, 44, 0));     // Octobans 1-4
-        add (12, at (-43.0, -27.5, 36.5, 3, 44, 0));
-        add (13, at (-38.5, -35.5, 31.5, 3, 44, 0));
-        add (14, at (-38.0, -28.0, 31.5, 3, 44, 0));
+        add (0, at (-19.0, -8.0, 11.5, 90, 20, 0));
+        add (1, at (9.0, -8.5, 11.5, 90, -20, 0));
+        add (2, at (-5.5, -13.0, 26.5, 6, 0, 0));        // the Snare
+        add (3, at (-30.5, -32.0, 26.5, 4, 9, 6));      // the Popcorn Snare, 10"
+        add (4, at (-27.0, -4.0, 35.5, 24, 8, 0));       // Toms 1-4
+        add (5, at (-13.5, 0.5, 34.5, 24, 3, 0));
+        add (6, at (2.0, 0.5, 35.5, 24, -3, 0));
+        add (7, at (18.5, -1.0, 36.5, 24, -8, 0));
+        add (8, at (23.0, -16.5, 26.5, 5, -7, 0));       // the floor toms
+        add (9, at (33.0, -33.5, 26.5, 3, -8, 0));
+        add (10, at (49.5, -41.5, 40.0, 4, -44, -8));    // the gong drum
+        add (11, at (-45.0, -37.0, 39.0, 3, 47, 0));     // Octobans 1-4
+        add (12, at (-44.5, -29.5, 39.0, 3, 47, 0));
+        add (13, at (-40.0, -37.5, 34.0, 3, 47, 0));
+        add (14, at (-39.5, -30.0, 34.0, 3, 47, 0));
         return it;
     }();
     return items;
