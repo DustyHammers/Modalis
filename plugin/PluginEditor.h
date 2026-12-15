@@ -82,7 +82,7 @@ public:
     void openCymGridMenuForTest (size_t box) { openCymGridMenu (box); }
     juce::Component* popupForTest() const { return popup.get(); }
     void setSettingsScrollForTest (int y) { setSettingsScroll (y); }
-    void setEditingForTest (bool on, bool above) { editAbove = above; setEditing (on); }
+    void setEditingForTest (bool on, bool above, int side = 0) { editAbove = above; editSide = above ? 0 : side; setEditing (on); layoutEdit(); }
     void openAddMenuForTest() { openAddMenu(); }
     void openEditSelMenuForTest() { openEditSelMenu(); }
     void editDragForTest (double dx, double dy, double dz, double dt, double df = 0, double ds = 0) { editDragStart(); editDrag (dx, dy, dz, dt, df, ds); }
@@ -255,11 +255,12 @@ private:
 
     // The kit builder's edit mode (the KIT page; mockups KB_A .. KB_D, approved 2026-12-10)
     bool editing = false, editAbove = false;
-    std::unique_ptr<FooterButton> editKitButton, doneButton, behindButton, aboveButton, addButton, deleteButton, duplicateButton,
+    int editSide = 0;   // the side views: -1 LEFT, +1 RIGHT, 0 BEHIND (or ABOVE)
+    std::unique_ptr<FooterButton> editKitButton, doneButton, behindButton, aboveButton, leftButton, rightButton, addButton, deleteButton, duplicateButton,
         saveKitButton, loadKitButton;
     std::unique_ptr<DropdownBox> editSelBox;
     std::array<std::unique_ptr<PoseBox>, 7> poseBoxes;   // the pose, then DRAWN SIZE
-    std::unique_ptr<juce::Component> planView, handles;
+    std::unique_ptr<juce::Component> planView, handles, sideGrid;
     tympanis::Pose dragStartPose;
     juce::String shownCounts;
     void buildEditMode();

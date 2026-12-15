@@ -309,6 +309,11 @@ Camera kitAimCamera();
 // The KIT page's camera in the kit builder's edit mode, BEHIND (mockup KB_B, approved 2026-12-10): the kit
 // smaller (83 %) and right of the edit panel; the same eye and aim, so every angle is drawn as before.
 Camera kitEditCamera();
+// The kit builder's side views (Kris, 2026-12-14, mockup approved): the kit from the drummer's right (side +1: the throne
+// on the left) or left (-1: the throne on the right), level, no perspective, at the ABOVE plan's scale (6.6 an inch),
+// in the plan's place on the page: back / front across (y -55 .. 70), height up (the floor 70 above the plan's
+// bottom, 100" at its top).
+Camera kitSideCamera (int side);
 // The default kit's Snare's axis, where it stands in the default kit (the hats' tilt is set from it).
 V3 defaultSnareAxis();
 // The kit item a drum is drawn as, or -1.

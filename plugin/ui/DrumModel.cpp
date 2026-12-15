@@ -2970,6 +2970,15 @@ Camera kitCamera()
     return orthoKitCamera (kKitPixelsPerIn, 870, 600);
 }
 
+Camera kitSideCamera (int side)
+{
+    constexpr double scale = 6.6, yMid = 7.5, zMid = 48.0, cx = 485.0 + scale * (yMid + 55.0), cy = 908.0 - scale * zMid;
+    const double s = side < 0 ? -1.0 : 1.0;
+    Camera c ({ 11.0 + s * kOrthoFar, yMid, zMid }, { 11.0, yMid, zMid }, scale * kOrthoFar, cx, cy);
+    c.ortho = kOrthoFar;
+    return c;
+}
+
 Camera kitAimCamera()
 {
     return Camera ({ 11, -128, 58 }, kKitAim, 1480 * 0.95 * 0.932, 750 + 112, 605);

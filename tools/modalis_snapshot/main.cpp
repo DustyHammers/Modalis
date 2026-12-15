@@ -396,6 +396,12 @@ int main (int argc, char** argv)
                 e->content().setEditingForTest (true, above);
                 save (*e, dir.getChildFile (stem + (above ? "-above.png" : "-behind.png")));
             }
+            for (const int side : { -1, 1 })
+            {
+                auto e = open (Content::kitPage, drumOf ("snare1"));
+                e->content().setEditingForTest (true, false, side);
+                save (*e, dir.getChildFile (stem + (side < 0 ? "-left.png" : "-right.png")));
+            }
         };
         for (int i = 3; i < argc; ++i)
         {

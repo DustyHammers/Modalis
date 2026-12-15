@@ -2229,6 +2229,32 @@ void kitCymbalChecks()
               "the drawing order: the default kit's rack toms over their bass drums; a snare 12.5\" and a floor tom 13\" in front of a rack tom drawn over it");
     }
     {
+        // no perspective (Kris, 2026-12-14): the KIT page and BEHIND draw a piece at one scale wherever it stands; the side
+        // views (LEFT, RIGHT) draw back / front across and height up at the ABOVE plan's scale, the same from either side
+        // but mirrored, a piece's left / right not moving it
+        namespace wire = tympanis::ui::wire;
+        const auto kc = wire::kitCamera();
+        const auto w = [&kc](double y) { const auto a = kc.project({ 0, y, 30 }), b = kc.project({ 10, y, 30 }); return b.x - a.x; };
+        const auto r = wire::kitSideCamera(1), l = wire::kitSideCamera(-1);
+        const auto pr = [](const wire::Camera& c, double x, double y, double z) { return c.project({ x, y, z }); };
+        const auto r0 = pr(r, 0, 0, 0), r1 = pr(r, 40, 6, 6), l1 = pr(l, -40, 6, 6), l0 = pr(l, 0, 0, 0);
+        const bool scale = std::abs(w(-40) - w(40)) < 1e-3;
+        const bool side = std::abs((r1.x - r0.x) - 6 * 6.6) < 1e-3 && std::abs((r1.y - r0.y) + 6 * 6.6) < 1e-3
+                          && std::abs((l1.x - l0.x) + 6 * 6.6) < 1e-3 && std::abs((l1.y - l0.y) + 6 * 6.6) < 1e-3;
+        Host v(44100, 256);
+        v.p->setEditorPage(tympanis::ui::Content::kitPage);
+        std::unique_ptr<TympanisEditor> e(dynamic_cast<TympanisEditor*>(v.p->createEditor()));
+        e->content().setEditingForTest(true, false, -1);
+        const int left = e->content().kitViewForTest().sideView();
+        e->content().setEditingForTest(true, false, 1);
+        const int right = e->content().kitViewForTest().sideView();
+        e->content().setEditingForTest(true, false, 0);
+        const int behind = e->content().kitViewForTest().sideView();
+        check(scale && side && left == -1 && right == 1 && behind == 0,
+              "no perspective: a drum drawn as wide 40\" back as 40\" forward; LEFT and RIGHT draw 6\" back / front and 6\" of height as one 6\" square of "
+              "the plan (39.6), mirrored, left / right not moving a piece; the edit mode's LEFT, RIGHT and BEHIND switch the view");
+    }
+    {
         // the kit area (Kris, 2026-12-14; to-do 4o: a piece dragged in BEHIND back past the throne froze the plugin): every
         // pose kept inside it, however it comes (KitMap.h's inKitArea)
         using Content = tympanis::ui::Content;

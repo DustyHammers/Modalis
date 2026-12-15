@@ -47,6 +47,9 @@ public:
     // edit panel). projectKit: a point of the kit (inches) on the editor (design units), by the camera now.
     void setEditCamera (bool on);
     bool isEditCamera() const noexcept { return editCamera; }
+    // The edit mode's side views (wire::kitSideCamera): +1 from the drummer's right, -1 from the left, 0 BEHIND.
+    void setSideView (int side);
+    int sideView() const noexcept { return side; }
     juce::Point<float> projectKit (double x, double y, double z) const;
     wire::Camera itemCamera (const wire::KitItem& item) const;   // a drum's camera at its drawn size
     enum class Mode
@@ -306,6 +309,7 @@ private:
     wire::Finish finish = wire::Finish::green;
     int shownDrum = 8;
     bool editCamera = false;
+    int side = 0;
     wire::Camera kitCam() const;
     std::array<double, wire::kDrumCount> depthOff {};
     std::array<bool, wire::kDrumCount> snaresOff {};
