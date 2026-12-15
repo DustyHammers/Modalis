@@ -2260,7 +2260,7 @@ void kitCymbalChecks()
         using Content = tympanis::ui::Content;
         Host h(44100, 256);
         const auto drumOf = [](const char* key) { for (size_t i = 0; i < kDrums.size(); ++i) if (std::string(kDrums[i].key) == key) return (int) i; return -1; };
-        const int sn = drumOf("snare1"), pop = drumOf("snare4");
+        const int sn = drumOf("snare1");
         Pose far; far.placed = true; far.x = -500; far.y = -500; far.z = 500;
         h.p->setDrumPose(sn, far);
         const auto a = h.p->drumPose(sn);
@@ -2307,8 +2307,8 @@ void kitCymbalChecks()
             // every piece by the same move (a drag puts each on the half inch: within 0.5")
             same = same && std::abs(dy - shift) <= 0.5 && std::abs(dx) <= 0.5;
         }
-        check(same && shift < 0 && std::abs(d.p->drumPose(pop).y - kKitYMin) <= 0.5,
-              "the kit area: the whole kit dragged toward the throne stops as one (shape kept) when its first piece (the Popcorn Snare) reaches the "
+        check(same && shift < 0 && std::abs(minY - kKitYMin) <= 0.5,
+              "the kit area: the whole kit dragged toward the throne stops as one (shape kept) when its first piece (the gong drum in the default kit) reaches the "
               "plan's bottom edge; moved " + juce::String(shift, 1) + "\"");
     }
     {

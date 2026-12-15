@@ -122,14 +122,16 @@ Kris, 2026-12-09: the approved layout `Modalis_KIT_C3_layout` and the motion moc
 
 **The positions** (`cymbalPositions()` in `CymbalWire.cpp`: one table, so positions can be added). Each: its kit cymbal, its centre (inches), its tilt toward the camera and to the side, a turn about the vertical, the Snare's axis as its base (the hats) or the vertical, its depth bias, and whether the hi-hat's pedal goes with it.
 
-| Position | Kit cymbal (default preset) | Centre (inches) | Tilt toward the camera, to the side |
-|---|---|---|---|
-| hi-hat | 9 (14" HI HATS) | -18.1, -14, 28.5 | 6°, 5° from the Snare's axis |
-| ride, left | 1 (20" MEDIUM NOVA RIDE) | -31, -4, 44.2 | 36.75° |
-| crash, 16" | 7 (16" THIN CRASH) | -11.8, -6, 47.8 | 26.5° |
-| crash, 18" | 8 (18" MEDIUM-THIN CRASH) | 9, -6, 47.4 | 23.25° |
-| ride, over Tom 4 | 2 (20" THIN FLAT RIDE, in the RAVEN's place) | 27.5, -16, 53.1 | 47.5°, turned -8° |
-| ride, right | 6 (24" EXTRA PAPER-THIN RIDE) | 42.3, -6, 35.4 | 26.75°, -12° |
+| Position | Kit cymbal (default preset) | Centre (inches) | Tilt forward, sideways, turn | Drawn size |
+|---|---|---|---|---|
+| hi-hat | 9 (14" HI HATS) | -24.5, -18.5, 30 | -3°, 1° from the Snare's axis | 125 % |
+| ride, left | 1 (20" MEDIUM NOVA RIDE) | -39.5, -7.5, 47.5 | 27°, 11°, turned -6° | 105 % |
+| crash, 16" | 7 (16" THIN CRASH) | -20, 10, 47.5 | 2° | 105 % |
+| crash, 18" | 8 (18" MEDIUM-THIN CRASH) | 4, 12.5, 47 | -1° | 105 % |
+| ride, over Tom 4 | 2 (20" THIN FLAT RIDE, in the RAVEN's place) | 28.5, 3, 50 | 37°, turned -8° | 105 % |
+| ride, right | 6 (24" EXTRA PAPER-THIN RIDE) | 40.5, -17, 38.5 | 10°, -11°, turned 26° | 100 % |
+
+**Kris's default kit** (2026-12-14, `New_Default.modaliskit`, placed in the views with no perspective): the table above, the hi-hat pedal at -27, -12.5 heading 27 (`kHiHatPedal`), and every drum's head centre and pose in `defaultLayout()` (`DrumModel.cpp`), sized as a placed drum is; the default kit draws pixel for pixel as his file. Before: the 2026-12-09 table (the hats at -18.1, -14, 28.5; the rides and crashes 35-53" up and tilted 23-47° toward the old camera) and the 2026-11-25 drum layout.
 
 Kit cymbals 3, 4, 5 and 10 have no position: they play and are selected by playing them, but are not drawn (SELECTED adds NOT SHOWN IN THE KIT YET). A kit cymbal off, or with no preset, is not drawn. A preset changed on the CYMBAL tab is drawn at the same centre and axis (the still drawing is made again).
 

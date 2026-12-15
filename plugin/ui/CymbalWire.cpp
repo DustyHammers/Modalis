@@ -64,12 +64,16 @@ namespace
 const std::vector<CymbalPosition>& defaultPositions()
 {
     static const std::vector<CymbalPosition> table {
-        { "hi-hat", 8, { -18.1, -14.0, 28.5 }, 6.0, 5.0, 0.0, true, 0.0, true },          // in front of Tom 1 and the left kick
-        { "ride, left", 0, { -31.0, -4.0, 44.2 }, 36.75, 0.0, 0.0, false, -40.0, false },   // over Tom 1, drawn in front of it
-        { "crash, 16\"", 6, { -11.8, -6.0, 47.8 }, 26.5, 0.0, 0.0, false, -40.0, false },
-        { "crash, 18\"", 7, { 9.0, -6.0, 47.4 }, 23.25, 0.0, 0.0, false, -40.0, false },   // behind the THIN FLAT RIDE
-        { "ride, over Tom 4", 1, { 27.5, -16.0, 53.1 }, 47.5, 0.0, -8.0, false, -45.0, false }, // turned 8 degrees toward the Snare
-        { "ride, right", 5, { 42.3, -6.0, 35.4 }, 26.75, -12.0, 0.0, false, 10.0, false },  // behind the gong drum
+        // Kris's default kit (2026-12-14, `New_Default.modaliskit`): centre, forward, sideways, turn and drawn size as he
+        // placed them (the depth biases as before). Was (2026-12-09): the hats at -18.1, -14, 28.5 (6, 5); the left
+        // ride -31, -4, 44.2 (36.75); the crashes -11.8, -6, 47.8 (26.5) and 9, -6, 47.4 (23.25); the ride over Tom 4
+        // 27.5, -16, 53.1 (47.5, turned -8); the right ride 42.3, -6, 35.4 (26.75, -12); all at 100 %.
+        { "hi-hat", 8, { -24.5, -18.5, 30.0 }, -3.0, 1.0, 0.0, true, 0.0, true, false, 0, 0, 0, 1.25 },
+        { "ride, left", 0, { -39.5, -7.5, 47.5 }, 27.0, 11.0, -6.0, false, -40.0, false, false, 0, 0, 0, 1.05 },
+        { "crash, 16\"", 6, { -20.0, 10.0, 47.5 }, 2.0, 0.0, 0.0, false, -40.0, false, false, 0, 0, 0, 1.05 },
+        { "crash, 18\"", 7, { 4.0, 12.5, 47.0 }, -1.0, 0.0, 0.0, false, -40.0, false, false, 0, 0, 0, 1.05 },
+        { "ride, over Tom 4", 1, { 28.5, 3.0, 50.0 }, 37.0, 0.0, -8.0, false, -45.0, false, false, 0, 0, 0, 1.05 },
+        { "ride, right", 5, { 40.5, -17.0, 38.5 }, 10.0, -11.0, 26.0, false, 10.0, false },
     };
     return table;
 }
