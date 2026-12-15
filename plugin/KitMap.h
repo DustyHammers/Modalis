@@ -222,8 +222,10 @@ struct NoteRow
 };
 
 constexpr std::array<NoteRow, 25> kRows { {
-    { "kick1",       "Kick 1",              0, Art::Head, 36 },
-    { "kick2",       "Kick 2",              1, Art::Head, 35 },
+    // the right bass drum is the main one (Kris, 2026-12-15): Kick 2 (on the right) on General MIDI's Bass Drum 1,
+    // 36; Kick 1 (on the left) on Acoustic Bass Drum, 35 (they were the other way round)
+    { "kick1",       "Kick 1",              0, Art::Head, 35 },
+    { "kick2",       "Kick 2",              1, Art::Head, 36 },
     { "snare1",      "Snare",                    2, Art::Head, 38 },
     { "snare1_rim",  "Snare Rim Shot",           2, Art::Rim,  40 },
     { "snare1_side", "Snare Side Stick",         2, Art::Side, 37 },

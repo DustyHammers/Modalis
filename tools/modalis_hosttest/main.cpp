@@ -1677,17 +1677,17 @@ void cymbalMapChecks()
         // the first keeps it; a kit cymbal row on the same note and channel keeps its note.
         Host h(sr, blk);
         const auto json = editedMap(h.p->mapToJson(), [&](juce::DynamicObject& o) {
-            if (auto* n = mapObject(juce::var(&o), "notes")) n->setProperty(kRows[(size_t) snareHead].id, 36);   // Kick 1's
+            if (auto* n = mapObject(juce::var(&o), "notes")) n->setProperty(kRows[(size_t) snareHead].id, kRows[(size_t) kickHead].defaultNote);   // Kick 1's
             if (auto* c = mapObject(juce::var(&o), "cymbals"))
                 if (auto* k = c->getProperty("cymbal7").getDynamicObject())
                 {
                     k->setProperty("channel", 10);
-                    if (auto* n = k->getProperty("notes").getDynamicObject()) n->setProperty("note_EDGE", 36);
+                    if (auto* n = k->getProperty("notes").getDynamicObject()) n->setProperty("note_EDGE", kRows[(size_t) kickHead].defaultNote);
                 }
         });
         const bool ok = h.p->applyMapJson(json);
-        check(ok && h.p->getRowNote(kickHead) == 36 && h.p->getRowNote(snareHead) == kNoteNone && h.p->getKitCymbalChannel(kAzCrash) == 10
-                  && h.p->getKitCymbalNote(kAzCrash, kEdge) == 36,
+        check(ok && h.p->getRowNote(kickHead) == kRows[(size_t) kickHead].defaultNote && h.p->getRowNote(snareHead) == kNoteNone && h.p->getKitCymbalChannel(kAzCrash) == 10
+                  && h.p->getKitCymbalNote(kAzCrash, kEdge) == kRows[(size_t) kickHead].defaultNote,
               "a map's drum rows sharing a note on a channel: the first keeps it; a kit cymbal row on that note and channel keeps it too");
         // out of range and missing values: Cymbalis's ranges; what a version 2 map lacks takes its default
         const auto odd = editedMap(TympanisProcessor::generalMidiJson(), [&](juce::DynamicObject& o) {
@@ -3807,21 +3807,21 @@ int runChecks()
         // the same note on two channels: two drums
         Host sh(44100, 256);
         sh.p->setDrumChannel(tom1, 3);
-        sh.p->setRowNote(tom1Head, 36);
-        check(sh.p->getRowNote(kickHead) == 36 && sh.p->getRowNote(tom1Head) == 36,
-              "MIDI map: Tom 1 on channel 3 can share Kick 1's note 36");
-        // moving Tom 1 back to 10: it keeps 36, Kick 1's 36 goes to none (the drum moved keeps its notes)
+        sh.p->setRowNote(tom1Head, kRows[(size_t) kickHead].defaultNote);
+        check(sh.p->getRowNote(kickHead) == kRows[(size_t) kickHead].defaultNote && sh.p->getRowNote(tom1Head) == kRows[(size_t) kickHead].defaultNote,
+              "MIDI map: Tom 1 on channel 3 can share Kick 1's note");
+        // moving Tom 1 back to 10: it keeps the note, Kick 1's goes to none (the drum moved keeps its notes)
         sh.p->setDrumChannel(tom1, 10);
-        check(sh.p->getRowNote(tom1Head) == 36 && sh.p->getRowNote(kickHead) == kNoteNone,
+        check(sh.p->getRowNote(tom1Head) == kRows[(size_t) kickHead].defaultNote && sh.p->getRowNote(kickHead) == kNoteNone,
               "MIDI map: moving a drum onto a channel, its notes win a clash there");
         // SETTINGS: one channel for all overrides every drum's own; the first row keeps a clashed note
         Host all(44100, 256);
         all.p->setDrumChannel(tom1, 3);
-        all.p->setRowNote(tom1Head, 36);
+        all.p->setRowNote(tom1Head, kRows[(size_t) kickHead].defaultNote);
         all.p->setMidiChannel(5);
         bool all5 = true;
         for (size_t d = 0; d < kDrums.size(); ++d) all5 = all5 && all.p->getDrumChannel((int) d) == 5;
-        check(all5 && all.p->getMidiChannel() == 5 && all.p->getRowNote(kickHead) == 36 && all.p->getRowNote(tom1Head) == kNoteNone,
+        check(all5 && all.p->getMidiChannel() == 5 && all.p->getRowNote(kickHead) == kRows[(size_t) kickHead].defaultNote && all.p->getRowNote(tom1Head) == kNoteNone,
               "MIDI map: setting the channel for all puts every drum on it; the first row keeps a shared note");
         // MIDI learn takes the channel too (Kris, 2026-12-09): a note-on on any channel sets the row's
         // note and moves its drum there, its other rows keeping their notes; the note rule then clears
@@ -3837,8 +3837,8 @@ int runChecks()
               "MIDI learn on another channel: the row takes the note, its drum moves to that channel (its other rows keep their notes), it plays; the map shows \" *\"");
         ln.p->setDrumChannel(snare, 2);
         ln.p->startMidiLearn(snareHead);
-        ln.play({ { 100, 36, 100 } }, 2048, 256, 10); // Kick 1's note on its channel
-        check(ln.p->getDrumChannel(snare) == 10 && ln.p->getRowNote(snareHead) == 36 && ln.p->getRowNote(kickHead) == kNoteNone,
+        ln.play({ { 100, kRows[(size_t) kickHead].defaultNote, 100 } }, 2048, 256, 10); // Kick 1's note on its channel
+        check(ln.p->getDrumChannel(snare) == 10 && ln.p->getRowNote(snareHead) == kRows[(size_t) kickHead].defaultNote && ln.p->getRowNote(kickHead) == kNoteNone,
               "MIDI learn on another channel: the note rule clears another drum's row on that channel and note");
         ln.p->startMidiLearn(snareHead);
         ln.play({ { 100, 91, 100 } }, 2048, 256, 10);

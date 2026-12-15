@@ -126,10 +126,12 @@ A map is a JSON text file holding the whole kit's MIDI (plan step 3, part C: ver
 
 Maps are saved and loaded wherever Kris chooses, with the Mac's own save and open dialogs (no fixed folder, as Cymbalis's tuning files); the dialogs start in the folder last used (Documents the first time). The PRESET list: GENERAL MIDI (every drum note to its General MIDI default, every drum on channel 10, and every kit cymbal to its default MIDI: Cymbalis's notes, channels 1-9 and 16, CC 1; *Kris to confirm* that it resets the cymbals too, and whether it keeps its name, the cymbals not being on General MIDI notes), the recent maps (up to 8, newest first; a moved or deleted file drops off) and LOAD... The recent maps and the last folder are kept in Modalis's settings file (`~/Library/Application Support/DHammers/Modalis/Modalis.settings` on a Mac). A file that is not a Modalis map is refused and changes nothing. The session saves the map's name, its file and the map as loaded or saved (for the " *"); a session saved before the kit cymbals were in maps (its map text version 1) takes its kit cymbals' MIDI as saved for that text's, so it opens with the same name and " *" as before.
 
+The right bass drum is the main one (Kris, 2026-12-15): Kick 2, on the right, plays General MIDI's Bass Drum 1 (36) and Kick 1, on the left, Acoustic Bass Drum (35); they were the other way round. A session or map file saved before keeps the notes it saved; GENERAL MIDI gives the new ones.
+
 | Row | Default note | Row | Default note |
 |---|---|---|---|
-| Kick 1 | 36 | Tom 1 / rim shot | 50 / 72 |
-| Kick 2 | 35 | Tom 2 / rim shot | 48 / 73 |
+| Kick 1 (left) | 35 | Tom 1 / rim shot | 50 / 72 |
+| Kick 2 (right, the main one) | 36 | Tom 2 / rim shot | 48 / 73 |
 | Snare / rim shot / side stick | 38 / 40 / 37 | Tom 3 / rim shot | 47 / 74 |
 | Popcorn Snare / rim shot / side stick | 30 / 31 / 32 | Tom 4 / rim shot | 45 / 75 |
 | Gong Drum | 64 | Floor Tom 1 / rim shot | 43 / 76 |
