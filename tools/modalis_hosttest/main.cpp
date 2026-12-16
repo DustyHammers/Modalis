@@ -2061,11 +2061,12 @@ void cymbalTabChecks()
     }
     {
         // the DRUM box's list (mockup Modalis_DRUM_dropdown_groups, Kris 2026-12-10): the drums by kind,
-        // SNARE DRUMS, BASS DRUMS, TOMS, PERCUSSION; every line choosable, choosing that drum
+        // SNARE DRUM, BASS DRUM, RACK TOM, FLOOR TOM, PERCUSSION (Kris, 2026-12-16); every line choosable, choosing that
+        // drum. Past y 960 it scrolls (Kris, 2026-12-16): the default kit's is 631 tall, shown 554 (406 to 960)
         c.showPage(Content::drumPage);
         c.refresh();
         const std::vector<std::vector<const char*>> kinds { { "snare1", "snare4" }, { "kick1", "kick2" },
-                                                            { "tom1", "tom2", "tom3", "tom4", "tom5", "tom6" },
+                                                            { "tom1", "tom2", "tom3", "tom4" }, { "tom5", "tom6" },
                                                             { "octo1", "octo2", "octo3", "octo4", "gong" } };
         std::vector<std::pair<int, int>> lines; // drum, ink
         int y = 0;
@@ -2078,23 +2079,25 @@ void cymbalTabChecks()
             for (const char* key : kinds[g]) { lines.push_back({ drumIndex(key), y }); y += 32; ++listed; }
             y -= 32;
         }
-        const int listH = y + 26;
+        const int listH = y + 26, shownH = std::min(listH, 960 - 406);
         bool shape = true, picks = true;
         juce::String bad;
         for (const auto& [d, ink] : lines)
         {
             clickAt(c, { 174, 373 }); // the DRUM box
             auto* list = c.popupForTest();
-            const bool ok = list != nullptr && list->getBounds() == juce::Rectangle<int>(36, 406, 277, listH);
+            const bool ok = list != nullptr && list->getBounds() == juce::Rectangle<int>(36, 406, 277, shownH);
             if (! ok) { bad << " not open or at " << (list != nullptr ? list->getBounds().toString() : juce::String("-")); shape = false; break; }
-            clickAt(c, { 120, 406 + ink + 5 });
+            const int off = c.popupScrollForTest(std::max(0, ink - shownH / 2)); // the line scrolled into view
+            clickAt(c, { 120, 406 + ink - off + 5 });
             c.refresh();
             const bool chose = h.p->selectedDrum() == d && c.popupForTest() == nullptr;
             if (! chose) bad << " " << kDrums[(size_t) d].key;
             picks = picks && chose;
         }
-        check(listed == kDrums.size() && listH == 603 && shape,
-              "the DRUM box opens the drums by kind below it (36,406, 277 x 603, as the mockup): all " + juce::String((int) kDrums.size()) + bad);
+        check(listed == kDrums.size() && listH == 631 && shownH == 554 && shape,
+              "the DRUM box opens the drums by kind below it (36,406, 277 wide; 631 tall, shown to y 960 and scrolling): all "
+                  + juce::String((int) kDrums.size()) + bad);
         check(picks, "each line of the DRUM list selects its drum and closes the list" + bad);
         c.showPage(Content::cymbalPage);
         c.refresh();
@@ -2103,6 +2106,7 @@ void cymbalTabChecks()
         // the CYMBAL box's list (mockup Modalis_CYMBAL_dropdown_all): every preset under its type's
         // header; the kit cymbal's own type choosable, each line choosing its own; the other types'
         // lines do nothing (like replaces like)
+        // one column, past y 960 scrolling (Kris, 2026-12-16)
         std::vector<int> inkOf((size_t) cymbalis::kNumPresets, -1);
         int listH = 0;
         {
@@ -2123,28 +2127,37 @@ void cymbalTabChecks()
             }
             listH = y + 26;
         }
-        int nRides = 0, nCrashes = 0, nHats = 0, nMulti = 0;
+        const int shownH = std::min(listH, 960 - 406);
+        int nOf[6] {};
         for (int q = 0; q < cymbalis::kNumPresets; ++q)
-            (cymbalType(q) == CymbalType::ride ? nRides : cymbalType(q) == CymbalType::crash ? nCrashes : cymbalType(q) == CymbalType::hiHats ? nHats : nMulti)++;
-        check(nRides == 6 && nCrashes == 2 && nHats == 1 && nMulti == 3 && cymbalType(kSwish) == CymbalType::ride
+            ++nOf[(size_t) cymbalType(q)];
+        const bool names = kCymbalTypes.size() == 6 && juce::String(kCymbalTypes[0].name) == "RIDE" && juce::String(kCymbalTypes[1].name) == "CRASH"
+                           && juce::String(kCymbalTypes[2].name) == "HI HAT" && juce::String(kCymbalTypes[3].name) == "MULTI"
+                           && juce::String(kCymbalTypes[4].name) == "CHINA" && juce::String(kCymbalTypes[5].name) == "SPLASH";
+        check(names && nOf[0] == 5 && nOf[1] == 2 && nOf[2] == 1 && nOf[3] == 3 && nOf[4] == 2 && nOf[5] == 3
+                  && cymbalType(kSwish) == CymbalType::china && cymbalType(cymbalPresetIndex("china_18_low")) == CymbalType::china
+                  && cymbalType(cymbalPresetIndex("splash_10")) == CymbalType::splash && cymbalType(cymbalPresetIndex("splash_8")) == CymbalType::splash
+                  && cymbalType(cymbalPresetIndex("splash_6")) == CymbalType::splash
                   && cymbalType(cymbalPresetIndex("primal_stack")) == CymbalType::multi && cymbalType(cymbalPresetIndex("chime_stack_9_6")) == CymbalType::multi
-                  && cymbalType(cymbalPresetIndex("chime_stack_10_7")) == CymbalType::multi && listH == 507,
-              "the types: six rides (the SWISH a ride), two crashes, one hi-hat, three MULTI (PRIMAL STACK and the two CHIME STACKS); the list 507 tall "
-              "(the mockup's 383, MULTI's header and three lines)");
-        // the kit builder's SELECTED list (Kris, 2026-12-13): a stack takes a ride's or a crash's place, never the hats'
+                  && cymbalType(cymbalPresetIndex("chime_stack_10_7")) == CymbalType::multi && listH == 691 && shownH == 554,
+              "the types, in the singular (Kris, 2026-12-16): RIDE five, CRASH two, HI HAT one, MULTI three (PRIMAL STACK and the two "
+              "CHIME STACKS), CHINA two (the SWISH and 18\" CHINA LOW), SPLASH three; the list 691 tall, shown to y 960 and scrolling");
+        // the kit builder's SELECTED list (Kris, 2026-12-13): a stack takes a ride's or a crash's place, never the hats'; a china
+        // or a splash anything's but the hats' (Kris, 2026-12-16)
         {
             bool ok = true;
             for (int a = 0; a < (int) kCymbalTypes.size(); ++a)
                 for (int b = 0; b < (int) kCymbalTypes.size(); ++b)
                 {
                     const auto from = (CymbalType) a, to = (CymbalType) b;
-                    const bool want = ! ((from == CymbalType::hiHats && to == CymbalType::multi) || (from == CymbalType::multi && to == CymbalType::hiHats));
+                    const auto never = [](CymbalType t) { return t == CymbalType::multi || t == CymbalType::china || t == CymbalType::splash; };
+                    const bool want = ! ((from == CymbalType::hiHats && never(to)) || (never(from) && to == CymbalType::hiHats));
                     ok = ok && cymbalCanReplace(from, to) == want;
                 }
-            check(ok && cymbalCanReplace(CymbalType::ride, CymbalType::multi) && cymbalCanReplace(CymbalType::crash, CymbalType::multi)
-                      && cymbalCanReplace(CymbalType::multi, CymbalType::ride) && cymbalCanReplace(CymbalType::multi, CymbalType::crash)
-                      && ! cymbalCanReplace(CymbalType::hiHats, CymbalType::multi) && ! cymbalCanReplace(CymbalType::multi, CymbalType::hiHats),
-                  "the builder: MULTI takes a ride's or a crash's place and gives it back, never the hats' (SELECTED's list)");
+            check(ok && cymbalCanReplace(CymbalType::ride, CymbalType::splash) && cymbalCanReplace(CymbalType::china, CymbalType::crash)
+                      && cymbalCanReplace(CymbalType::splash, CymbalType::multi) && cymbalCanReplace(CymbalType::hiHats, CymbalType::ride)
+                      && ! cymbalCanReplace(CymbalType::hiHats, CymbalType::china) && ! cymbalCanReplace(CymbalType::splash, CymbalType::hiHats),
+                  "the builder: MULTI, CHINA and SPLASH take any cymbal's place and give it back, never the hats' (SELECTED's list)");
         }
         bool lists = true, chooses = true, greyed = true;
         juce::String bad;
@@ -2161,11 +2174,14 @@ void cymbalTabChecks()
                 const int before = h.p->getKitCymbalPreset(k);
                 clickAt(c, { 174, 373 }); // the CYMBAL box
                 auto* list = c.popupForTest();
-                const bool shape = list != nullptr && list->getBounds() == juce::Rectangle<int>(36, 406, 348, listH);
+                const int open = c.popupScrollForTest();
+                const bool shape = list != nullptr && list->getBounds() == juce::Rectangle<int>(36, 406, 348, shownH)
+                                   && inkOf[(size_t) before] >= open && inkOf[(size_t) before] + 21 <= open + shownH; // opened on its preset
                 if (! shape) bad << " k" << k + 1 << (list != nullptr ? " at " + list->getBounds().toString() : juce::String(" not open"));
                 lists = lists && shape;
                 if (list == nullptr) break;
-                clickAt(c, { 156, 406 + inkOf[(size_t) q] + 5 });
+                const int off = c.popupScrollForTest(std::max(0, inkOf[(size_t) q] - shownH / 2)); // the line scrolled into view
+                clickAt(c, { 156, 406 + inkOf[(size_t) q] - off + 5 });
                 c.refresh();
                 if (cymbalType(q) == type)
                 {
@@ -2186,9 +2202,9 @@ void cymbalTabChecks()
             }
             h.p->setKitCymbalPreset(k, was);
         }
-        check(lists, "the CYMBAL box opens every preset below it (36,406, 348 x 383, as the mockup)" + bad);
+        check(lists, "the CYMBAL box opens every preset below it (36,406, 348 wide, to y 960, scrolling), its preset in view" + bad);
         check(chooses, "a line of the kit cymbal's own type sets its preset, and only that kit cymbal's (its channel kept); the list closes" + bad);
-        check(greyed, "a line of another type does nothing (the hats never take a ride or crash, nor they the hats)" + bad);
+        check(greyed, "a line of another type does nothing (on the CYMBAL tab like replaces like)" + bad);
     }
     {
         // every control edits the selected kit cymbal only

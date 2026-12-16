@@ -127,14 +127,15 @@ target_link_libraries(CymbalisPackBake
 
 # Cymbalis's presets (its kPresets, shared/cymbal/SlotTable.h; modalis_hosttest checks every one
 # loads): one bake each, and a preset made of parts one bake per part (Cymbalis's partBakeFile: 20" 13"
-# 9" PRIMAL STACK's three since Cymbalis #117, the two CHIME STACKS' two each, #116), the list Cymbalis's
+# 9" PRIMAL STACK's three since Cymbalis #117, the two CHIME STACKS' two each, #116; the three SPLASHES and 18" CHINA LOW, #118 and #119), the list Cymbalis's
 # own CMakeLists.txt packs. A part delta (the chime stacks' chimes: Cymbalis's plugin/dsp/PartDelta.h) is
 # packed as it is, checked against the base bake it names, and packed again when either changes, as
 # Cymbalis does. Their packed names (nova_ride.bake.pack, ...) sit beside the drums' in the binary data, so
 # none may be a drum's.
 set(MODALIS_CYMBAL_PRESETS nova_ride stine_flat_ride hammered_thin_ride swish raven paperthin azcrash crash18 hihat
     primal_stack_china primal_stack_hats primal_stack_chime
-    chime_stack_9_6_chime_9 chime_stack_9_6_chime_6 chime_stack_10_7_chime_10 chime_stack_10_7_chime_7)
+    chime_stack_9_6_chime_9 chime_stack_9_6_chime_6 chime_stack_10_7_chime_10 chime_stack_10_7_chime_7
+    splash_10 splash_8 splash_6 china_18_low)
 foreach(preset ${MODALIS_CYMBAL_PRESETS})
     if(preset IN_LIST MODALIS_BAKE_KEYS)
         message(FATAL_ERROR "Cymbalis preset ${preset} has a drum's packed name (${preset}.bake.pack)")
