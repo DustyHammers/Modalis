@@ -26,7 +26,6 @@ class TabButton;
 class TuneRow;
 class FooterButton;
 class MiniSwitch;
-class GridSlider;
 class FinishButton;
 class PresetBox;
 class VelocityMapWindow;
@@ -189,9 +188,9 @@ private:
     void paintTitle (juce::Graphics&) const;
 
     // DRUM page
-    std::array<KnobSpec, 5> knobSpecs;
-    std::array<std::unique_ptr<Knob>, 5> knobs;
-    std::array<std::unique_ptr<juce::SliderParameterAttachment>, 5> knobAttachments;
+    std::array<KnobSpec, 6> knobSpecs;
+    std::array<std::unique_ptr<Knob>, 6> knobs;
+    std::array<std::unique_ptr<juce::SliderParameterAttachment>, 6> knobAttachments;
     int draggingKnob = -1;
     static constexpr int kMaxRows = 3;
     std::array<std::unique_ptr<NoteBox>, kMaxRows> noteBoxes;
@@ -225,7 +224,6 @@ private:
     std::unique_ptr<FooterButton> saveAsButton;
     // SETTINGS: the VELOCITY section under MIDI MAP (Kris, 2026-11-30, mockup 2): each drum's VELOCITY
     // SENSITIVITY (RIM SHOT AT 120+ beside it until 2026-12-06: the velocity map's threshold now)
-    std::vector<std::unique_ptr<GridSlider>> gridVel;
     // The SETTINGS page scrolls under the header: its components sit in settingsPane, which clips
     // them at its edges; each one's place on the unscrolled page (design units)
     std::unique_ptr<juce::Component> settingsPane;
@@ -244,8 +242,6 @@ private:
     // The kit builder: the drums' rows on SETTINGS follow the kit (a drum's place among the active
     // slots; the VELOCITY band and the page's height below the MIDI MAP's rows).
     int drumRank (int d) const;
-    int velBandY() const;
-    int velRowY() const;
     int settingsHeight() const;
     void buildKitItems();       // the MIDI MAP's note boxes and VELOCITY's sliders for the kit now
     void kitChanged();          // the processor's kit changed (kitVersion): the drawings, lists and rows

@@ -28,7 +28,6 @@ constexpr float kRowSize = 15.6f;
 // SETTINGS (Kris, 2026-11-30, mockup 2): the VELOCITY section under MIDI MAP, a row per drum 30 apart
 // (VELOCITY SENSITIVITY; RIM SHOT AT 120+ until 2026-12-06); the page scrolls under the header, from y kSettingsTop,
 // its content kSettingsHeight tall
-constexpr int kVelSliderX = 700, kVelSliderW = 380;   // VELOCITY's band: velBandY (974 with the default kit)
 constexpr int kSettingsTop = 84, kSettingsLeft = 430;   // the page's height: settingsHeight (1546 with the default kit)
 constexpr float kScrollBarX = 1516.0f, kScrollBarTop = 100.0f, kScrollBarBottom = 1186.0f;
 constexpr float kBoxValueSpacing = 3.2f;
@@ -1269,55 +1268,6 @@ private:
 };
 
 // =====================================================================================
-// A drum's VELOCITY SENSITIVITY on the SETTINGS page (Kris, 2026-11-30, mockup 2): a short slider
-// drawn as the TUNING page's (the track, the bronze fill, the grey thumb), its value in % at the
-// right; double-click resets; the mouse wheel scrolls the page.
-class GridSlider final : public juce::Component
-{
-public:
-    GridSlider (const Assets& a, juce::AudioProcessorValueTreeState& st, const juce::String& id) : assets (a)
-    {
-        slider.setSliderStyle (juce::Slider::LinearHorizontal);
-        slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-        slider.setLookAndFeel (&look);
-        slider.setScrollWheelEnabled (false);
-        slider.setTitle (id);
-        slider.onValueChange = [this] { repaint(); };
-        addAndMakeVisible (slider);
-        attachment = makeSettingAttachment (st, id, slider);
-        if (auto* p = findSetting (st, id))
-            slider.setDoubleClickReturnValue (true, p->convertFrom0to1 (p->getDefaultValue()));
-    }
-    ~GridSlider() override { slider.setLookAndFeel (nullptr); }
-    void resized() override { slider.setBounds (0, 0, getWidth() - 60, getHeight()); }
-    void paint (juce::Graphics& g) override
-    {
-        drawAt (g, assets.font (kRowSize, 2.0f), juce::String (juce::roundToInt (slider.getValue() * 100.0)) + "%",
-                (float) getWidth(), (float) getHeight() * 0.5f - 6.0f, palette::label, Anchor::right);
-    }
-
-private:
-    struct Look final : public juce::LookAndFeel_V4
-    {
-        int getSliderThumbRadius (juce::Slider&) override { return 7; }
-        void drawLinearSlider (juce::Graphics& g, int x, int, int width, int height, float pos, float, float, const juce::Slider::SliderStyle,
-                               juce::Slider& s) override
-        {
-            const float cy = (float) height * 0.5f;
-            g.setColour (palette::rowOutline);
-            g.fillRoundedRectangle ({ (float) x, cy - 2.0f, (float) width, 4.0f }, 2.0f);
-            g.setColour (palette::bronze);
-            g.fillRoundedRectangle (juce::Rectangle<float>::leftTopRightBottom ((float) x, cy - 2.0f, pos, cy + 2.0f), 2.0f);
-            g.setColour (s.isMouseButtonDown() ? palette::label : palette::openOutline);
-            g.fillEllipse (pos - 7.0f, cy - 7.0f, 14.0f, 14.0f);
-        }
-    } look;
-    const Assets& assets;
-    juce::Slider slider;
-    std::unique_ptr<juce::SliderParameterAttachment> attachment;
-};
-
-// =====================================================================================
 // A TUNING page row: the label, the slider (a bronze fill, from its centre for Tune and Pan),
 // the value in its box (double-click to type one), the reset arrow; a bronze mark at the left
 // when the value is not the default.
@@ -2037,14 +1987,17 @@ private:
 Content::Content (TympanisProcessor& p)
     : processor (p),
       knobSpecs { {
-          // LEVEL and PAN centred under the drum (Kris, 2026-11-30: VELOCITY SENSITIVITY moved to SETTINGS)
-          { "level", true, { 637.0f, 881.0f }, "LEVEL", "-", "+", false },
-          { "pan", true, { 937.0f, 881.0f }, "PAN", "L", "R", true },
-          { "strike_pos", true, { 1349.0f, 642.0f }, "STRIKE POSITION", "CENTER", "RIM", false },
+          // As Cymbalis's cymbal page (Kris, 2026-12-17): VELOCITY SENSITIVITY back from SETTINGS, STRIKE POSITION and HIT
+          // VARIATION in a row under the drum, in Cymbalis's VELOCITY SENSITIVITY, BLEND POSITION 1 and 2 places; LEVEL and
+          // PAN on the right, in its VOLUME's and PAN's
+          { "vel_sens", true, { 487.0f, 881.0f }, "VELOCITY SENSITIVITY", "-", "+", false },
+          { "strike_pos", true, { 787.0f, 881.0f }, "STRIKE POSITION", "CENTER", "RIM", false },
           // the bass drums in Strike Position's place (Kris, 2026-11-29)
-          { "beater_height", true, { 1349.0f, 642.0f }, "BEATER HEIGHT", "-2\"", "0", false },
-          // HIT VARIATION in MAIN VOLUME's place (Kris, 2026-11-29; not on the bass drums)
-          { "hit_variation", true, { 1350.0f, 881.0f }, "HIT VARIATION", "-", "+", false },
+          { "beater_height", true, { 787.0f, 881.0f }, "BEATER HEIGHT", "-2\"", "0", false },
+          // not on the bass drums (Kris, 2026-11-29)
+          { "hit_variation", true, { 1087.0f, 881.0f }, "HIT VARIATION", "-", "+", false },
+          { "level", true, { 1349.0f, 642.0f }, "LEVEL", "-", "+", false },
+          { "pan", true, { 1350.0f, 881.0f }, "PAN", "L", "R", true },
       } }
 {
     setSize (kDesignWidth, kDesignHeight);
@@ -3376,26 +3329,6 @@ void Content::paintSettingsContent (juce::Graphics& g)
     };
     band (100, "DRUM FINISH", {});   // no note under DRUM FINISH (Kris, 2026-11-28)
     band (392, "MIDI MAP", ownChannelsText());
-    // VELOCITY: a row per drum, as the MIDI MAP's: VELOCITY SENSITIVITY
-    band (velBandY(), "VELOCITY", {});
-    {
-        const auto hf = assets.font (kRowSize, 3.0f);
-        drawAt (g, hf, "DRUM", 460.0f, (float) velBandY() + 64.0f, palette::label);
-        drawAt (g, hf, "VELOCITY SENSITIVITY", (float) (kVelSliderX + (kVelSliderW - 60) / 2), (float) velBandY() + 64.0f, palette::label, Anchor::centre);
-        g.setColour (palette::divider);
-        g.fillRect (452, velBandY() + 90, 1036, 1);
-        for (size_t d = 0; d < (size_t) kMaxDrums; ++d)
-        if (processor.drumActive ((int) d))
-        {
-            const int y = velRowY() + drumRank ((int) d) * 30;
-            drawAt (g, assets.font (kRowSize, 2.6f), juce::String (processor.drumInfo ((int) d).name).toUpperCase(), 460.0f, (float) y + 8.0f, palette::secondary);
-            if (drumRank ((int) d) + 1 < processor.drumCount())
-            {
-                g.setColour (palette::divider.withAlpha (0.5f));
-                g.fillRect (452, y + 29, 1036, 1);
-            }
-        }
-    }
     drawAt (g, assets.font (kRowSize, 3.0f), "PRESET", 1040.0f, 403.0f, palette::secondary);
     const auto hf = assets.font (kRowSize, 3.0f);
     drawAt (g, hf, "DRUM", 460.0f, 456.0f, palette::label);
@@ -3502,13 +3435,12 @@ std::vector<int> Content::cymbalSignature() const
         v.push_back (processor.isKitCymbalOn (k) ? processor.getKitCymbalPreset (k) : -1);
     return v;
 }
-int Content::velBandY() const
+// the page ends 30 below the MIDI MAP's last row (VELOCITY SENSITIVITY back on the DRUM page, Kris 2026-12-17)
+int Content::settingsHeight() const
 {
     const auto ks = gridCymbals();
-    return ks.empty() ? 492 + processor.drumCount() * 30 + 32 : cymRowY ((int) ks.size()) + 32;
+    return (ks.empty() ? 492 + processor.drumCount() * 30 : cymRowY ((int) ks.size())) + 30;
 }
-int Content::velRowY() const { return velBandY() + 92; }
-int Content::settingsHeight() const { return velRowY() + processor.drumCount() * 30 + 30; }
 int Content::gridRowY (int d) const { return 492 + drumRank (d) * 30; }
 
 void Content::buildKitItems()
@@ -3518,9 +3450,7 @@ void Content::buildKitItems()
         settingsItems.erase (std::remove_if (settingsItems.begin(), settingsItems.end(), [c] (const auto& it) { return it.first == c; }), settingsItems.end());
     };
     for (auto& b : gridBoxes) gone (b.get());
-    for (auto& v : gridVel) gone (v.get());
     gridBoxes.clear();
-    gridVel.clear();
     for (size_t r = 0; r < processor.rows().size(); ++r)
     {
         auto box = std::make_unique<NoteBox> (assets);
@@ -3554,17 +3484,6 @@ void Content::buildKitItems()
     }
     shownCymNotes.assign (gridCymBoxes.size(), -2);
     shownCymSig = cymbalSignature();
-    // SETTINGS: VELOCITY, a row per drum: its VELOCITY SENSITIVITY (Kris, 2026-12-06: RIM SHOT AT 120+
-    // removed, the velocity map's rim-shot threshold in its place)
-    for (size_t d = 0; d < (size_t) kMaxDrums; ++d)
-    if (processor.drumActive ((int) d))
-    {
-        const juce::String key (processor.drumInfo ((int) d).key);
-        const int y = velRowY() + drumRank ((int) d) * 30;
-        auto v = std::make_unique<GridSlider> (assets, processor.params, key + "_vel_sens");
-        addSettingsItem (*v, { kVelSliderX, y + 1, kVelSliderW, 26 });
-        gridVel.push_back (std::move (v));
-    }
 
 }
 int Content::gridCellX (int c) { return 790 + c * 240; }
