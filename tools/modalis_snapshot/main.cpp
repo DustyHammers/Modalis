@@ -26,7 +26,6 @@
 //   kit-calftone.png, tuning-kick1-calftone.png, drum-kick1-calftone.png, drum-tom3-calftone.png,
 //   tuning-snare1-calftone.png: HEADS at CALFTONE on the toms, kicks and Snare (the Popcorn Snare,
 //                           gong drum and octobans Standard), the kicks' BEATER at FELT
-//   settings-velocity.png   SETTINGS scrolled to the end: VELOCITY (Tom 3 at 70 %)
 //   drum-snare1-velmap.png  DRUM page, the Snare's VELOCITY MAP window open: an example map (soft hits near
 //                           the edge, lifted; the centre by 88; rim shots from 112), a strength point selected
 //   drum-snare1-velmap-hits.png  the same, hits lit on its graphs (87 just played, 64, 40, a 118 rim shot fading)
@@ -38,7 +37,8 @@
 //   drum-kick1-velmap.png   the same, Kick 1: HIT STRENGTH only (no Strike Position, no rim shot)
 //   and drives Tom 3's VELOCITY MAP window with the mouse (adding, dragging, removing points, the
 //   rim-shot handle, RESET, the X), and the DRUM page's TUNING  > and VELOCITY MAP  >, printing ok / FAIL
-//   settings-scroll-mid.png SETTINGS scrolled part way: the MIDI MAP and VELOCITY cut cleanly under the header
+//   settings-end.png        SETTINGS scrolled to the end (the MIDI MAP's last rows)
+//   settings-scroll-mid.png SETTINGS scrolled part way: the MIDI MAP cut cleanly under the header
 //   kit-toms-shallow.png    KIT page, Toms 1-4 at their shallowest (Size -4"): lower on the kicks
 //   drum-tom1-shallow.png   DRUM page, Tom 1 at 6" deep
 //   tuning-tom1-shallow.png TUNING page, the same
@@ -1221,15 +1221,12 @@ int main (int argc, char** argv)
             c->content().refresh();
             save (*c, dir.getChildFile ("cymbal-960.png"));
         }
-        // scrolled to VELOCITY (Tom 3 at 70 %), then part way
-        processor.parameter ("tom3_vel_sens")->setValueNotifyingHost (0.7f);
+        // scrolled to the end, then part way
         e->content().setSettingsScroll (e->content().settingsScrollMax());
-        save (*e, dir.getChildFile ("settings-velocity.png"));
+        save (*e, dir.getChildFile ("settings-end.png"));
         e->content().setSettingsScroll (263);
         save (*e, dir.getChildFile ("settings-scroll-mid.png"));
         e->content().setSettingsScroll (0);
-        for (auto* id : { "tom3_vel_sens" })
-            processor.parameter (id)->setValueNotifyingHost (processor.parameter (id)->getDefaultValue());
         // the MIDI MAP: a grid note menu open (the Snare's rim shot), the PRESET list
         for (int r = 0; r < (int) tympanis::kRows.size(); ++r)
             if (juce::String (tympanis::kRows[(size_t) r].id) == "snare1_rim")
