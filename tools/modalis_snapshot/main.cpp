@@ -437,6 +437,13 @@ int main (int argc, char** argv)
             e->content().openAddMenuForTest();
             save (*e, dir.getChildFile ("edit-add.png"));
         }
+        {
+            auto e = open (Content::kitPage, drumOf ("snare1"));   // the edit mode, and its FINISH panel (Kris, 2026-12-17)
+            e->content().setEditingForTest (true, false);
+            save (*e, dir.getChildFile ("edit.png"));
+            e->content().openFinishMenuForTest();
+            save (*e, dir.getChildFile ("edit-finish.png"));
+        }
         return 0;
     }
 
@@ -1234,7 +1241,7 @@ int main (int argc, char** argv)
         save (*e, dir.getChildFile ("settings-midimap-note.png"));
         e->content().openPresetMenuForTest();
         save (*e, dir.getChildFile ("settings-midimap-preset.png"));
-        timing ("SETTINGS page", e->content().wireView (Content::settingsPage));
+        // no drawing on SETTINGS since DRUM FINISH moved to the edit mode (2026-12-17)
         processor.setDrumFinish (1);
         const std::pair<int, const char*> shots[] = { { Content::settingsPage, "settings-natural.png" }, { Content::drumPage, "drum-tom3-natural.png" },
                                                        { Content::kitPage, "kit-natural.png" }, { Content::tuningPage, "tuning-tom3-natural.png" },

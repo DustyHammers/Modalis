@@ -25,10 +25,12 @@ namespace
 // Font sizes and letter spacing (Cymbalis's).
 constexpr float kHeaderSize = 17.1f;
 constexpr float kRowSize = 15.6f;
-// SETTINGS (Kris, 2026-11-30, mockup 2): the VELOCITY section under MIDI MAP, a row per drum 30 apart
-// (VELOCITY SENSITIVITY; RIM SHOT AT 120+ until 2026-12-06); the page scrolls under the header, from y kSettingsTop,
-// its content kSettingsHeight tall
-constexpr int kSettingsTop = 84, kSettingsLeft = 430;   // the page's height: settingsHeight (1546 with the default kit)
+// SETTINGS: the MIDI MAP (DRUM FINISH and VELOCITY moved to the edit mode and the DRUM page, Kris 2026-12-17); the
+// page scrolls under the header, from y kSettingsTop, its content settingsHeight tall
+constexpr int kSettingsTop = 84, kSettingsLeft = 430;
+// SETTINGS: the MIDI MAP at the page's top since DRUM FINISH moved to the edit mode's FINISH (Kris, 2026-12-17): every
+// position below 292 higher than with DRUM FINISH above it (its band at 392, the grid's rows from 492)
+constexpr int kMapUp = 292;
 constexpr float kScrollBarX = 1516.0f, kScrollBarTop = 100.0f, kScrollBarBottom = 1186.0f;
 constexpr float kBoxValueSpacing = 3.2f;
 constexpr float kBoxValueLeft = 12.0f;
@@ -2039,30 +2041,13 @@ Content::Content (TympanisProcessor& p)
     settingsPane->setBounds (kSettingsLeft, kSettingsTop, kDesignWidth - kSettingsLeft, kDesignHeight - kSettingsTop);
     addChildComponent (*settingsPane);
 
-    // SETTINGS: the finishes, Tom 3 in each (Kris, 2026-11-28: the names, Brown Fade, Violet Shade)
-    const char* finishNames[] = { "BRITISH RACING GREEN", "ANTIQUE MAPLE", "BROWN FADE", "VIOLET SHADE" };
-    const int tom3 = 6;   // the default kit's Tom 3 (its drawing: the type's, whatever the kit)
-    // four boxes 240 wide, 20 apart, across the band (Kris, 2026-11-28, mockup 101: Violet Shade;
-    // three were 250 wide, 270 apart)
-    for (int i = 0; i < 4; ++i)
-    {
-        finishButtons[(size_t) i] = std::make_unique<FinishButton> (assets, finishNames[i]);
-        finishButtons[(size_t) i]->onClick = [this, i] { setFinish (i); };
-        addSettingsItem (*finishButtons[(size_t) i], { 460 + i * 260, 150, 240, 214 });
-        const juce::Rectangle<int> fa (466 + i * 260, 156, 228, 160);
-        finishViews[(size_t) i] = std::make_unique<WireView> (assets, fa);
-        finishViews[(size_t) i]->setDrum (tom3);
-        finishViews[(size_t) i]->setFinish ((wire::Finish) i);
-        addSettingsItem (*finishViews[(size_t) i], fa);
-    }
-
     // SETTINGS: the MIDI MAP grid (buildKitItems), the PRESET box and SAVE AS...
     presetBox = std::make_unique<PresetBox> (assets);
     presetBox->onClick = [this] { openPresetMenu(); };
-    addSettingsItem (*presetBox, { 1124, 396, 224, 26 });
+    addSettingsItem (*presetBox, { 1124, 396 - kMapUp, 224, 26 });
     saveAsButton = std::make_unique<FooterButton> (assets, "SAVE AS...");
     saveAsButton->onClick = [this] { saveMapAs(); };
-    addSettingsItem (*saveAsButton, { 1358, 396, 132, 26 });
+    addSettingsItem (*saveAsButton, { 1358, 396 - kMapUp, 132, 26 });
     buildKitItems();
     shownKitVersion = processor.kitVersion();
     shownSlotSig = slotSignature();
@@ -2228,7 +2213,7 @@ juce::String Content::paramId (const char* suffix) const
 
 WireView* Content::wireView (int pg) const
 {
-    return pg == drumPage ? drumView.get() : (pg == kitPage ? kitView.get() : (pg == settingsPage ? finishViews[0].get() : smallView.get()));
+    return pg == drumPage ? drumView.get() : (pg == kitPage ? kitView.get() : (pg == settingsPage ? nullptr : smallView.get()));
 }
 
 void Content::showPage (int pg, bool repaintAll)
@@ -2320,8 +2305,6 @@ void Content::setFinish (int f)
     const auto wf = (wire::Finish) f;
     for (auto* v : { drumView.get(), kitView.get(), smallView.get() })
         v->setFinish (wf);
-    for (size_t i = 0; i < finishButtons.size(); ++i)
-        finishButtons[i]->setChosen ((int) i == f);
 }
 
 void Content::selectKitCymbal (int k)
@@ -2901,7 +2884,7 @@ void Content::refresh()
         if (own != shownOwnChannels)
         {
             shownOwnChannels = own;
-            repaint (440, 392 - settingsScroll, 600, 34);
+            repaint (440, 392 - kMapUp - settingsScroll, 600, 34);
         }
     }
     const int learn = processor.midiLearnRow();
@@ -3327,16 +3310,16 @@ void Content::paintSettingsContent (juce::Graphics& g)
             shown = shown.dropLastCharacters (2) + juce::String::charToString (0x2026);
         drawAt (g, nf, shown, x, (float) y + 12.0f, palette::secondary);
     };
-    band (100, "DRUM FINISH", {});   // no note under DRUM FINISH (Kris, 2026-11-28)
-    band (392, "MIDI MAP", ownChannelsText());
-    drawAt (g, assets.font (kRowSize, 3.0f), "PRESET", 1040.0f, 403.0f, palette::secondary);
+    // DRUM FINISH moved to the edit mode's FINISH (Kris, 2026-12-17)
+    band (392 - kMapUp, "MIDI MAP", ownChannelsText());
+    drawAt (g, assets.font (kRowSize, 3.0f), "PRESET", 1040.0f, (float) (403 - kMapUp), palette::secondary);
     const auto hf = assets.font (kRowSize, 3.0f);
-    drawAt (g, hf, "DRUM", 460.0f, 456.0f, palette::label);
+    drawAt (g, hf, "DRUM", 460.0f, (float) (456 - kMapUp), palette::label);
     const char* cols[] = { "HEAD", "RIM SHOT", "SIDE STICK" };
     for (int c = 0; c < 3; ++c)
-        drawAt (g, hf, cols[c], (float) gridCellX (c) + 100.0f, 456.0f, palette::label, Anchor::centre);
+        drawAt (g, hf, cols[c], (float) gridCellX (c) + 100.0f, (float) (456 - kMapUp), palette::label, Anchor::centre);
     g.setColour (palette::divider);
-    g.fillRect (452, 482, 1036, 1);
+    g.fillRect (452, 482 - kMapUp, 1036, 1);
     for (size_t d = 0; d < (size_t) kMaxDrums; ++d)
     if (processor.drumActive ((int) d))
     {
@@ -3394,7 +3377,7 @@ void Content::paintSettingsContent (juce::Graphics& g)
     }
 }
 
-// The MIDI MAP grid: a row per drum from y 492, 30 apart; HEAD, RIM SHOT, SIDE STICK columns
+// The MIDI MAP grid: a row per drum from y 200 (492 with DRUM FINISH above it), 30 apart; HEAD, RIM SHOT, SIDE STICK columns
 // 240 apart from x 790 (200 wide), a 96 x 25 note box in the middle of each.
 int Content::drumRank (int d) const
 {
@@ -3416,7 +3399,7 @@ std::vector<int> Content::gridCymbals() const
         if (processor.isKitCymbalOn (k) && processor.getKitCymbalPreset (k) >= 0) v.push_back (k);
     return v;
 }
-int Content::cymBlockY() const { return 492 + processor.drumCount() * 30 + 26; }
+int Content::cymBlockY() const { return 492 - kMapUp + processor.drumCount() * 30 + 26; }
 int Content::cymRowY (int index) const
 {
     int y = cymBlockY() + 64;
@@ -3439,9 +3422,9 @@ std::vector<int> Content::cymbalSignature() const
 int Content::settingsHeight() const
 {
     const auto ks = gridCymbals();
-    return (ks.empty() ? 492 + processor.drumCount() * 30 : cymRowY ((int) ks.size())) + 30;
+    return (ks.empty() ? 492 - kMapUp + processor.drumCount() * 30 : cymRowY ((int) ks.size())) + 30;
 }
-int Content::gridRowY (int d) const { return 492 + drumRank (d) * 30; }
+int Content::gridRowY (int d) const { return 492 - kMapUp + drumRank (d) * 30; }
 
 void Content::buildKitItems()
 {
@@ -3812,7 +3795,7 @@ const juce::Point<float> kPlanOrigin (410.0f, 452.0f);   // x 0, y 0 in the plan
 // the view buttons, four in BEHIND and ABOVE's row (the side views, Kris 2026-12-14, mockup approved)
 const juce::Rectangle<int> kEditLeft (178, 322, 64, 36), kEditRight (249, 322, 64, 36);
 const juce::Rectangle<int> kEditDone (36, 262, 277, 44), kEditBehind (36, 322, 64, 36), kEditAbove (107, 322, 64, 36),
-    kEditAdd (36, 376, 277, 44), kEditSel (36, 494, 277, 46), kEditDelete (36, 814, 134, 40), kEditDuplicate (179, 814, 134, 40),
+    kEditAdd (36, 376, 134, 44), kEditFinish (179, 376, 134, 44), kEditSel (36, 494, 277, 46), kEditDelete (36, 814, 134, 40), kEditDuplicate (179, 814, 134, 40),
     kEditSave (36, 880, 134, 40), kEditLoad (179, 880, 134, 40);
 // the pose rows and, under them, DRAWN SIZE (Kris, 2026-12-14): seven rows 36 apart (six 40 apart before), clear of
 // DELETE / DUPLICATE (y 814)
@@ -4603,6 +4586,44 @@ private:
     juce::Point<float> start;
 };
 
+// FINISH (Kris, 2026-12-17): the four finishes as SETTINGS' DRUM FINISH shows them, Tom 3 in each, the same tiles (240 x 214,
+// 20 apart) in a row from + ADD's top; a click chooses one for the whole kit and closes the panel.
+class FinishPanel final : public juce::Component
+{
+public:
+    FinishPanel (const Assets& a, int chosen)
+    {
+        const char* names[] = { "BRITISH RACING GREEN", "ANTIQUE MAPLE", "BROWN FADE", "VIOLET SHADE" };
+        for (int i = 0; i < 4; ++i)
+        {
+            auto b = std::make_unique<FinishButton> (a, names[i]);
+            b->setBounds (12 + i * 260, 12, 240, 214);
+            b->setChosen (i == chosen);
+            b->onClick = [this, i] { if (onChoose) onChoose (i); };
+            addAndMakeVisible (*b);
+            const juce::Rectangle<int> fa (18 + i * 260, 18, 228, 160);
+            auto v = std::make_unique<WireView> (a, fa);
+            v->setDrum (6);   // the default kit's Tom 3, as SETTINGS'
+            v->setFinish ((wire::Finish) i);
+            v->setBounds (fa);
+            addAndMakeVisible (*v);
+            tiles.push_back (std::move (b));
+            views.push_back (std::move (v));
+        }
+        setSize (12 + 4 * 240 + 3 * 20 + 12, 12 + 214 + 12);
+    }
+    std::function<void (int)> onChoose;
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (palette::popup);
+        drawBoxOutline (g, getLocalBounds(), palette::boxOutline, 1);
+    }
+
+private:
+    std::vector<std::unique_ptr<FinishButton>> tiles;
+    std::vector<std::unique_ptr<WireView>> views;
+};
+
 // + ADD: two columns (Kris, 2026-12-16; three in mockup KB_D): the drums, BASS DRUM, SNARE DRUM, RACK TOM, FLOOR TOM,
 // PERCUSSION (the roto-toms with it since 2026-12-14); the cymbals by type. Each scrolls past kListBottom, as the DRUM
 // page's list. An id below 1000: a drum entry (addEntries); 1000 + preset: a cymbal.
@@ -4668,6 +4689,8 @@ void Content::buildEditMode()
     for (auto* b : { behindButton.get(), aboveButton.get(), leftButton.get(), rightButton.get() })
         b->setFont (12.5f, 1.6f);
     button (addButton, "+  ADD", kEditAdd, [this] { openAddMenu(); });
+    // FINISH beside + ADD (Kris, 2026-12-17: the drum finish kit-wide, in the edit mode, the tiles at SETTINGS' size)
+    button (finishButton, "FINISH", kEditFinish, [this] { openFinishMenu(); });
     button (deleteButton, "DELETE", kEditDelete, [this] { editDelete(); });
     button (duplicateButton, "DUPLICATE", kEditDuplicate, [this] { editDuplicate(); });
     button (saveKitButton, "SAVE KIT", kEditSave, [this] { saveKit(); });
@@ -4740,8 +4763,8 @@ void Content::layoutEdit()
 {
     const bool kitP = page == kitPage, ed = kitP && editing;
     editKitButton->setVisible (kitP && ! editing);
-    for (auto* b : { doneButton.get(), behindButton.get(), aboveButton.get(), leftButton.get(), rightButton.get(), addButton.get(), deleteButton.get(), duplicateButton.get(),
-                     saveKitButton.get(), loadKitButton.get() })
+    for (auto* b : { doneButton.get(), behindButton.get(), aboveButton.get(), leftButton.get(), rightButton.get(), addButton.get(), finishButton.get(),
+                     deleteButton.get(), duplicateButton.get(), saveKitButton.get(), loadKitButton.get() })
         b->setVisible (ed);
     const int view = editAbove ? 1 : editSide < 0 ? 2 : editSide > 0 ? 3 : 0;   // BEHIND, ABOVE, LEFT, RIGHT
     int i = 0;
@@ -5146,7 +5169,7 @@ void Content::refreshEdit()
 
 void Content::paintEditPanel (juce::Graphics& g)
 {
-    drawAt (g, assets.font (11.5f, 2.6f), shownCounts, (float) kEditAdd.getCentreX(), 437.0f, palette::secondary, Anchor::centre);
+    drawAt (g, assets.font (11.5f, 2.6f), shownCounts, (float) kEditSel.getCentreX(), 437.0f, palette::secondary, Anchor::centre);
     drawAt (g, assets.font (kRowSize, 3.0f), "SELECTED", (float) kEditSel.getCentreX(), 473.0f, palette::secondary, Anchor::centre);
     for (int i = 0; i < 7; ++i)
     {
@@ -5155,6 +5178,18 @@ void Content::paintEditPanel (juce::Graphics& g)
         const juce::String label = i == 2 && kitShownCymbal >= 0 ? juce::String ("HEIGHT") : juce::String (kPoseLabels[i]);
         drawAt (g, assets.font (11.5f, 2.6f), label, 36.0f, (float) (kPoseRowTop + i * kPoseRowStep + 9), palette::secondary);
     }
+}
+
+void Content::openFinishMenu()
+{
+    auto panel = std::make_unique<FinishPanel> (assets, finish);
+    panel->onChoose = [this] (int f) {
+        closePopup();
+        setFinish (f);
+    };
+    const int w = panel->getWidth(), h = panel->getHeight();
+    finishButton->setLit (true);
+    showPopup (std::move (panel), { 330, kEditFinish.getY(), w, h }, [this] { finishButton->setLit (false); });
 }
 
 void Content::openAddMenu()
