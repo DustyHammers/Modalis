@@ -919,11 +919,23 @@ public:
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
     }
     std::function<void (int)> onChoose; // the item's id, of a choosable group only
+    // inside a ScrollList: the list draws no background or outline of its own (the ScrollList does)
+    void setFramed (bool f) { framed = f; }
+    // the chosen line's ink top, or -1
+    int chosenInk() const
+    {
+        for (const auto& l : lines)
+            if (l.id >= 0 && l.id == chosen) return l.ink;
+        return -1;
+    }
 
     void paint (juce::Graphics& g) override
     {
-        g.fillAll (palette::popup);
-        drawBoxOutline (g, getLocalBounds(), palette::boxOutline, 1);
+        if (framed)
+        {
+            g.fillAll (palette::popup);
+            drawBoxOutline (g, getLocalBounds(), palette::boxOutline, 1);
+        }
         g.setColour (palette::boxOutline);
         for (int d : dividers)
             g.fillRect (8, d, getWidth() - 16, 1);
@@ -997,17 +1009,97 @@ private:
     std::vector<int> dividers;
     int chosen;
     int hovered = -1;
+    bool framed = true;
 };
 
-// The CYMBAL list: every preset under its type (RIDES, CRASHES, HI HATS, MULTI); only the kit cymbal's own
-// type choosable. 348 wide (36 to 383 on the page).
+// A list that would run past kListBottom stops there and scrolls inside (Kris, 2026-12-16: every drum and cymbal
+// list one column, with a scroll bar when it is too tall). Its background and outline stay put; the lines scroll
+// under them, by the wheel or trackpad or by dragging the bar: a thin thumb in the box outline's colour, 4 wide,
+// 6 in from the right edge, over a 1-unit track, shown only when the list scrolls. Opened, it shows the chosen line.
+constexpr int kListBottom = 960;
+class ScrollList final : public juce::Component
+{
+public:
+    ScrollList (std::unique_ptr<GroupedList> l, int maxHeight) : list (std::move (l))
+    {
+        const int w = list->getWidth(), full = list->getHeight(), h = std::min (full, std::max (maxHeight, 4 * GroupedList::kLineH));
+        list->setFramed (false);
+        view.onMoved = [this] { repaint(); };
+        view.setScrollBarsShown (false, false, true, false);
+        view.setViewedComponent (list.get(), false);
+        addAndMakeVisible (view);
+        addAndMakeVisible (thumb);
+        thumb.owner = this;
+        setSize (w, h);
+        view.setBounds (getLocalBounds());
+        thumb.setBounds (w - 14, 0, 14, h);
+        thumb.setVisible (scrolls());
+        if (const int ink = list->chosenInk(); ink >= 0 && ink + 30 > h)
+            view.setViewPosition (0, std::min (full - h, ink - h / 2));
+    }
+    GroupedList& items() { return *list; }
+    bool scrolls() const { return list->getHeight() > getHeight(); }
+    int offset() const { return view.getViewPositionY(); }
+    void scrollTo (int y) { view.setViewPosition (0, juce::jlimit (0, list->getHeight() - getHeight(), y)); }
+    void paint (juce::Graphics& g) override { g.fillAll (palette::popup); }
+    void paintOverChildren (juce::Graphics& g) override
+    {
+        drawBoxOutline (g, getLocalBounds(), palette::boxOutline, 1);
+        if (! scrolls())
+            return;
+        const auto t = thumbArea();
+        g.setColour (palette::boxOutline);
+        g.fillRect (t.getCentreX(), 6, 1, getHeight() - 12);
+        g.setColour (palette::secondary);
+        g.fillRoundedRectangle (t.toFloat(), 2.0f);
+    }
+
+private:
+    struct View final : public juce::Viewport
+    {
+        std::function<void()> onMoved;
+        void visibleAreaChanged (const juce::Rectangle<int>&) override { if (onMoved) onMoved(); }
+    };
+    struct Thumb final : public juce::Component
+    {
+        ScrollList* owner = nullptr;
+        int startOffset = 0;
+        void mouseDown (const juce::MouseEvent&) override { startOffset = owner->offset(); }
+        void mouseDrag (const juce::MouseEvent& e) override
+        {
+            const int track = owner->getHeight() - 12, full = owner->list->getHeight(), h = owner->getHeight();
+            owner->scrollTo (startOffset + (int) std::lround (e.getDistanceFromDragStartY() * (double) full / (double) std::max (track, 1)));
+            juce::ignoreUnused (h);
+        }
+        void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override { owner->view.mouseWheelMove (e.getEventRelativeTo (&owner->view), w); }
+    };
+    juce::Rectangle<int> thumbArea() const
+    {
+        const int track = getHeight() - 12, full = list->getHeight(), h = getHeight();
+        const int len = std::max (24, track * h / std::max (full, 1));
+        const int top = 6 + (full > h ? (track - len) * view.getViewPositionY() / (full - h) : 0);
+        return { getWidth() - 10, top, 4, len };
+    }
+    std::unique_ptr<GroupedList> list;
+    View view;
+    Thumb thumb;
+};
+
+// A grouped list in a ScrollList that ends at kListBottom at most, its top at y (the editor's units)
+std::unique_ptr<ScrollList> scrollList (std::unique_ptr<GroupedList> l, int top)
+{
+    return std::make_unique<ScrollList> (std::move (l), kListBottom - top);
+}
+
+// The CYMBAL list: every preset under its type (RIDE, CRASH, HI HAT, MULTI, CHINA, SPLASH; no plurals, Kris
+// 2026-12-16); only the kit cymbal's own type choosable. 348 wide (36 to 383 on the page).
 constexpr int kCymbalListWidth = 348;
 std::vector<GroupedList::Group> cymbalListGroups (int allowedType)
 {
     std::vector<GroupedList::Group> groups;
     for (int t = 0; t < (int) kCymbalTypes.size(); ++t)
     {
-        GroupedList::Group g { kCymbalTypes[(size_t) t].plural, {}, t == allowedType };
+        GroupedList::Group g { kCymbalTypes[(size_t) t].name, {}, t == allowedType };
         for (int pr = 0; pr < cymbalis::kNumPresets; ++pr)
             if ((int) cymbalType (pr) == t)
                 g.items.push_back ({ pr, cymbalis::kPresets[(size_t) pr].name });
@@ -1021,9 +1113,11 @@ std::vector<GroupedList::Group> cymbalListGroups (int allowedType)
 std::vector<GroupedList::Group> drumListGroups (const TympanisProcessor& processor)
 {
     struct G { const char* header; std::vector<KitKind> kinds; std::vector<const char*> keys; };
-    const G kinds[] { { "SNARE DRUMS", { KitKind::snare }, { "snare1", "snare4" } },
-                      { "BASS DRUMS", { KitKind::bass }, { "kick1", "kick2" } },
-                      { "TOMS", { KitKind::rack, KitKind::floor }, { "tom1", "tom2", "tom3", "tom4", "tom5", "tom6" } },
+    const G kinds[] { { "SNARE DRUM", { KitKind::snare }, { "snare1", "snare4" } },
+                      { "BASS DRUM", { KitKind::bass }, { "kick1", "kick2" } },
+                      // RACK TOM and FLOOR TOM each its own, as + ADD's (Kris, 2026-12-16)
+                      { "RACK TOM", { KitKind::rack }, { "tom1", "tom2", "tom3", "tom4" } },
+                      { "FLOOR TOM", { KitKind::floor }, { "tom5", "tom6" } },
                       // the roto-toms with the percussion (Kris, 2026-12-14)
                       { "PERCUSSION", { KitKind::percussion, KitKind::roto }, { "octo1", "octo2", "octo3", "octo4", "gong" } } };
     std::vector<GroupedList::Group> groups;
@@ -2954,6 +3048,16 @@ void Content::showPopup (std::unique_ptr<juce::Component> panel, juce::Rectangle
     addAndMakeVisible (*popup);
 }
 
+int Content::popupScrollForTest (int y)
+{
+    auto* l = dynamic_cast<ScrollList*> (popup.get());
+    if (l == nullptr)
+        return 0;
+    if (y >= 0)
+        l->scrollTo (y);
+    return l->offset();
+}
+
 void Content::closePopup()
 {
     if (popup == nullptr)
@@ -2971,14 +3075,15 @@ void Content::closePopup()
     popupClosed = nullptr;
 }
 
-// The drums by kind (SNARE DRUMS, BASS DRUMS, TOMS, PERCUSSION) below the DRUM box, in its width.
+// The drums by kind (SNARE DRUM, BASS DRUM, RACK TOM, FLOOR TOM, PERCUSSION; no plurals, Kris 2026-12-16) below the DRUM box, in its width.
 void Content::openDrumMenu()
 {
-    auto list = std::make_unique<GroupedList> (assets, drumListGroups (processor), drum, kDrumBox.getWidth());
-    list->onChoose = [this] (int i) {
+    auto items = std::make_unique<GroupedList> (assets, drumListGroups (processor), drum, kDrumBox.getWidth());
+    items->onChoose = [this] (int i) {
         closePopup();
         selectDrum (i);
     };
+    auto list = scrollList (std::move (items), kDrumBox.getBottom() + 2);   // scrolls past kListBottom (2026-12-16)
     const int h = list->getHeight();
     drumBox->setOpen (true);
     showPopup (std::move (list), { kDrumBox.getX(), kDrumBox.getBottom() + 2, kDrumBox.getWidth(), h }, [this] { drumBox->setOpen (false); });
@@ -3017,15 +3122,16 @@ void Content::openCymbalMenu()
     const int k = cymbalTab->kitCymbal(), current = processor.getKitCymbalPreset (k);
     if (current < 0)
         return;
-    auto list = std::make_unique<GroupedList> (assets, cymbalListGroups ((int) cymbalType (current)), current, kCymbalListWidth);
-    list->onChoose = [this, k] (int pr) {
+    auto items = std::make_unique<GroupedList> (assets, cymbalListGroups ((int) cymbalType (current)), current, kCymbalListWidth);
+    items->onChoose = [this, k] (int pr) {
         closePopup();
         processor.setKitCymbalPreset (k, pr);
         refresh();
     };
-    const int h = list->getHeight();
+    auto list = scrollList (std::move (items), kDrumBox.getBottom() + 2);   // scrolls past kListBottom (2026-12-16)
+    const int w = list->getWidth(), h = list->getHeight();
     cymbalBox->setOpen (true);
-    showPopup (std::move (list), { kDrumBox.getX(), kDrumBox.getBottom() + 2, kCymbalListWidth, h }, [this] { cymbalBox->setOpen (false); });
+    showPopup (std::move (list), { kDrumBox.getX(), kDrumBox.getBottom() + 2, w, h }, [this] { cymbalBox->setOpen (false); });
 }
 
 void Content::openNoteMenu (int b)
@@ -3835,8 +3941,8 @@ GroupedList::Group addGroup (const char* header, int from, int to)
         g.items.push_back ({ addEntries()[(size_t) i].id, addEntries()[(size_t) i].label });
     return g;
 }
-// SNARE DRUMS by size: the 14", the copper snare (Kris, 2026-12-12), the 13" piccolo (Kris, 2026-12-13), the Popcorn Snare
-GroupedList::Group snareGroup() { return addGroup ("SNARE DRUMS", { 2, 23, 3, 4 }); }
+// SNARE DRUM by size: the 14", the copper snare (Kris, 2026-12-12), the 13" piccolo (Kris, 2026-12-13), the Popcorn Snare
+GroupedList::Group snareGroup() { return addGroup ("SNARE DRUM", { 2, 23, 3, 4 }); }
 
 // A slot's entry (its type and Size switch), or -1.
 int entryOf (const TympanisProcessor& p, int d)
@@ -3856,13 +3962,13 @@ int entryOf (const TympanisProcessor& p, int d)
 // place too, which + ADD doesn't offer).
 std::vector<GroupedList::Group> kindGroups (int entry)
 {
-    if (entry <= 1) return { addGroup ("BASS DRUMS", 0, 1) };
+    if (entry <= 1) return { addGroup ("BASS DRUM", 0, 1) };
     if (entry <= 4 || entry == 23) return { snareGroup() };
-    if (entry <= 8) return { addGroup ("OCTOBANS", 5, 8) };
+    if (entry <= 8) return { addGroup ("OCTOBAN", 5, 8) };
     if (entry == 9) return { addGroup ("PERCUSSION", 9, 9) };
-    if (entry <= 14) return { addGroup ("RACK TOMS", 10, 14) };
-    if (entry <= 19) return { addGroup ("FLOOR TOMS", 15, 19) };
-    return { addGroup ("ROTO-TOMS", 20, 22) };
+    if (entry <= 14) return { addGroup ("RACK TOM", 10, 14) };
+    if (entry <= 19) return { addGroup ("FLOOR TOM", 15, 19) };
+    return { addGroup ("ROTO-TOM", 20, 22) };
 }
 
 wire::KitPose toWire (const tympanis::Pose& p) { return { p.x, p.y, p.z, p.forward, p.sideways, p.turn }; }
@@ -4578,22 +4684,21 @@ private:
     juce::Point<float> start;
 };
 
-// + ADD: three columns (mockup KB_D): the bass drums, snares and percussion (the roto-toms with it since 2026-12-14);
-// the rack and floor toms; the
-// cymbals by type. An id below 1000: a drum entry (addEntries); 1000 + preset: a cymbal.
+// + ADD: two columns (Kris, 2026-12-16; three in mockup KB_D): the drums, BASS DRUM, SNARE DRUM, RACK TOM, FLOOR TOM,
+// PERCUSSION (the roto-toms with it since 2026-12-14); the cymbals by type. Each scrolls past kListBottom, as the DRUM
+// page's list. An id below 1000: a drum entry (addEntries); 1000 + preset: a cymbal.
 class AddPanel final : public juce::Component
 {
 public:
-    AddPanel (const Assets& a, bool drumsFull, bool cymbalsFull)
+    AddPanel (const Assets& a, bool drumsFull, bool cymbalsFull, int top)
     {
-        // PERCUSSION: the octobans, the gong drum and the roto-toms (Kris, 2026-12-14)
-        std::vector<GroupedList::Group> c1 { addGroup ("BASS DRUMS", 0, 1), snareGroup(), addGroup ("PERCUSSION", { 5, 6, 7, 8, 9, 20, 21, 22 }) };
-        // FLOOR TOMS: the 16" and 18" only (Kris, 2026-12-11); the 12", 13" and 14" in a floor tom's place come by
-        // replacing a floor tom (SELECTED's list), taking its position
-        std::vector<GroupedList::Group> c2 { addGroup ("RACK TOMS", 10, 14), addGroup ("FLOOR TOMS", 18, 19) };
-        for (auto* col : { &c1, &c2 })
-            for (auto& g : *col)
-                g.on = ! drumsFull;
+        // FLOOR TOM: the 16" and 18" only (Kris, 2026-12-11); the 12", 13" and 14" in a floor tom's place come by
+        // replacing a floor tom (SELECTED's list), taking its position. PERCUSSION: the octobans, the gong drum and the
+        // roto-toms (Kris, 2026-12-14). The toms below the snares (Kris, 2026-12-16)
+        std::vector<GroupedList::Group> c1 { addGroup ("BASS DRUM", 0, 1), snareGroup(), addGroup ("RACK TOM", 10, 14),
+                                             addGroup ("FLOOR TOM", 18, 19), addGroup ("PERCUSSION", { 5, 6, 7, 8, 9, 20, 21, 22 }) };
+        for (auto& g : c1)
+            g.on = ! drumsFull;
         auto c3 = cymbalListGroups (-1);
         for (auto& g : c3)
         {
@@ -4602,11 +4707,12 @@ public:
                 it.id += 1000;
         }
         int x = 0, h = 0;
-        for (auto* col : { &c1, &c2, &c3 })
+        for (auto* col : { &c1, &c3 })
         {
-            const int w = col == &c3 ? kCymbalListWidth : (col == &c1 ? 262 : 236);
-            auto l = std::make_unique<GroupedList> (a, *col, -1, w);
-            l->onChoose = [this] (int id) { if (onChoose) onChoose (id); };
+            const int w = col == &c3 ? kCymbalListWidth : 262;
+            auto items = std::make_unique<GroupedList> (a, *col, -1, w);
+            items->onChoose = [this] (int id) { if (onChoose) onChoose (id); };
+            auto l = scrollList (std::move (items), top);
             l->setTopLeftPosition (x, 0);
             h = std::max (h, l->getHeight());
             x += w + 8;
@@ -4618,7 +4724,7 @@ public:
     std::function<void (int)> onChoose;
 
 private:
-    std::vector<std::unique_ptr<GroupedList>> lists;
+    std::vector<std::unique_ptr<ScrollList>> lists;
 };
 
 // ---- Content: the edit mode
@@ -5137,7 +5243,7 @@ void Content::openAddMenu()
     int freeCymbal = 0;
     for (int k = 0; k < kNumKitCymbals; ++k)
         freeCymbal += ! (processor.isKitCymbalOn (k) && processor.getKitCymbalPreset (k) >= 0 && wire::positionOfKitCymbal (k) >= 0) ? 1 : 0;
-    auto panel = std::make_unique<AddPanel> (assets, processor.drumCount() >= kMaxDrums, freeCymbal == 0);
+    auto panel = std::make_unique<AddPanel> (assets, processor.drumCount() >= kMaxDrums, freeCymbal == 0, kEditAdd.getY());
     panel->onChoose = [this] (int id) {
         closePopup();
         if (id >= 1000)
@@ -5232,7 +5338,8 @@ void Content::openEditSelMenu()
     {
         groups = cymbalListGroups (-1);
         current = processor.getKitCymbalPreset (kitShownCymbal);
-        // MULTI (Kris, 2026-12-13): a stack takes a ride's or a crash's place, never the hats'
+        // MULTI (Kris, 2026-12-13): a stack takes a ride's or a crash's place, never the hats'; a china or a splash
+        // likewise (Kris, 2026-12-16)
         for (size_t t = 0; t < groups.size(); ++t)
             groups[t].on = cymbalCanReplace (cymbalType (current), (CymbalType) t);
     }
@@ -5243,8 +5350,7 @@ void Content::openEditSelMenu()
             return;
         groups = kindGroups (current);
     }
-    auto list = std::make_unique<GroupedList> (assets, groups, current, kEditSel.getWidth());
-    list->onChoose = [this] (int id) {
+    const auto chosen = [this] (int id) {
         closePopup();
         if (kitShownCymbal >= 0)
         {
@@ -5255,9 +5361,12 @@ void Content::openEditSelMenu()
             replaceWithEntry (id);
         refreshEdit();
     };
-    const int h = list->getHeight();
+    auto items = std::make_unique<GroupedList> (assets, groups, current, kEditSel.getWidth());
+    items->onChoose = chosen;
+    auto popup = scrollList (std::move (items), kEditSel.getBottom() + 2);   // scrolls past kListBottom (2026-12-16)
+    const int w = popup->getWidth(), h = popup->getHeight();
     editSelBox->setOpen (true);
-    showPopup (std::move (list), { kEditSel.getX(), kEditSel.getBottom() + 2, kEditSel.getWidth(), h }, [this] { editSelBox->setOpen (false); });
+    showPopup (std::move (popup), { kEditSel.getX(), kEditSel.getBottom() + 2, w, h }, [this] { editSelBox->setOpen (false); });
 }
 
 // The selected drum as another entry of its kind: its type (its place, MIDI and name kept), its Size switch.

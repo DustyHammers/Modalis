@@ -40,7 +40,10 @@ struct KitCymbalInfo
 // not in the default kit (Kris, 2026-12-13: the kit builder's MULTI)
 // The two CHIME STACKS (Cymbalis #116, 2026-12-14: 9" 6" and 10" 7") the eleventh and twelfth, MULTI too, not in the
 // default kit (Kris, 2026-12-14).
-static_assert(cymbalis::kNumPresets == 12, "the default kit: Cymbalis's first nine presets; PRIMAL STACK and the two CHIME STACKS after");
+// The three SPLASHES (Cymbalis #118: 10", 8", 6") and 18" CHINA LOW (Cymbalis #119), 2026-12-16: the thirteenth to the
+// sixteenth, not in the default kit.
+static_assert(cymbalis::kNumPresets == 16, "the default kit: Cymbalis's first nine presets; PRIMAL STACK, the two CHIME STACKS, "
+                                           "the three SPLASHES and 18\" CHINA LOW after");
 // Only what is seen plays (Kris, 2026-12-14): kit cymbals 3, 4 and 5 have no place on the KIT page in the default
 // kit, so they are off; each keeps its preset and its notes, which + ADD gives back when that preset is added.
 constexpr std::array<KitCymbalInfo, kNumKitCymbals> kKitCymbals { {
@@ -130,21 +133,22 @@ constexpr std::array<CymbalValueInfo, 5> kCymbalValues { {
 
 // The cymbals' types (Kris, 2026-12-09): the CYMBAL tab's dropdown lists the presets of the selected
 // kit cymbal's type, under the type's name; the line under it names the type. One line per preset, by
-// its id (a preset with none is a ride): the 22" SWISH is a ride for now (whether it gets a china type
-// of its own is Kris's to decide).
-// MULTI (Kris, 2026-12-13): a preset of several cymbals on one stand (20" 13" 9" PRIMAL STACK); it can take a ride's or a
-// crash's place, never the hats'.
-enum class CymbalType { ride, crash, hiHats, multi };
+// its id (a preset with none is a ride).
+// MULTI (Kris, 2026-12-13): a preset of several cymbals on one stand (20" 13" 9" PRIMAL STACK).
+// CHINA and SPLASH (Kris, 2026-12-16): 18" CHINA LOW, with the 22" SWISH moved there from the rides; the three
+// splashes. Every type named in the singular, as the lists' headers (Kris, 2026-12-16: no plurals), in this order.
+enum class CymbalType { ride, crash, hiHats, multi, china, splash };
 struct CymbalTypeInfo
 {
-    const char* name;   // the line under the dropdown: "RIDE  ·  KIT CYMBAL 1"
-    const char* plural; // the dropdown's header
+    const char* name;   // the lists' header, and the line under the dropdown: "RIDE  ·  KIT CYMBAL 1"
 };
-constexpr std::array<CymbalTypeInfo, 4> kCymbalTypes { {
-    { "RIDE", "RIDES" },
-    { "CRASH", "CRASHES" },
-    { "HI HATS", "HI HATS" },
-    { "MULTI", "MULTI" },
+constexpr std::array<CymbalTypeInfo, 6> kCymbalTypes { {
+    { "RIDE" },
+    { "CRASH" },
+    { "HI HAT" },
+    { "MULTI" },
+    { "CHINA" },
+    { "SPLASH" },
 } };
 struct PresetTypeLine
 {
@@ -155,7 +159,7 @@ constexpr std::array<PresetTypeLine, cymbalis::kNumPresets> kPresetTypes { {
     { "nova_ride", CymbalType::ride },          // 20" MEDIUM NOVA RIDE
     { "stine_flat_ride", CymbalType::ride },    // 20" THIN FLAT RIDE
     { "hammered_thin_ride", CymbalType::ride }, // 20" PAPER-THIN RIDE
-    { "swish", CymbalType::ride },              // 22" SWISH (a ride for now)
+    { "swish", CymbalType::china },             // 22" SWISH (a china, Kris 2026-12-16)
     { "raven", CymbalType::ride },              // 22" RAVEN MEDIUM-THIN RIDE
     { "paperthin", CymbalType::ride },          // 24" EXTRA PAPER-THIN RIDE
     { "azcrash", CymbalType::crash },           // 16" THIN CRASH
@@ -164,15 +168,23 @@ constexpr std::array<PresetTypeLine, cymbalis::kNumPresets> kPresetTypes { {
     { "primal_stack", CymbalType::multi },      // 20" 13" 9" PRIMAL STACK (a china, hats and a chime on one stand)
     { "chime_stack_9_6", CymbalType::multi },   // 9" 6" CHIME STACK (two chimes, bell to bell)
     { "chime_stack_10_7", CymbalType::multi },  // 10" 7" CHIME STACK
+    { "splash_10", CymbalType::splash },        // 10" SPLASH
+    { "splash_8", CymbalType::splash },         // 8" SPLASH
+    { "splash_6", CymbalType::splash },         // 6" SPLASH
+    { "china_18_low", CymbalType::china },      // 18" CHINA LOW
 } };
 
 // A preset's type (kPresetTypes; a preset with no line there is a ride).
 inline CymbalType cymbalType(int preset);
 // The kit builder's SELECTED list (Kris, 2026-12-13): any cymbal can take another's place, but a stack (MULTI) never
-// the hats' and the hats never a stack's.
+// the hats' and the hats never a stack's; a china or a splash likewise anything's but the hats' (Kris, 2026-12-16).
+constexpr bool cymbalNeverHats(CymbalType t)
+{
+    return t == CymbalType::multi || t == CymbalType::china || t == CymbalType::splash;
+}
 constexpr bool cymbalCanReplace(CymbalType from, CymbalType to)
 {
-    return ! ((from == CymbalType::hiHats && to == CymbalType::multi) || (from == CymbalType::multi && to == CymbalType::hiHats));
+    return ! ((from == CymbalType::hiHats && cymbalNeverHats(to)) || (cymbalNeverHats(from) && to == CymbalType::hiHats));
 }
 inline CymbalType cymbalType(int preset)
 {

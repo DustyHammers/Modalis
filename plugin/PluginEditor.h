@@ -81,6 +81,8 @@ public:
     std::vector<std::pair<int, int>> cymGridCellsForTest() const { return gridCymCells; }
     void openCymGridMenuForTest (size_t box) { openCymGridMenu (box); }
     juce::Component* popupForTest() const { return popup.get(); }
+    // a scrolling list open (ScrollList): scrolled to y if y >= 0; its offset (0 when the popup does not scroll)
+    int popupScrollForTest (int y = -1);
     void setSettingsScrollForTest (int y) { setSettingsScroll (y); }
     void setEditingForTest (bool on, bool above, int side = 0) { editAbove = above; editSide = above ? 0 : side; setEditing (on); layoutEdit(); }
     void openAddMenuForTest() { openAddMenu(); }

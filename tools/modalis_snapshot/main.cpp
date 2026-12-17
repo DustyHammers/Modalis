@@ -267,6 +267,11 @@ int main (int argc, char** argv)
         shot ("roto-tuning-10.png", Content::tuningPage, r10);
         shot ("roto-kit.png", Content::kitPage, r10);
         {
+            auto e = open (Content::drumPage, r10);   // the DRUM list with the three roto-toms in the kit
+            e->content().openDrumMenuForTest();
+            save (*e, dir.getChildFile ("roto-drum-list.png"));
+        }
+        {
             auto e = open (Content::kitPage, r10);
             e->content().setEditingForTest (true, false);
             e->content().openAddMenuForTest();
