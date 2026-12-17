@@ -4684,22 +4684,21 @@ private:
     juce::Point<float> start;
 };
 
-// + ADD: three columns (mockup KB_D): the bass drums, snares and percussion (the roto-toms with it since 2026-12-14);
-// the rack and floor toms; the cymbals by type. A column that would run past kListBottom scrolls (2026-12-16).
-// An id below 1000: a drum entry (addEntries); 1000 + preset: a cymbal.
+// + ADD: two columns (Kris, 2026-12-16; three in mockup KB_D): the drums, BASS DRUM, SNARE DRUM, RACK TOM, FLOOR TOM,
+// PERCUSSION (the roto-toms with it since 2026-12-14); the cymbals by type. Each scrolls past kListBottom, as the DRUM
+// page's list. An id below 1000: a drum entry (addEntries); 1000 + preset: a cymbal.
 class AddPanel final : public juce::Component
 {
 public:
     AddPanel (const Assets& a, bool drumsFull, bool cymbalsFull, int top)
     {
-        // PERCUSSION: the octobans, the gong drum and the roto-toms (Kris, 2026-12-14)
-        std::vector<GroupedList::Group> c1 { addGroup ("BASS DRUM", 0, 1), snareGroup(), addGroup ("PERCUSSION", { 5, 6, 7, 8, 9, 20, 21, 22 }) };
-        // FLOOR TOMS: the 16" and 18" only (Kris, 2026-12-11); the 12", 13" and 14" in a floor tom's place come by
-        // replacing a floor tom (SELECTED's list), taking its position
-        std::vector<GroupedList::Group> c2 { addGroup ("RACK TOM", 10, 14), addGroup ("FLOOR TOM", 18, 19) };
-        for (auto* col : { &c1, &c2 })
-            for (auto& g : *col)
-                g.on = ! drumsFull;
+        // FLOOR TOM: the 16" and 18" only (Kris, 2026-12-11); the 12", 13" and 14" in a floor tom's place come by
+        // replacing a floor tom (SELECTED's list), taking its position. PERCUSSION: the octobans, the gong drum and the
+        // roto-toms (Kris, 2026-12-14). The toms below the snares (Kris, 2026-12-16)
+        std::vector<GroupedList::Group> c1 { addGroup ("BASS DRUM", 0, 1), snareGroup(), addGroup ("RACK TOM", 10, 14),
+                                             addGroup ("FLOOR TOM", 18, 19), addGroup ("PERCUSSION", { 5, 6, 7, 8, 9, 20, 21, 22 }) };
+        for (auto& g : c1)
+            g.on = ! drumsFull;
         auto c3 = cymbalListGroups (-1);
         for (auto& g : c3)
         {
@@ -4708,9 +4707,9 @@ public:
                 it.id += 1000;
         }
         int x = 0, h = 0;
-        for (auto* col : { &c1, &c2, &c3 })
+        for (auto* col : { &c1, &c3 })
         {
-            const int w = col == &c3 ? kCymbalListWidth : (col == &c1 ? 262 : 236);
+            const int w = col == &c3 ? kCymbalListWidth : 262;
             auto items = std::make_unique<GroupedList> (a, *col, -1, w);
             items->onChoose = [this] (int id) { if (onChoose) onChoose (id); };
             auto l = scrollList (std::move (items), top);

@@ -2478,6 +2478,20 @@ void kitCymbalChecks()
         Host g(44100, 256);
         const bool loaded = g.p->loadKitJson(json);
         check(loaded && g.p->drumPose(sn).y == kKitYMin, "the kit area: a kit file with a piece behind it loads with that piece on its edge (the plan's bottom edge)");
+        // + ADD (Kris, 2026-12-16): two columns, the drums (262 wide: BASS DRUM, SNARE DRUM, RACK TOM, FLOOR TOM, PERCUSSION,
+        // 823 tall) and the cymbals (348 wide, 691 tall), each cut at y 960 and scrolling, as the DRUM page's list
+        {
+            Host ad(44100, 256);
+            ad.p->setEditorPage(Content::kitPage);
+            std::unique_ptr<TympanisEditor> ae(dynamic_cast<TympanisEditor*>(ad.p->createEditor()));
+            auto& ac = ae->content();
+            ac.refresh();
+            ac.setEditingForTest(true, false);
+            ac.openAddMenuForTest();
+            auto* panel = ac.popupForTest();
+            check(panel != nullptr && panel->getBounds() == juce::Rectangle<int>(330, 376, 262 + 8 + 348, 960 - 376) && panel->getNumChildComponents() == 2,
+                  "+ ADD: two columns, the drums and the cymbals, both to y 960 and scrolling (" + (panel != nullptr ? panel->getBounds().toString() : juce::String("not open")) + ")");
+        }
         // dragging the whole kit toward the throne in the edit mode: it stops as one when the first piece reaches the edge
         Host d(44100, 256);
         d.p->setEditorPage(Content::kitPage);
