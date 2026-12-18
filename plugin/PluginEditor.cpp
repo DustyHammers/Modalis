@@ -2208,7 +2208,12 @@ Content::Content (TympanisProcessor& p)
 
 Content::~Content()
 {
-    closePopup();
+    // an open popup goes now, with the editor: closePopup() leaves it to the message loop, which would delete it after the
+    // editor (and maybe the plugin) is gone, and never in a tool without a message loop, where its scroll bars' timers then
+    // outlived JUCE (ThreadSanitizer, 2026-12-17)
+    popupClosed = nullptr;
+    popup.reset();
+    popupLayer.reset();
     removeMouseListener (this);
     for (auto& k : knobs)
         k->removeListener (this);
