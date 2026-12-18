@@ -1213,6 +1213,10 @@ int main (int argc, char** argv)
                     save (*c, dir.getChildFile (juce::String ("cymbal-") + cymbalis::kPresets[(size_t) pr].id + ".png"));
                     if (k == 0 || k == 6 || k == 8)
                     {
+                        // the VELOCITY MAP window open (Cymbalis's, Cymbalis #123): a ride, a crash, the hats
+                        c->content().setCymbalMapOpen (true);
+                        save (*c, dir.getChildFile (juce::String ("cymbal-") + cymbalis::kPresets[(size_t) pr].id + "-velmap.png"));
+                        c->content().setCymbalMapOpen (false);
                         c->content().openCymbalMenuForTest();
                         save (*c, dir.getChildFile (juce::String ("cymbal-") + cymbalis::kPresets[(size_t) pr].id + "-list.png"));
                     }

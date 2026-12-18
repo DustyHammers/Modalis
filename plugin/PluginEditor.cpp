@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "ui/CymbalTab.h"
+#include "VelocityMapWindow.h" // Cymbalis's (shared/cymbal_ui)
 
 #include <cmath>
 #include <iterator>
@@ -44,6 +45,9 @@ constexpr float kPopupSpacing = 2.5f;
 // the spec line at 452, the buttons at 490 and 540). The tuning view's small drum under them: WireView.cpp.
 const juce::Rectangle<int> kDrumBox (36, 342, 277, 62);
 const juce::Rectangle<int> kTuneButton (36, 495, 277, 38), kVelMapButton (36, 573, 277, 38);
+// The CYMBAL tab's VELOCITY MAP window: Cymbalis's window in Cymbalis's place (its kMapWindow), over the cymbal, which the
+// shared page's cymbal area shares with Cymbalis's editor
+const juce::Rectangle<int> kCymbalMapWindow (466, 104, 700, 636);
 constexpr float kDrumLabelY = 290.0f, kSpecLineY = 444.0f;     // their ink tops
 constexpr float kLeftColumnMidX = 36.0f + 277.0f * 0.5f;       // the box's middle
 // The TUNING page's left column (Kris, 2026-11-27): the DRUM box (with its label), the spec line and
@@ -2105,15 +2109,21 @@ Content::Content (TympanisProcessor& p)
         cp.pedal().setBounds (kCymbalPedalArea);
         addChildComponent (cp.pedal());
     }
-    // the CYMBAL box in the DRUM box's place, VELOCITY MAP  > in TUNING  >'s (a placeholder until
-    // the cymbals' velocity map: it does nothing)
+    // the CYMBAL box in the DRUM box's place, VELOCITY MAP  > in TUNING  >'s: it opens Cymbalis's VELOCITY MAP window for
+    // the selected kit cymbal's preset over the cymbal, as Cymbalis's button does (Cymbalis #123; Kris, 2026-12-17)
     cymbalBox = std::make_unique<DropdownBox> (assets, juce::Point<float> { 245.0f, 27.0f }, DropdownBox::Align::centre);
     cymbalBox->setBounds (kDrumBox);
     cymbalBox->onClick = [this] { openCymbalMenu(); };
     addChildComponent (*cymbalBox);
     cymbalVelMapButton = std::make_unique<FooterButton> (assets, "VELOCITY MAP  >");
     cymbalVelMapButton->setBounds (kTuneButton);
+    cymbalVelMapButton->onClick = [this] { setCymbalMapOpen (! cymbalMapIsOpen); };
     addChildComponent (*cymbalVelMapButton);
+    cymbalMapWindow = std::make_unique<cymbalis::ui::VelocityMapWindow> (cymbalTab->model(), cymbalTab->pageFonts());
+    cymbalMapWindow->setBounds (kCymbalMapWindow);
+    cymbalMapWindow->onClose = [this] { setCymbalMapOpen (false); };
+    addChildComponent (*cymbalMapWindow);
+    cymbalTab->onHit = [this] (const cymbalis::HitEvent& e) { cymbalMapWindow->showHit (e); }; // lit where it played
 
     buildTitle();
     if (assets.logoTypeface != nullptr)
@@ -2248,6 +2258,12 @@ void Content::showPage (int pg, bool repaintAll)
     cymbalTab->setShown (cymP); // shown again: the cymbal at rest, the pedal at its opening now
     cymbalBox->setVisible (cymP);
     cymbalVelMapButton->setVisible (cymP);
+    if (! cymP)
+        cymbalMapIsOpen = false; // the window closes with its page, as the drum's
+    cymbalTab->page().setCymbalCovered (cymP && cymbalMapIsOpen);
+    cymbalMapWindow->setVisible (cymP && cymbalMapIsOpen);
+    cymbalVelMapButton->setText (cymbalMapIsOpen ? "VELOCITY MAP  <" : "VELOCITY MAP  >");
+    cymbalVelMapButton->setLit (cymbalMapIsOpen);
     shownCymbalPreset = -2;
     drumBox->setVisible (drumP || tuneP);
     drumBox->setBounds (kDrumBox);
@@ -2295,6 +2311,14 @@ void Content::setVelocityMapOpen (bool open)
     showPage (velMapOpen ? drumPage : page);
 }
 
+void Content::setCymbalMapOpen (bool open)
+{
+    cymbalMapIsOpen = open && page == cymbalPage;
+    if (cymbalMapIsOpen)
+        cymbalMapWindow->refreshFromModel();
+    showPage (page);
+}
+
 void Content::setFinish (int f)
 {
     f = juce::jlimit (0, 3, f);
@@ -2315,6 +2339,8 @@ void Content::selectKitCymbal (int k)
         cymbalTab->setKitCymbal (processor.selectedKitCymbal());
         shownCymbalPreset = -2;
         shownChannel = -1;
+        if (cymbalMapIsOpen)
+            cymbalMapWindow->refreshFromModel(); // another kit cymbal's map (its preset may be the same)
     }
 }
 
