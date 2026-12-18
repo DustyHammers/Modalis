@@ -1978,7 +1978,7 @@ void TympanisProcessor::applyStateTree(const juce::ValueTree& root)
 // The kit cymbals in the session: a KitCymbals element beside the drums' MidiMap, with a Cymbal
 // element per kit cymbal: its key, on, then its settings exactly as Cymbalis saves its own on its
 // session's Session element (cymbalis::session::toAttributes: preset, midiChannel, pedalCc, note_...,
-// stick_..., chain_<id> when on; the tuning aside: each preset plays its bake's), the preset left out
+// stick_..., chain_<id> when on, velmap_<id> when not standard; the tuning aside: each preset plays its bake's), the preset left out
 // when the kit cymbal has none, then its five values under Cymbalis's parameter IDs.
 void TympanisProcessor::writeKitCymbals(juce::ValueTree& root) const
 {
@@ -2041,6 +2041,8 @@ void TympanisProcessor::readKitCymbals(const juce::ValueTree& root)
                     nm.setSlotStick(p, r, s.sticks[(size_t) p][(size_t) r] == cymbalis::Stick::tip ? cymbalis::Stick::tip : cymbalis::Stick::shoulder);
         for (int p = 0; p < cymbalis::kNumPresets; ++p)
             if (c.instrument->presetHasChain(p)) c.instrument->setChainOn(p, s.chainOn[(size_t) p]);
+        // each preset's VELOCITY MAP (velmap_<id>; none saved: the standard map), as cymbalis::session::apply sets them
+        for (int p = 0; p < cymbalis::kNumPresets; ++p) c.instrument->setVelocityMap(p, s.velocityMaps[(size_t) p]);
         setKitCymbalPreset((int) k, t.hasProperty("preset") ? s.preset : -1);
         for (size_t v = 0; v < kCymbalValues.size(); ++v)
             setKitCymbalValue((int) k, (CymbalValue) v, (float) t.getProperty(kCymbalValues[v].key, kCymbalValues[v].def));

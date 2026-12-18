@@ -167,6 +167,8 @@ void CymbalTab::addHit (const cymbalis::HitEvent& e)
         hits.push_back (e);
         ++taken;
     }
+    if (onHit)
+        onHit (e);
 }
 
 bool CymbalTab::popHit (cymbalis::HitEvent& e)

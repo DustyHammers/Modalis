@@ -16,6 +16,11 @@
 #include <memory>
 #include <vector>
 
+namespace cymbalis::ui
+{
+class VelocityMapWindow; // Cymbalis's (shared/cymbal_ui), the CYMBAL tab's VELOCITY MAP
+}
+
 namespace tympanis::ui
 {
 
@@ -86,6 +91,9 @@ public:
     void setEditingForTest (bool on, bool above, int side = 0) { editAbove = above; editSide = above ? 0 : side; setEditing (on); layoutEdit(); }
     void openAddMenuForTest() { openAddMenu(); }
     void openFinishMenuForTest() { openFinishMenu(); }
+    // The CYMBAL tab's VELOCITY MAP window (Cymbalis's), for the selected kit cymbal: open or closed (on the CYMBAL tab only).
+    void setCymbalMapOpen (bool open);
+    bool cymbalMapOpen() const noexcept { return cymbalMapIsOpen; }
     void openEditSelMenuForTest() { openEditSelMenu(); }
     void editDragForTest (double dx, double dy, double dz, double dt, double df = 0, double ds = 0) { editDragStart(); editDrag (dx, dy, dz, dt, df, ds); }
     void selectHatPedalForTest (int k) { selectHatPedal (k); }
@@ -311,10 +319,12 @@ private:
 
     // CYMBAL page: Cymbalis's cymbal page for the selected kit cymbal (its groups placed here), the
     // CYMBAL box (the kit cymbal's preset; its list: the presets of its type), the line under it and
-    // VELOCITY MAP  > (a placeholder until the cymbals' velocity map)
+    // VELOCITY MAP  >, which opens Cymbalis's VELOCITY MAP window over the cymbal
     std::unique_ptr<CymbalTab> cymbalTab;
     std::unique_ptr<DropdownBox> cymbalBox;
     std::unique_ptr<FooterButton> cymbalVelMapButton;
+    std::unique_ptr<cymbalis::ui::VelocityMapWindow> cymbalMapWindow;
+    bool cymbalMapIsOpen = false;
     int shownCymbalPreset = -2;
     int kitHitCymbal = -1; // the KIT page: the kit cymbal last played since the last refresh()
     // The KIT page's SELECTED: the kit cymbal last played or clicked there (-1: the drum), and the

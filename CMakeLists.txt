@@ -135,7 +135,7 @@ target_link_libraries(CymbalisPackBake
 set(MODALIS_CYMBAL_PRESETS nova_ride stine_flat_ride hammered_thin_ride swish raven paperthin azcrash crash18 hihat
     primal_stack_china primal_stack_hats primal_stack_chime
     chime_stack_9_6_chime_9 chime_stack_9_6_chime_6 chime_stack_10_7_chime_10 chime_stack_10_7_chime_7
-    splash_10 splash_8 splash_6 china_18_low)
+    splash_10 splash_8 splash_6 china_18_low thin_dark_crash_18)
 foreach(preset ${MODALIS_CYMBAL_PRESETS})
     if(preset IN_LIST MODALIS_BAKE_KEYS)
         message(FATAL_ERROR "Cymbalis preset ${preset} has a drum's packed name (${preset}.bake.pack)")

@@ -41,9 +41,10 @@ struct KitCymbalInfo
 // The two CHIME STACKS (Cymbalis #116, 2026-12-14: 9" 6" and 10" 7") the eleventh and twelfth, MULTI too, not in the
 // default kit (Kris, 2026-12-14).
 // The three SPLASHES (Cymbalis #118: 10", 8", 6") and 18" CHINA LOW (Cymbalis #119), 2026-12-16: the thirteenth to the
-// sixteenth, not in the default kit.
-static_assert(cymbalis::kNumPresets == 16, "the default kit: Cymbalis's first nine presets; PRIMAL STACK, the two CHIME STACKS, "
-                                           "the three SPLASHES and 18\" CHINA LOW after");
+// sixteenth, not in the default kit. 18" THIN DARK CRASH (Cymbalis #120), 2026-12-17: the seventeenth, a crash, not in
+// the default kit.
+static_assert(cymbalis::kNumPresets == 17, "the default kit: Cymbalis's first nine presets; PRIMAL STACK, the two CHIME STACKS, "
+                                           "the three SPLASHES, 18\" CHINA LOW and 18\" THIN DARK CRASH after");
 // Only what is seen plays (Kris, 2026-12-14): kit cymbals 3, 4 and 5 have no place on the KIT page in the default
 // kit, so they are off; each keeps its preset and its notes, which + ADD gives back when that preset is added.
 constexpr std::array<KitCymbalInfo, kNumKitCymbals> kKitCymbals { {
@@ -172,6 +173,7 @@ constexpr std::array<PresetTypeLine, cymbalis::kNumPresets> kPresetTypes { {
     { "splash_8", CymbalType::splash },         // 8" SPLASH
     { "splash_6", CymbalType::splash },         // 6" SPLASH
     { "china_18_low", CymbalType::china },      // 18" CHINA LOW
+    { "thin_dark_crash_18", CymbalType::crash }, // 18" THIN DARK CRASH
 } };
 
 // A preset's type (kPresetTypes; a preset with no line there is a ride).

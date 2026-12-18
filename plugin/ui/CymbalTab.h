@@ -39,6 +39,10 @@ public:
     // A hit of the kit cymbal shown (the editor routes the processor's cymbal hits here): kept until
     // the page reads it, at most HitFifo::capacity (a full queue drops the new one).
     void addHit (const cymbalis::HitEvent& e);
+    // Each hit addHit takes, as it comes (the VELOCITY MAP window lights it).
+    std::function<void (const cymbalis::HitEvent&)> onHit;
+    // The page's fonts (Cymbalis's VELOCITY MAP window draws with them) and its model.
+    const cymbalis::ui::Fonts& pageFonts() const noexcept { return fonts; }
 
     // On the editor's timer: the knobs follow the kit cymbal's values, then the page's refresh.
     void refresh();
@@ -83,6 +87,9 @@ private:
     void showPopup (std::unique_ptr<juce::Component> popup, const juce::Component& from, juce::Rectangle<int> bounds,
                     std::function<void()> onClose) override;
     void closePopup() override { close(); }
+    cymbalis::CymbalVelocityMap velocityMap() const override { return processor.getKitCymbalVelocityMap (shown, presetIndex()); }
+    void setVelocityMap (const cymbalis::CymbalVelocityMap& m) override { processor.setKitCymbalVelocityMap (shown, presetIndex(), m); }
+    cymbalis::CymbalInstrument::StandardSwell standardSwell() const override { return processor.getKitCymbalStandardSwell (shown, presetIndex()); }
 
     void showKnobValues(); // the knobs at the kit cymbal's values now
 

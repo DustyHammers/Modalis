@@ -132,6 +132,14 @@ public:
     bool getKitCymbalPresetChain(int k, int preset) const { return cymbals[(size_t) k].instrument->chainOn(preset); }
     float getKitCymbalPedalOpenness(int k) const noexcept { return cymbals[(size_t) k].instrument->pedalOpenness(); }
     float getKitCymbalChainEnvelope(int k) const noexcept { return cymbals[(size_t) k].instrument->chainEnvelope(); }
+    // A kit cymbal's VELOCITY MAP for a preset (Cymbalis's, kept by its instrument, saved with its settings), and the
+    // preset's tuned EDGE SWELL (the map window's standard swell lane). Message thread.
+    cymbalis::CymbalVelocityMap getKitCymbalVelocityMap(int k, int preset) const { return cymbals[(size_t) k].instrument->velocityMap(preset); }
+    void setKitCymbalVelocityMap(int k, int preset, const cymbalis::CymbalVelocityMap& m) { cymbals[(size_t) k].instrument->setVelocityMap(preset, m); }
+    cymbalis::CymbalInstrument::StandardSwell getKitCymbalStandardSwell(int k, int preset) const noexcept
+    {
+        return cymbals[(size_t) k].instrument->standardSwell(preset);
+    }
 
     // Hits for the editor from the kit cymbals: one event per strike, the kit cymbal and what its
     // instrument reports (cymbalis::HitEvent: the row, its stick, a rim strike, the place struck after
