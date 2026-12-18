@@ -150,7 +150,7 @@ jobs:
       # The kit cymbals' loader thread against the audio thread (switching kit cymbals off and on while
       # they ring, presets changing), and the KIT page's drawing threads (the moving drums and cymbals
       # drawn at once): the cymbal checks and the KIT page's cymbal checks built with ThreadSanitizer,
-      # arm64 only. On request only (full tests).
+      # arm64 only. On request only (full tests). JUCE's own shutdown race is suppressed (tools/tsan_suppressions.txt).
       - name: ThreadSanitizer (kit cymbals' loader and audio thread; the KIT page's drawing threads)
         if: github.event_name == 'workflow_dispatch' && inputs.full_tests
         run: |
@@ -162,8 +162,8 @@ jobs:
             -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=OFF
           cmake --build build-tsan --target ModalisHostTest --parallel
           TSAN=$(find build-tsan/ModalisHostTest_artefacts -type f -perm -u+x -name 'ModalisHostTest' | head -1)
-          TSAN_OPTIONS="halt_on_error=1" "$TSAN" checks --cymbals
-          TSAN_OPTIONS="halt_on_error=1" "$TSAN" checks --kit-cymbals
+          TSAN_OPTIONS="halt_on_error=1 suppressions=${GITHUB_WORKSPACE}/tools/tsan_suppressions.txt" "$TSAN" checks --cymbals
+          TSAN_OPTIONS="halt_on_error=1 suppressions=${GITHUB_WORKSPACE}/tools/tsan_suppressions.txt" "$TSAN" checks --kit-cymbals
 
       # How long the editor's wireframes take to draw on this machine (tools/modalis_snapshot).
       # Only the timings are kept: the pictures stay on the runner. On request only (full tests).
