@@ -1,0 +1,8 @@
+# ThreadSanitizer suppressions for the Mac host-test run (CI, full tests).
+#
+# JUCE's own shutdown, after every check has run: ScopedJuceInitialiser_GUI stops JUCE's timer
+# thread (Thread::stopThread waits by polling with sleeps, which ThreadSanitizer does not count as a
+# join) and then MessageManager::deleteInstance clears juce::appDelegate, which the timer thread
+# read before it stopped. ThreadSanitizer reports this "as if synchronized via sleep". JUCE code
+# only, at exit; seen 2026-12-17 (Modalis #111's full tests) after all the checks had passed.
+race:juce::MessageManager::deleteInstance
