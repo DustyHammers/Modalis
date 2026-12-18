@@ -1,5 +1,7 @@
 #pragma once
 
+#include <optional>
+
 // The wireframe drums on the editor's pages (docs/UI.md): drawn in software (DrumModel,
 // WireRaster) into an image the size of the view in physical pixels, then shown 1:1. The
 // still part (shells, hardware, heads at rest, the bloom, over the background) is drawn once per
@@ -71,6 +73,11 @@ public:
 
     // The shells' finish (the SETTINGS page); a change redraws the still drawing.
     void setFinish (wire::Finish f);
+    // What shows behind the view when it is not on the page itself (the edit mode's FINISH panel): a flat
+    // colour in place of the editor's background at the view's place. Its lines are judged against what
+    // is really behind them; against the page's light spot instead, the darker finishes' lines were lost
+    // (Kris, 2026-12-17). Call before the view is first drawn.
+    void setBackdrop (juce::Colour c);
     wire::Finish currentFinish() const noexcept { return finish; }
 
     // Each drum's shell, inches deeper than drawn by default (Size on Toms 1-4; KitMap.h order).
@@ -306,6 +313,7 @@ private:
     const Mode mode;
     const juce::Rectangle<int> designArea;
     const bool placed = false;
+    std::optional<juce::Colour> backdrop;
     wire::Finish finish = wire::Finish::green;
     int shownDrum = 8;
     bool editCamera = false;

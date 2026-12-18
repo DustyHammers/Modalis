@@ -4365,6 +4365,20 @@ int runChecks()
                       && te->content().wireView(Content::kitPage)->currentFinish() == tympanis::ui::wire::Finish::natural
                       && te->content().wireView(Content::tuningPage)->currentFinish() == tympanis::ui::wire::Finish::natural,
                   "the editor opens with the saved finish on every page");
+            // the edit mode's FINISH (Kris, 2026-12-17): the four finishes as tiles, 240 x 214, beside + ADD; a click chooses
+            {
+                te->content().showPage(Content::kitPage);
+                te->content().setEditingForTest(true, false);
+                te->content().openFinishMenuForTest();
+                auto* fp = te->content().popupForTest();
+                const bool shape = fp != nullptr && fp->getBounds() == juce::Rectangle<int>(330, 376, 12 + 4 * 240 + 3 * 20 + 12, 238);
+                if (fp != nullptr)
+                    clickAt(te->content(), { 330 + 12 + 3 * 260 + 120, 376 + 12 + 200 });   // VIOLET SHADE's name
+                check(shape && d.p->drumFinish() == 3 && te->content().popupForTest() == nullptr,
+                      "the edit mode's FINISH: four tiles beside + ADD (330,376, 1044 x 238); a click chooses the finish and closes");
+                te->content().setEditingForTest(false, false);
+                te->content().showPage(Content::settingsPage);
+            }
             te->content().setFinish(2);
             check(d.p->drumFinish() == 2 && te->content().wireView(Content::kitPage)->currentFinish() == tympanis::ui::wire::Finish::fade,
                   "choosing Brown Fade on SETTINGS sets it for the session and the drawings");

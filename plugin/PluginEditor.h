@@ -85,6 +85,7 @@ public:
     void setSettingsScrollForTest (int y) { setSettingsScroll (y); }
     void setEditingForTest (bool on, bool above, int side = 0) { editAbove = above; editSide = above ? 0 : side; setEditing (on); layoutEdit(); }
     void openAddMenuForTest() { openAddMenu(); }
+    void openFinishMenuForTest() { openFinishMenu(); }
     void openEditSelMenuForTest() { openEditSelMenu(); }
     void editDragForTest (double dx, double dy, double dz, double dt, double df = 0, double ds = 0) { editDragStart(); editDrag (dx, dy, dz, dt, df, ds); }
     void selectHatPedalForTest (int k) { selectHatPedal (k); }
@@ -202,8 +203,6 @@ private:
 
     // SETTINGS page: the two finishes, each a box with Tom 3 drawn in it; a click chooses
     int finish = 0;
-    std::array<std::unique_ptr<FinishButton>, 4> finishButtons;
-    std::array<std::unique_ptr<WireView>, 4> finishViews;
     // SETTINGS page: the MIDI MAP: a note box per row in a grid (drums down, articulations
     // across), the PRESET box and SAVE AS... (Kris, 2026-11-26, mockups approved)
     std::vector<std::unique_ptr<NoteBox>> gridBoxes;
@@ -254,7 +253,7 @@ private:
     // The kit builder's edit mode (the KIT page; mockups KB_A .. KB_D, approved 2026-12-10)
     bool editing = false, editAbove = false;
     int editSide = 0;   // the side views: -1 LEFT, +1 RIGHT, 0 BEHIND (or ABOVE)
-    std::unique_ptr<FooterButton> editKitButton, doneButton, behindButton, aboveButton, leftButton, rightButton, addButton, deleteButton, duplicateButton,
+    std::unique_ptr<FooterButton> editKitButton, doneButton, behindButton, aboveButton, leftButton, rightButton, addButton, finishButton, deleteButton, duplicateButton,
         saveKitButton, loadKitButton;
     std::unique_ptr<DropdownBox> editSelBox;
     std::array<std::unique_ptr<PoseBox>, 7> poseBoxes;   // the pose, then DRAWN SIZE
@@ -295,6 +294,7 @@ private:
     EditTarget targetOf (Sel s) const;
     int addCymbalAt (int preset, const tympanis::Pose& p);
     void openAddMenu();
+    void openFinishMenu();
     void addDrumEntry (int id);
     void addCymbal (int preset);
     void openEditSelMenu();
