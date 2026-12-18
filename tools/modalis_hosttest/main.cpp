@@ -2134,14 +2134,28 @@ void cymbalTabChecks()
         const bool names = kCymbalTypes.size() == 6 && juce::String(kCymbalTypes[0].name) == "RIDE" && juce::String(kCymbalTypes[1].name) == "CRASH"
                            && juce::String(kCymbalTypes[2].name) == "HI HAT" && juce::String(kCymbalTypes[3].name) == "MULTI"
                            && juce::String(kCymbalTypes[4].name) == "CHINA" && juce::String(kCymbalTypes[5].name) == "SPLASH";
-        check(names && nOf[0] == 5 && nOf[1] == 2 && nOf[2] == 1 && nOf[3] == 3 && nOf[4] == 2 && nOf[5] == 3
+        check(names && nOf[0] == 5 && nOf[1] == 3 && nOf[2] == 1 && nOf[3] == 3 && nOf[4] == 2 && nOf[5] == 3
                   && cymbalType(kSwish) == CymbalType::china && cymbalType(cymbalPresetIndex("china_18_low")) == CymbalType::china
                   && cymbalType(cymbalPresetIndex("splash_10")) == CymbalType::splash && cymbalType(cymbalPresetIndex("splash_8")) == CymbalType::splash
                   && cymbalType(cymbalPresetIndex("splash_6")) == CymbalType::splash
                   && cymbalType(cymbalPresetIndex("primal_stack")) == CymbalType::multi && cymbalType(cymbalPresetIndex("chime_stack_9_6")) == CymbalType::multi
-                  && cymbalType(cymbalPresetIndex("chime_stack_10_7")) == CymbalType::multi && listH == 691 && shownH == 554,
-              "the types, in the singular (Kris, 2026-12-16): RIDE five, CRASH two, HI HAT one, MULTI three (PRIMAL STACK and the two "
-              "CHIME STACKS), CHINA two (the SWISH and 18\" CHINA LOW), SPLASH three; the list 691 tall, shown to y 960 and scrolling");
+                  && cymbalType(cymbalPresetIndex("chime_stack_10_7")) == CymbalType::multi
+                  && cymbalType(cymbalPresetIndex("thin_dark_crash_18")) == CymbalType::crash && listH == 723 && shownH == 554,
+              "the types, in the singular (Kris, 2026-12-16): RIDE five, CRASH three (18\" THIN DARK CRASH since Cymbalis #120), HI HAT one, MULTI three (PRIMAL STACK and the two "
+              "CHIME STACKS), CHINA two (the SWISH and 18\" CHINA LOW), SPLASH three; the list 723 tall, shown to y 960 and scrolling");
+        // every preset has its own type line, the type Cymbalis gives it (its categories, Cymbalis #122), by the same name: a
+        // preset added in Cymbalis without its line here fails this at the pin move
+        {
+            bool lines = true, same = true;
+            for (int q = 0; q < cymbalis::kNumPresets; ++q)
+            {
+                lines = lines && kPresetTypes[(size_t) q].preset != nullptr
+                        && std::string_view(kPresetTypes[(size_t) q].preset) == cymbalis::kPresets[(size_t) q].id;
+                same = same && (int) cymbalType(q) == (int) cymbalis::presetCategory(q)
+                       && juce::String(kCymbalTypes[(size_t) cymbalType(q)].name) == cymbalis::categoryName(cymbalis::presetCategory(q));
+            }
+            check(lines && same, "every preset's type line in Cymbalis's preset order, its type and name as Cymbalis's category");
+        }
         // the kit builder's SELECTED list (Kris, 2026-12-13): a stack takes a ride's or a crash's place, never the hats'; a china
         // or a splash anything's but the hats' (Kris, 2026-12-16)
         {
