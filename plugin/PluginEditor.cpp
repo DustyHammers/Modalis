@@ -4605,6 +4605,7 @@ public:
             auto v = std::make_unique<WireView> (a, fa);
             v->setDrum (6);   // the default kit's Tom 3, as SETTINGS'
             v->setFinish ((wire::Finish) i);
+            v->setBackdrop (palette::popup);   // the panel behind it, not the page's light spot at (18, 18)
             v->setBounds (fa);
             addAndMakeVisible (*v);
             tiles.push_back (std::move (b));

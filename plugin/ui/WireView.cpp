@@ -1103,9 +1103,9 @@ void WireView::build (float scale)
     juce::Image bg (juce::Image::ARGB, pw, ph, true);
     {
         juce::Graphics g (bg);
-        g.fillAll (palette::background);
+        g.fillAll (backdrop.value_or (palette::background));
         g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
-        if (assets.background.isValid())
+        if (! backdrop && assets.background.isValid())
             g.drawImageTransformed (assets.background,
                                     juce::AffineTransform::translation ((float) -designArea.getX(), (float) -designArea.getY()).scaled (builtScale));
     }
@@ -1385,6 +1385,13 @@ juce::Rectangle<int> WireView::blendHead (size_t i, const HeadWork& w, bool from
         }
     }
     return b;
+}
+
+void WireView::setBackdrop (juce::Colour c)
+{
+    backdrop = c;
+    needsBuild = true;
+    repaint();
 }
 
 void WireView::drawFrame (double nowMs, Moving cymbals)
