@@ -187,6 +187,7 @@ public:
     double woodHoopsTrimDb() const;
     void setDecay(double x);
     void setGlideAmt(double x) { glideAmt_ = x; }
+    double glideAmt() const noexcept { return glideAmt_; }
     void setClickMix(double x) { clickMix_ = x; }
     void setNoiseMix(double x) { noiseMix_ = x; }
     void setVelRangeDb(double x) { velRange_ = x; }
