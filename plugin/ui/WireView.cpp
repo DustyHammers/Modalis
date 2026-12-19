@@ -790,14 +790,12 @@ void WireView::setSupersampleForTest (int n) noexcept
     supersampleForTest = std::max (0, n);
 }
 
-// The drums' antialiasing (drawDrumLines, drawHead): the KIT page only, where their lines fall closer
-// than a pixel (the DRUM and TUNING pages' single drum is drawn large: its spokes thinned at the centre
-// are enough, and a frame there costs 3-6 x as much supersampled); at most 2 x (3 x costs twice the
-// time for no difference seen).
+// The drums' antialiasing (drawDrumLines, drawHead): on every page. The KIT page's from 2026-12-11, where
+// their lines fall closer than a pixel; the DRUM and TUNING pages' since 2026-12-19 (Kris: the large drum's
+// hoops and head showed jagged steps; a DRUM page frame about 2 x the time). At most 2 x (3 x costs twice
+// the time for no difference seen).
 int WireView::drumSupersample() const noexcept
 {
-    if (mode != Mode::kit)
-        return 1;
     return std::min (2, kitSupersample (builtScale));
 }
 
