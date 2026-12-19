@@ -340,6 +340,14 @@ void TympanisProcessor::bindSlot(size_t d)
 }
 
 // The engine kit's fixed settings for the kit's drums (each drum's engine drums by its info).
+// The toms' glide amounts (Kris, 2026-12-18): their models' tension glide times this; 1 for every other drum.
+static double kTomGlide(std::string_view key) noexcept
+{
+    if (key == "tom4" || key == "tom5") return 0.5;
+    if (key == "tom6") return 0.25;
+    return 1.0;
+}
+
 void TympanisProcessor::configureKit(Kit& kk)
 {
     kk.setWireTone(true);   // the wires coloured by the drum that rattles them (render 99 E)
@@ -391,6 +399,11 @@ void TympanisProcessor::configureKit(Kit& kk)
         //    on a head hit) at most 0.4 s;
         //  - its second rim shot layer, recorded an octave's tilt brighter than the rest, evened
         //    to its neighbours' balance (400-800 Hz +7.5 dB, 800-1300 Hz -5 dB; the same level)
+        // less tension glide on the big toms (Kris, 2026-12-18, renders glide_* B and C): a hit's pitch swung too far.
+        // Tom 4 (14") and Floor Tom 1 (16") at half their models' glide (velocity 127: 2.7 -> 1.4 and 2.9 -> 1.5
+        // semitones above where it settles), Floor Tom 2 (18") at a quarter (3.1 -> 0.8); Tune still moves it (t^-4)
+        if (const double g = kTomGlide(typeKey(info)); g != 1.0)
+            kk.drum(info.engine).setGlideAmt(g);
         if (typeKey(info) == "snarepic")
         {
             Drum& pd = kk.drum(info.engine);

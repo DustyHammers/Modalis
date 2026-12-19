@@ -3480,6 +3480,22 @@ int runChecks()
             check(rel < -45.0, juce::String("the Snare struck alone (wires ") + (wiresOn ? "on" : "off")
                                    + ") does not ring along with itself (Snare Buzz full adds " + juce::String(rel, 1) + " dB)");
         }
+        {
+            // less glide on the big toms (Kris, 2026-12-18): Tom 4 and Floor Tom 1 at half their models' glide, Floor Tom 2
+            // at a quarter; the other toms as their models
+            Host gl(44100, 256);
+            double g4 = -1, g5 = -1, g6 = -1, g3 = -1;
+            for (const int d : gl.p->activeDrumIndices())
+            {
+                const std::string key = gl.p->drumInfo(d).key;
+                if (key == "tom4") g4 = gl.p->drumGlideForTesting(d);
+                if (key == "tom5") g5 = gl.p->drumGlideForTesting(d);
+                if (key == "tom6") g6 = gl.p->drumGlideForTesting(d);
+                if (key == "tom3") g3 = gl.p->drumGlideForTesting(d);
+            }
+            check(g4 == 0.5 && g5 == 0.5 && g6 == 0.25 && g3 == 1.0,
+                  "the big toms' glide: Tom 4 and Floor Tom 1 at half, Floor Tom 2 at a quarter, Tom 3 as its model");
+        }
         // stray long rings evened out (Kris, 2026-11-30): the piccolo's
         // bend at loose wires, the note its tail rings on, its rim shot layers' balance
         {
@@ -4235,16 +4251,19 @@ int runChecks()
         check(peak(ys, ys.size() - 44100) < 2e-5, "silent 39 s after a hit with Shell Resonance 0.5, below -94 dBFS (" + juce::String(20 * std::log10(peak(ys, ys.size() - 44100) + 1e-30), 1) + " dBFS)");
     }
     {
-        // headroom (Kris, 2026-11-24): no row's full-velocity hit peaks above -3 dBFS at the
+        // headroom (Kris, 2026-11-24; -2.5 dBFS since 2026-12-18, the big toms with less glide, Kris: "we are going to need
+        // to do this anyways"): no row's full-velocity hit peaks above kHeadroomDb at the
         // default settings (4 hits a row, the model varies hit to hit; kRowTrims holds the 4 hot rows),
         // nor with every drum's Shell Resonance at 0.5, as heard in render 68 (kShellTrims follow it;
         // higher, as with Level up, the toms' heads can go over: Tom 1's to -1.4 dBFS at 1); the
         // piccolo's rows too (in the Snare's slot)
+        constexpr double kHeadroomDb = -2.5;
+        const double kHeadroom = std::pow(10.0, kHeadroomDb / 20.0);
         for (const float shellSet : { 0.0f, 0.5f })
         {
         double worst = 0;
         juce::String worstRow;
-        std::ostringstream over;   // the rows at -3 dBFS or over, with their peaks
+        std::ostringstream over;   // the rows at kHeadroomDb or over, with their peaks
         for (size_t r = 0; r < kRows.size(); ++r)
             for (const bool pic : { false, true })
             {
@@ -4259,7 +4278,7 @@ int runChecks()
                 const double p = std::max(peak(y), peak(h.lastRight));
                 const juce::String name = juce::String(kRows[r].name) + (pic ? " (Piccolo)" : "");
                 if (p > worst) { worst = p; worstRow = name; }
-                if (p >= std::pow(10.0, -3.0 / 20.0)) over << " " << kRows[r].id << (pic ? " piccolo " : " ") << juce::String(20 * std::log10(p), 1) << ";";
+                if (p >= kHeadroom) over << " " << kRows[r].id << (pic ? " piccolo " : " ") << juce::String(20 * std::log10(p), 1) << ";";
             }
         // the roto-toms' rows (not in the default kit: added, their notes given them)
         for (const char* type : { "roto8", "roto10", "roto12" })
@@ -4281,7 +4300,7 @@ int runChecks()
                 const juce::String name = juce::String(h.p->drumInfo(d).name) + (art == tympanis::Art::Rim ? " Rim Shot" : "");
                 if (std::getenv("MODALIS_ROTO_HITS") != nullptr) std::printf("        %s: %.2f dBFS\n", name.toRawUTF8(), 20 * std::log10(p));
                 if (p > worst) { worst = p; worstRow = name; }
-                if (p >= std::pow(10.0, -3.0 / 20.0)) over << " " << type << (art == tympanis::Art::Rim ? "_rim " : " ") << juce::String(20 * std::log10(p), 1) << ";";
+                if (p >= kHeadroom) over << " " << type << (art == tympanis::Art::Rim ? "_rim " : " ") << juce::String(20 * std::log10(p), 1) << ";";
             }
         // the copper snare's rows (added; Shell Resonance too), at Tune 0 and at the ends of its range
         for (const float tune : { 0.0f, -4.0f, 4.0f })
@@ -4306,10 +4325,10 @@ int runChecks()
                 const juce::String name = "Copper Snare" + juce::String(an) + " (Tune " + juce::String(tune, 2) + ")";
                 if (std::getenv("MODALIS_ROTO_HITS") != nullptr) std::printf("        %s: %.2f dBFS\n", name.toRawUTF8(), 20 * std::log10(p));
                 if (p > worst) { worst = p; worstRow = name; }
-                if (p >= std::pow(10.0, -3.0 / 20.0)) over << " snarecu" << an << " (" << juce::String(tune, 2) << ") " << juce::String(20 * std::log10(p), 1) << ";";
+                if (p >= kHeadroom) over << " snarecu" << an << " (" << juce::String(tune, 2) << ") " << juce::String(20 * std::log10(p), 1) << ";";
             }
-        check(worst < std::pow(10.0, -3.0 / 20.0), "headroom" + (shellSet > 0 ? ", Shell Resonance " + juce::String(shellSet, 1) : juce::String())
-              + ": every row's velocity-127 hit peaks below -3 dBFS (loudest "
+        check(worst < kHeadroom, "headroom" + (shellSet > 0 ? ", Shell Resonance " + juce::String(shellSet, 1) : juce::String())
+              + ": every row's velocity-127 hit peaks below " + juce::String(kHeadroomDb, 1) + " dBFS (loudest "
               + worstRow + ", " + juce::String(20 * std::log10(worst), 1) + " dBFS)" + (over.str().empty() ? juce::String() : ", over:" + juce::String(over.str())));
         }
         // the octobans 4 dB down at Level 0 (Kris, 2026-11-27): Level +4 dB plays them as before

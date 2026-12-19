@@ -272,6 +272,7 @@ public:
     dhpool::JobPool& renderPoolForTesting() { return renderPool; }
     // Test only: the loaded kit's data (read only), for engine-level checks.
     const tympanis::KitData* kitDataForTesting() const { return kitData.get(); }
+    double drumGlideForTesting(int d) const { return kit->drum(slots[(size_t) d].engine).glideAmt(); }
     // Test only: the cymbals' shared preset library, and a kit cymbal's instrument (its hit events,
     // which the processor never reads, and its state between blocks).
     std::shared_ptr<const cymbalis::PresetLibrary> cymbalLibraryForTesting() const { return cymbalLibrary; }
