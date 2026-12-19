@@ -790,14 +790,12 @@ void WireView::setSupersampleForTest (int n) noexcept
     supersampleForTest = std::max (0, n);
 }
 
-// The drums' antialiasing (drawDrumLines, drawHead): the KIT page only, where their lines fall closer
-// than a pixel (the DRUM and TUNING pages' single drum is drawn large: its spokes thinned at the centre
-// are enough, and a frame there costs 3-6 x as much supersampled); at most 2 x (3 x costs twice the
-// time for no difference seen).
+// The drums' antialiasing (drawDrumLines, drawHead): on every page. The KIT page's from 2026-12-11, where
+// their lines fall closer than a pixel; the DRUM and TUNING pages' since 2026-12-19 (Kris: the large drum's
+// hoops and head showed jagged steps; a DRUM page frame about 2 x the time). At most 2 x (3 x costs twice
+// the time for no difference seen).
 int WireView::drumSupersample() const noexcept
 {
-    if (mode != Mode::kit)
-        return 1;
     return std::min (2, kitSupersample (builtScale));
 }
 
@@ -1031,6 +1029,29 @@ void WireView::build (float scale)
         {
             it.drawing.head.minGap = (float) (kHeadMinGapPx / builtScale);
             it.drawing.head.minRingGap = (float) (kHeadMinRingGapPx / builtScale);
+        }
+    // the DRUM and TUNING pages' head meshed as the KIT page's (Kris, 2026-12-19, mockups MOCK_MESH approved: the
+    // heads alike page to page; at the DRUM page's size the rings bunched to 2 pixels where the head is seen at a
+    // slant and read as bricks): the rings and spokes the kit's drawing of this drum keeps at the same pixels a
+    // design unit, its lines widened by how much larger the head is drawn here (1 .. 4 units)
+    if (mode != Mode::kit && ! items.empty())
+        if (const int k = wire::kitItemForDrum (shownDrum); k >= 0 && (size_t) k < wire::kitLayout().size())
+        {
+            const auto& item = wire::kitLayout()[(size_t) k];
+            const auto sdi = (size_t) juce::jlimit (0, wire::kDrumCount - 1, shownDrum);
+            auto ks = wire::kitSpec (item, depthOff[sdi]);
+            wire::setWoodHoops (ks, woodHoops[sdi]);
+            wire::setHeads (ks, calfHeads[sdi], feltBeaters[sdi]);
+            auto kitHead = wire::drawDrum (ks, wire::kitCamera().scaledAbout (
+                                                   (item.spec.kind == wire::Kind::kick || item.spec.kind == wire::Kind::floor)
+                                                       ? wire::V3 { item.spec.C.x, item.spec.C.y, 0 } : item.spec.C, item.drawScale), 0.0, finish).head;
+            kitHead.minGap = (float) (kHeadMinGapPx / builtScale);
+            kitHead.minRingGap = (float) (kHeadMinRingGapPx / builtScale);
+            auto& head = items.front().drawing.head;
+            kitHead.meshPlan (head.rings, head.spokeSteps);
+            // its lines as wide, for its size, as on the KIT page (1 unit there)
+            const float kitW = kitHead.x1 - kitHead.x0, w = head.x1 - head.x0;
+            head.lineWidth = kitW > 1.0f ? std::clamp (w / kitW, 1.0f, 4.0f) : 1.0f;
         }
 
     // far first: each kit drum hides what is behind it, then its lines (the DRUM page's head is

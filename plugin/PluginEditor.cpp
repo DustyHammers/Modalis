@@ -1334,6 +1334,35 @@ std::vector<GroupedList::Group> cymbalListGroups (int allowedType)
     return groups;
 }
 
+// The CYMBAL list as the DRUM list (Kris, 2026-12-19): the kit's cymbals (on, with a preset) under their type, in
+// kit order, each named by its preset (a preset the kit has twice: each with its kit cymbal's number); choosing one
+// shows it, nothing in the kit changes. (2026-12-09 .. 12-19 the list was every preset, choosing one set the kit
+// cymbal's preset.)
+std::vector<GroupedList::Group> kitCymbalListGroups (const TympanisProcessor& processor)
+{
+    std::array<int, (size_t) cymbalis::kNumPresets> uses {};
+    for (int k = 0; k < tympanis::kNumKitCymbals; ++k)
+        if (const int pr = processor.getKitCymbalPreset (k); processor.isKitCymbalOn (k) && pr >= 0 && pr < cymbalis::kNumPresets)
+            ++uses[(size_t) pr];
+    std::vector<GroupedList::Group> groups;
+    for (int t = 0; t < (int) kCymbalTypes.size(); ++t)
+    {
+        GroupedList::Group g { kCymbalTypes[(size_t) t].name, {}, true };
+        for (int k = 0; k < tympanis::kNumKitCymbals; ++k)
+        {
+            const int pr = processor.getKitCymbalPreset (k);
+            if (! processor.isKitCymbalOn (k) || pr < 0 || pr >= cymbalis::kNumPresets || (int) cymbalType (pr) != t)
+                continue;
+            juce::String text (cymbalis::kPresets[(size_t) pr].name);
+            if (uses[(size_t) pr] > 1)
+                text << "  " << kDot << "  " << juce::String (k + 1);
+            g.items.push_back ({ k, text });
+        }
+        groups.push_back (std::move (g));
+    }
+    return groups;
+}
+
 // The DRUM list (Kris, 2026-12-10): the drums by kind, every one choosable, in the box's width (277):
 // the default kit's in its order, then the others by slot.
 std::vector<GroupedList::Group> drumListGroups (const TympanisProcessor& processor)
@@ -3466,17 +3495,16 @@ void Content::openChannelMenu()
     showPopup (std::move (panel), { kChannelBox.getRight() - w, kChannelBox.getBottom() + 3, w, h }, [this] { channelBox->setOpen (false); });
 }
 
-// Every preset, below the CYMBAL box, those of the kit cymbal's type choosable; choosing one sets the
-// kit cymbal's preset (its notes, sticks and values are kept per preset, KitCymbals.h).
+// The kit's cymbals below the CYMBAL box, as the DRUM box's drums (Kris, 2026-12-19): choosing one shows it.
 void Content::openCymbalMenu()
 {
-    const int k = cymbalTab->kitCymbal(), current = processor.getKitCymbalPreset (k);
-    if (current < 0)
+    const int k = cymbalTab->kitCymbal();
+    if (processor.getKitCymbalPreset (k) < 0)
         return;
-    auto items = std::make_unique<GroupedList> (assets, cymbalListGroups ((int) cymbalType (current)), current, kCymbalListWidth);
-    items->onChoose = [this, k] (int pr) {
+    auto items = std::make_unique<GroupedList> (assets, kitCymbalListGroups (processor), k, kCymbalListWidth);
+    items->onChoose = [this] (int kc) {
         closePopup();
-        processor.setKitCymbalPreset (k, pr);
+        selectKitCymbal (kc);
         refresh();
     };
     auto list = scrollList (std::move (items), kDrumBox.getBottom() + 2);   // scrolls past kListBottom (2026-12-16)

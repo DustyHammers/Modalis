@@ -2206,52 +2206,77 @@ void cymbalTabChecks()
                       && ! cymbalCanReplace(CymbalType::hiHats, CymbalType::china) && ! cymbalCanReplace(CymbalType::splash, CymbalType::hiHats),
                   "the builder: MULTI, CHINA and SPLASH take any cymbal's place and give it back, never the hats' (SELECTED's list)");
         }
-        bool lists = true, chooses = true, greyed = true;
-        juce::String bad;
-        for (int k : { kNova, kAzCrash, kHatKit })
-        {
-            c.selectKitCymbal(k);
-            c.refresh();
-            const int was = h.p->getKitCymbalPreset(k);
-            const auto type = cymbalType(was);
-            const auto channel = h.p->getKitCymbalChannel(k);
-            for (int q = 0; q < cymbalis::kNumPresets; ++q)
+        // the CYMBAL box's list since 2026-12-19 (Kris, mockup MOCK_CYMBAL_LIST): the kit's cymbals (on, with a preset)
+        // under their type, in kit order, as the DRUM box's drums; a line shows its kit cymbal, nothing in the kit
+        // changes. The kit cymbal added on the KIT page (here: switched on with a preset) is listed, one off is not.
+        const auto kitText = [&] {
+            juce::String t;
+            for (int j = 0; j < kNumKitCymbals; ++j)
+                t << kitCymbalText(*h.p, j) << "\n";
+            return t;
+        };
+        const auto kitList = [&] (std::vector<int>& ink, std::vector<int>& order) {
+            ink.assign((size_t) kNumKitCymbals, -1);
+            order.clear();
+            int y = 0;
+            bool first = true;
+            for (int t = 0; t < (int) kCymbalTypes.size(); ++t)
             {
-                const auto others = otherKitCymbalsText(*h.p, k);
-                const int before = h.p->getKitCymbalPreset(k);
+                std::vector<int> ks;
+                for (int j = 0; j < kNumKitCymbals; ++j)
+                    if (const int pr = h.p->getKitCymbalPreset(j); h.p->isKitCymbalOn(j) && pr >= 0 && (int) cymbalType(pr) == t)
+                        ks.push_back(j);
+                if (ks.empty()) continue;
+                if (! first) y += 19;
+                y += first ? 17 : 13;
+                first = false;
+                y += 28;
+                for (int j : ks) { ink[(size_t) j] = y; order.push_back(j); y += 32; }
+                y -= 32;
+            }
+            return y + 26;
+        };
+        bool lists = true, shows = true, follows = true;
+        juce::String bad;
+        const auto pickAll = [&] (const char* tag) {
+            std::vector<int> ink, order;
+            const int kh = kitList(ink, order), sh = std::min(kh, 960 - 406);
+            for (int j : order)
+            {
+                const auto before = kitText();
                 clickAt(c, { 174, 373 }); // the CYMBAL box
                 auto* list = c.popupForTest();
-                const int open = c.popupScrollForTest();
-                const bool shape = list != nullptr && list->getBounds() == juce::Rectangle<int>(36, 406, 348, shownH)
-                                   && inkOf[(size_t) before] >= open && inkOf[(size_t) before] + 21 <= open + shownH; // opened on its preset
-                if (! shape) bad << " k" << k + 1 << (list != nullptr ? " at " + list->getBounds().toString() : juce::String(" not open"));
-                lists = lists && shape;
-                if (list == nullptr) break;
-                const int off = c.popupScrollForTest(std::max(0, inkOf[(size_t) q] - shownH / 2)); // the line scrolled into view
-                clickAt(c, { 156, 406 + inkOf[(size_t) q] - off + 5 });
+                const bool shape = list != nullptr && list->getBounds() == juce::Rectangle<int>(36, 406, 348, sh);
+                if (! shape) { bad << " " << tag << (list != nullptr ? " at " + list->getBounds().toString() : juce::String(" not open")); lists = false; break; }
+                const int off = c.popupScrollForTest(std::max(0, ink[(size_t) j] - sh / 2));
+                clickAt(c, { 156, 406 + ink[(size_t) j] - off + 5 });
                 c.refresh();
-                if (cymbalType(q) == type)
-                {
-                    const bool ok = h.p->getKitCymbalPreset(k) == q && c.popupForTest() == nullptr && m.presetIndex() == q
-                                    && others == otherKitCymbalsText(*h.p, k) && h.p->getKitCymbalChannel(k) == channel;
-                    if (! ok) bad << " k" << k + 1 << " chose " << q;
-                    chooses = chooses && ok;
-                }
-                else
-                {
-                    const bool ok = h.p->getKitCymbalPreset(k) == before && c.popupForTest() != nullptr && others == otherKitCymbalsText(*h.p, k);
-                    if (! ok) bad << " k" << k + 1 << " took " << q;
-                    greyed = greyed && ok;
-                    if (c.popupForTest() != nullptr) clickAt(c, { 174, 373 }); // the box again closes it
-                    c.refresh();
-                    if (c.popupForTest() != nullptr) { bad << " k" << k + 1 << " stays open"; greyed = false; break; }
-                }
+                const bool ok = h.p->selectedKitCymbal() == j && tab.kitCymbal() == j && c.popupForTest() == nullptr && kitText() == before;
+                if (! ok) bad << " " << tag << " k" << j + 1;
+                shows = shows && ok;
             }
-            h.p->setKitCymbalPreset(k, was);
+            return order;
+        };
+        const auto shown = pickAll("default");
+        bool listed = shown.size() >= 3;
+        for (int k : { kNova, kAzCrash, kHatKit })
+            listed = listed && std::find(shown.begin(), shown.end(), k) != shown.end();
+        // a kit cymbal added (on, with a preset) is listed and shown; switched off, it is not
+        {
+            const bool wasOn = h.p->isKitCymbalOn(kSwish);
+            h.p->setKitCymbalOn(kSwish, true);
+            const auto withSwish = pickAll("added");
+            follows = std::find(withSwish.begin(), withSwish.end(), kSwish) != withSwish.end() && withSwish.size() == shown.size() + 1;
+            h.p->setKitCymbalOn(kSwish, false);
+            c.selectKitCymbal(kNova);
+            c.refresh();
+            const auto without = pickAll("removed");
+            follows = follows && std::find(without.begin(), without.end(), kSwish) == without.end() && without.size() == shown.size();
+            h.p->setKitCymbalOn(kSwish, wasOn);
         }
-        check(lists, "the CYMBAL box opens every preset below it (36,406, 348 wide, to y 960, scrolling), its preset in view" + bad);
-        check(chooses, "a line of the kit cymbal's own type sets its preset, and only that kit cymbal's (its channel kept); the list closes" + bad);
-        check(greyed, "a line of another type does nothing (on the CYMBAL tab like replaces like)" + bad);
+        check(lists && listed, "the CYMBAL box opens the kit's cymbals below it by type (36,406, 348 wide), as the DRUM box its drums" + bad);
+        check(shows, "each line shows its kit cymbal and closes the list; no kit cymbal's preset, notes or channel change" + bad);
+        check(follows, "a kit cymbal switched on with a preset (added on the KIT page) is listed; switched off, it is not" + bad);
     }
     {
         // every control edits the selected kit cymbal only
