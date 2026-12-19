@@ -1325,6 +1325,31 @@ int main (int argc, char** argv)
             save (*ep, dir.getChildFile ("drum-snare1-velmap-played.png"));
             processor.releaseResources();
         }
+        {
+            // the head control's flashes (Kris, 2026-12-19): Tom 3 played with Hit Variation at 60 %
+            juce::RangedAudioParameter* hv = nullptr;
+            for (auto* q : processor.drumSettingList())
+                if (q->getParameterID() == "tom3_hit_variation")
+                    hv = q;
+            if (hv != nullptr) hv->setValueNotifyingHost (hv->convertTo0to1 (0.6f));
+            auto eh = open (Content::drumPage, drumOf ("tom3"));
+            processor.setPlayConfigDetails (0, 2, 48000.0, 512);
+            processor.prepareToPlay (48000.0, 512);
+            juce::AudioBuffer<float> buf (2, 512);
+            int note = 47;
+            for (const auto& r : tympanis::kRows)
+                if (juce::String (r.id) == "tom3") note = r.defaultNote;
+            for (int i = 0; i < 7; ++i)
+            {
+                juce::MidiBuffer midi;
+                midi.addEvent (juce::MidiMessage::noteOn (10, note, (juce::uint8) (70 + 7 * i)), 0);
+                processor.processBlock (buf, midi);
+            }
+            eh->content().refresh();
+            save (*eh, dir.getChildFile ("drum-tom3-hits.png"));
+            processor.releaseResources();
+            if (hv != nullptr) hv->setValueNotifyingHost (hv->getDefaultValue());
+        }
         auto et = open (Content::drumPage, drumOf ("tom3"));
         et->content().setVelocityMapOpen (true);
         save (*et, dir.getChildFile ("drum-tom3-velmap.png"));
@@ -1335,12 +1360,12 @@ int main (int argc, char** argv)
     }
     {
         // the window with the mouse (Tom 3, Strike Position 0.35, Velocity Sensitivity 100 %): the
-        // lanes at x 150 .. 680 (velocity 1 .. 127), HIT STRENGTH y 104 .. 284, STRIKE POSITION 326 .. 506
+        // lanes at x 85 .. 615 (velocity 1 .. 127), HIT STRENGTH y 104 .. 284, STRIKE POSITION 326 .. 506
         auto e = open (Content::drumPage, drumOf ("tom3"));
         e->content().setVelocityMapOpen (true);
         auto* w = e->content().velocityMapWindowForTest();
         auto src = juce::Desktop::getInstance().getMainMouseSource();
-        const auto X = [] (float v) { return 150.0f + (v - 1.0f) / 126.0f * 530.0f; };
+        const auto X = [] (float v) { return 85.0f + (v - 1.0f) / 126.0f * 530.0f; };
         const auto ev = [&] (juce::Point<float> p, juce::Point<float> down, int clicks, bool dragged) {
             return juce::MouseEvent (src, p, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, w, w,
                                      juce::Time::getCurrentTime(), down, juce::Time::getCurrentTime(), clicks, dragged);
@@ -1388,6 +1413,16 @@ int main (int argc, char** argv)
         m = processor.getVelocityMap (t3);
         expect (m.strength.size() == 3 && tympanis::sameValue (m.strength[1].x, 32.0f) && std::abs (m.strength[1].y - 96.0f) < 0.6f,
                 "a strength point added at 32 and dragged up plays velocity 32 as 96");
+        {
+            // the selected point's readout after its lane's title, the change mark at a changed Velocity Sensitivity
+            juce::RangedAudioParameter* vs = nullptr;
+            for (auto* q : processor.drumSettingList())
+                if (q->getParameterID() == juce::String (processor.drumInfo (t3).key) + "_vel_sens")
+                    vs = q;
+            if (vs != nullptr) vs->setValueNotifyingHost (vs->convertTo0to1 (0.62f));
+            save (*e, dir.getChildFile ("drum-tom3-velmap-selected.png"));
+            if (vs != nullptr) vs->setValueNotifyingHost (vs->getDefaultValue());
+        }
         // the rim-shot threshold: off, its handle parked over 127; dragged to 100, then out past 127
         dragTo ({ X (127.0f), 104.0f - 8.0f }, { X (100.0f), 200.0f });
         const int on = processor.getVelocityMap (t3).rimFrom;
@@ -1397,9 +1432,59 @@ int main (int argc, char** argv)
         dragTo ({ X (127.0f), 104.0f + 2.0f }, { X (127.0f), 104.0f + 90.0f });
         m = processor.getVelocityMap (t3);
         expect (processor.getVelocityMap (t3).rimFrom == 0 && m.strength.back().y < 70.0f, "HIT STRENGTH's end at 127 is grabbed under the parked handle");
-        // RESET: standard
-        click ({ 680.0f - 66.0f, 636.0f - 41.0f });
+        // RESET (in the header, left of the X): standard
+        click ({ 740.0f - 128.0f + 29.0f, 37.0f });
         expect (processor.getVelocityMap (t3).isStandard(), "RESET puts the standard map back");
+        // VELOCITY SENSITIVITY (Cymbalis #129: the knob moved into the window as a slider)
+        {
+            juce::Slider* slp = nullptr;
+            for (auto* c : w->getChildren())
+                for (auto* cc : c->getChildren())
+                    if (auto* found = dynamic_cast<juce::Slider*> (cc))
+                        slp = found;
+            const auto vsId = [&] (int d) { return juce::String (processor.drumInfo (d).key) + "_vel_sens"; };
+            auto* t3vs = processor.parameterRaw (vsId (t3));
+            bool ok = slp != nullptr && t3vs != nullptr && slp->getParentComponent()->isVisible() && slp->getParentComponent()->getY() > 506
+                   && std::abs (slp->getValue() - 1.0) < 1.0e-6;
+            if (! ok) { expect (false, "the VELOCITY SENSITIVITY slider is in the window"); }
+            else
+            {
+                auto& sl = *slp;
+                auto* row = sl.getParentComponent();
+                {
+                    juce::Slider::ScopedDragNotification drag (sl);
+                    sl.setValue (0.4, juce::sendNotificationSync);
+                }
+                ok = std::abs (t3vs->load() - 0.4f) < 1.0e-4f;
+                expect (ok, "the VELOCITY SENSITIVITY slider shows and moves the drum's Velocity Sensitivity");
+                // the reset arrow (window 646, 585)
+                const juce::Point<float> at (646.0f, 585.0f - (float) row->getY());
+                const auto rev = juce::MouseEvent (src, at, juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, row, row,
+                                                   juce::Time::getCurrentTime(), at, juce::Time::getCurrentTime(), 1, false);
+                row->mouseDown (rev);
+                row->mouseUp (rev);
+                expect (std::abs (t3vs->load() - 1.0f) < 1.0e-4f, "its reset arrow returns the default (100 %)");
+                expect (sl.isDoubleClickReturnEnabled() && std::abs (sl.getDoubleClickReturnValue() - 1.0) < 1.0e-6, "double-click on it returns the default");
+                // another drum: the slider follows that drum's own setting
+                const int s1 = drumOf ("snare1");
+                auto* s1vs = processor.parameterRaw (vsId (s1));
+                juce::RangedAudioParameter* s1p = nullptr;   // a drum setting (session state), not a host parameter
+                for (auto* q : processor.drumSettingList())
+                    if (q->getParameterID() == vsId (s1))
+                        s1p = q;
+                if (s1p != nullptr) s1p->setValueNotifyingHost (s1p->convertTo0to1 (0.25f));
+                e->content().selectDrum (s1);
+                ok = s1p != nullptr && s1vs != nullptr && e->content().velocityMapOpen() && std::abs (sl.getValue() - 0.25) < 1.0e-4;
+                {
+                    juce::Slider::ScopedDragNotification drag (sl);
+                    sl.setValue (0.6, juce::sendNotificationSync);
+                }
+                ok = ok && std::abs (s1vs->load() - 0.6f) < 1.0e-4f && std::abs (t3vs->load() - 1.0f) < 1.0e-4f;
+                expect (ok, "after a drum switch it follows and moves that drum's setting only");
+                if (s1p != nullptr) s1p->setValueNotifyingHost (s1p->getDefaultValue());
+                e->content().selectDrum (t3);
+            }
+        }
         // the X closes it
         click ({ 740.0f - 40.0f, 37.0f });
         expect (! e->content().velocityMapOpen(), "the X closes it");

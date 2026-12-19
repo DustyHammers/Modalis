@@ -188,6 +188,13 @@ public:
     void setDecay(double x);
     void setGlideAmt(double x) { glideAmt_ = x; }
     double glideAmt() const noexcept { return glideAmt_; }
+    // Hit Variation's spread of where a head hit lands: the standard deviation, as a fraction of the head's radius, for
+    // Hit Variation hv (0 .. 1) on a sizeIn" head (0.25: 0.015, as before; 1: 0.3"). The DRUM page draws it too.
+    static double hitSpreadR(double hv, double sizeIn) noexcept
+    {
+        const double rMax = 0.3 / (0.5 * sizeIn);
+        return hv <= 0.25 ? 0.015 * (hv / 0.25) : 0.015 + (rMax - 0.015) * ((hv - 0.25) / 0.75);
+    }
     void setClickMix(double x) { clickMix_ = x; }
     void setNoiseMix(double x) { noiseMix_ = x; }
     void setVelRangeDb(double x) { velRange_ = x; }

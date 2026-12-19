@@ -25,6 +25,7 @@ namespace tympanis::ui
 {
 
 class Knob;
+class HeadControl;
 class DropdownBox;
 class NoteBox;
 class TabButton;
@@ -197,10 +198,15 @@ private:
     void paintTitle (juce::Graphics&) const;
 
     // DRUM page
-    std::array<KnobSpec, 6> knobSpecs;
-    std::array<std::unique_ptr<Knob>, 6> knobs;
-    std::array<std::unique_ptr<juce::SliderParameterAttachment>, 6> knobAttachments;
+    std::array<KnobSpec, 5> knobSpecs;
+    std::array<std::unique_ptr<Knob>, 5> knobs;
+    std::array<std::unique_ptr<juce::SliderParameterAttachment>, 5> knobAttachments;
     int draggingKnob = -1;
+    std::unique_ptr<HeadControl> headControl;   // STRIKE POSITION / BEATER HEIGHT and HIT VARIATION on the head, under the drum
+    void placeHeadControl();
+public:
+    HeadControl& headControlForTest() { return *headControl; }
+private:
     static constexpr int kMaxRows = 3;
     std::array<std::unique_ptr<NoteBox>, kMaxRows> noteBoxes;
     std::vector<int> drumRows; // the selected drum's rows (kRows indices), shown in this order
