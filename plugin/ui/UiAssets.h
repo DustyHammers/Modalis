@@ -36,12 +36,8 @@ const juce::Colour arcBright { 0xffecc88c };
 // The knob, drawn by the plugin (as Cymbalis since 2026-11-24, its UI_SPEC section 6, "The
 // knob"), lit from the top left: its body's gradient, light to dark; its rim's gradient, at 0,
 // 0.06, 0.14, 0.5, 0.8 and 1 along the same line; its pointer, and the pointer's shadow.
-const juce::Colour knobBodyLight { 0xff555555 };
-const juce::Colour knobBodyDark { 0xff191919 };
-const juce::Colour knobRim[] { juce::Colour (0xff969696), juce::Colour (0xff606060), juce::Colour (0xff3c3c3c),
-                               juce::Colour (0xff1a1a1a), juce::Colour (0xff060606), juce::Colour (0xff000000) };
-const juce::Colour knobPointer { 0xffb8b8b8 };
-const juce::Colour knobPointerShadow { (juce::uint8) 0, (juce::uint8) 0, (juce::uint8) 0, 0.48f };
+const juce::Colour dot { 0xfff7f4ee };         // knob A's dot, the strike dot (Cymbalis #129)
+const juce::Colour dotGlow { 0xfff6e8c8 };     // the dot's glow discs
 // The DHammers logo: a vertical gradient over its ink.
 const juce::Colour logoTop { 0xff8e7550 };
 const juce::Colour logoBottom { 0xff4a3d2d };

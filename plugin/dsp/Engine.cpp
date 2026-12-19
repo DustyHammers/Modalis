@@ -573,7 +573,7 @@ void Drum::strike(double vel, Art art)
     double tilt = 0, pos = strikePos_;
     // Hit Variation: the radius's and the angle's spread (at 0.25 exactly as before)
     const double hv = hitVar_;
-    const double rMax = 0.3 / (0.5 * sizeIn_), sdR = hv <= 0.25 ? 0.015 * (hv / 0.25) : 0.015 + (rMax - 0.015) * ((hv - 0.25) / 0.75);
+    const double sdR = hitSpreadR(hv, sizeIn_);
     const double wander = hv <= 0.25 ? lugWander_ * (hv / 0.25) : lugWander_ + (0.6 - lugWander_) * ((hv - 0.25) / 0.75);
     if (variation_)
     {
