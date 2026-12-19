@@ -36,7 +36,8 @@ Three types for the kit builder, `roto8`, `roto10` and `roto12` (ROTO-TOM in + A
 - **No MIDI notes when added** (Kris): a head and a RIM SHOT row each, given notes on the DRUM page or SETTINGS (or learned). A duplicate has none either; a drum replaced by one keeps its notes.
 - **Their settings:** Tune -6 .. +6 semitones (an octave; the other drums -4 .. +4), Lug Detune, Decay, Strike Position, Hit Variation, Level, Pan (default centre), Velocity Sensitivity, and the velocity map as every drum. No Shell Resonance (no shell), no HEADS and no HOOPS (no calftone heads or wood hoops, Kris), no Size (on the TUNING page: TUNE, LUG DETUNE, DECAY).
 - **Rods:** 5 on the 8", 6 on the 10" and 12" (Lug Detune's split pattern follows them; mockup RT_B).
-- **Level trims** (`kRowTrims`, by type: the headroom rule, worst of 32 hits at 127): the 8" head -0.5 dB, its rim shot -2.5; the 10" rim shot -6.0, the 12" -5.5.
+- **Level trims** (`kRowTrims`, by type: the headroom rule, worst of 32 hits at 127): the 8" head -0.5 dB, its rim shot -2.5; the 10" rim shot -6.0, the 12" -5.5; the 12" head -1.5 (2026-12-19: version D, its main note one pitch, peaked -1.3 dBFS).
+- **Pitch** (Kris, 2026-12-19, version D; `docs/FITTING.md`): twice the glide they were fitted with (at velocity 127 the 8" starts about 1.1 semitones above where it settles, the 10" 1.1, the 12" 2.7), the main note one pitch (no beating), the overtones above 1.3 x the note 6 dB down.
 
 ### The copper snare (Kris, 2026-12-12)
 
