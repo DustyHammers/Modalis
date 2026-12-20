@@ -1,6 +1,7 @@
 #include "PluginEditor.h"
 #include "ui/CymbalTab.h"
 #include "VelocityMapWindow.h" // Cymbalis's (shared/cymbal_ui)
+#include "CymbalSpec.h"       // Cymbalis's (shared/cymbal): the cymbals' spec rows
 
 #include <cmath>
 #include <optional>
@@ -49,7 +50,7 @@ const juce::Rectangle<int> kTuneButton (36, 495, 277, 38), kVelMapButton (36, 57
 // The CYMBAL tab's VELOCITY MAP window: Cymbalis's window in Cymbalis's place (its kMapWindow), over the cymbal, which the
 // shared page's cymbal area shares with Cymbalis's editor
 const juce::Rectangle<int> kCymbalMapWindow (466, 104, 700, 636);
-constexpr float kDrumLabelY = 290.0f, kSpecLineY = 444.0f;     // their ink tops
+constexpr float kDrumLabelY = 290.0f;     // its ink top
 constexpr float kLeftColumnMidX = 36.0f + 277.0f * 0.5f;       // the box's middle
 // The TUNING page's left column (Kris, 2026-11-27): the DRUM box (with its label), the spec line and
 // the small drum spaced evenly between the tabs (their line at y 234) and the logo (ink from y 935),
@@ -61,9 +62,8 @@ const juce::Rectangle<int> kChannelBox (1404, 30, 110, 36);
 const juce::Rectangle<int> kSelectedArea (700, 96, 836, 76);
 // The CYMBAL tab (Kris, 2026-12-09, mockups Modalis_CYMBAL_nova, _nova_dropdown, _hihat): Cymbalis's
 // cymbal page's groups at Cymbalis's places, the hi-hat's pedal 8 units lower than Cymbalis's (48,594),
-// clear of VELOCITY MAP  >; the line under the CYMBAL box in the mockup's 14 / 3.0
+// clear of VELOCITY MAP  >; under the CYMBAL box the preset's spec rows, as Cymbalis (paintCymbalPage)
 const juce::Rectangle<int> kCymbalPedalArea (48, 602, 228, 146);
-constexpr float kCymbalLineSize = 14.0f, kCymbalLineSpacing = 3.0f;
 constexpr float kChannelLabelRight = 1384.0f;
 constexpr float kTabTop = 208.0f,   // 258 until 2026-11-27 (Kris: the header higher, a little tighter)
                 kTabLeft = 36.0f, kTabGap = 30.0f, kTabSpacing = 3.3f;
@@ -3166,7 +3166,7 @@ void Content::refresh()
         {
             shownCymbalPreset = key;
             cymbalBox->setText (pr >= 0 ? juce::String (cymbalis::kPresets[(size_t) pr].name) : juce::String ("NO CYMBAL"));
-            repaint (juce::Rectangle<int> (0, (int) kSpecLineY - 10, 400, 40)); // the line under it
+            repaint (juce::Rectangle<int> (0, kDrumBox.getBottom(), 400, kTuneButton.getY() - kDrumBox.getBottom())); // the rows under it
         }
     }
 
@@ -3647,14 +3647,28 @@ void Content::paint (juce::Graphics& g)
 void Content::paintCymbalPage (juce::Graphics& g)
 {
     drawAt (g, assets.font (kHeaderSize, 3.45f), "CYMBAL", kLeftColumnMidX, kDrumLabelY, palette::label, Anchor::centre);
-    drawAt (g, assets.font (kCymbalLineSize, kCymbalLineSpacing), cymbalLine(), kLeftColumnMidX, kSpecLineY, palette::secondary, Anchor::centre);
-}
-
-juce::String Content::cymbalLine() const
-{
-    const int k = cymbalTab->kitCymbal(), pr = processor.getKitCymbalPreset (k);
-    const juce::String kit = "KIT CYMBAL " + juce::String (k + 1);
-    return pr < 0 ? kit : juce::String (kCymbalTypes[(size_t) cymbalType (pr)].name) + "  " + kDot + "  " + kit;
+    // The spec line as Cymbalis draws it (its paintSpecLine, approved 2026-12-17, option A; Kris 2026-12-20: "exactly
+    // like Cymbalis"): the preset's spec rows (cymbalis::specRows) under the box, the row font at tracking 2.4 in the
+    // secondary colour, each row centred on the box and inside it (10 in from either edge; a row still too wide closes
+    // its letters up, to 0.6 at most), the rows 19 apart, the block centred in the 91 under the box. A preset without a
+    // spec draws nothing. (Until 2026-12-20 the line here read the type and the kit cymbal, RIDE  .  KIT CYMBAL 2.)
+    std::vector<juce::String> rows;
+    if (const int pr = processor.getKitCymbalPreset (cymbalTab->kitCymbal()); pr >= 0)
+        for (const auto& r : cymbalis::specRows (pr))
+            rows.push_back (juce::String::fromUTF8 (r.c_str()));
+    if (rows.empty())
+        return;
+    const auto specFont = assets.font (kRowSize, 2.4f);
+    const float capH = inkBounds (specFont, "H").getHeight(), pitch = 19.0f, inset = 10.0f;
+    const float block = (float) (rows.size() - 1) * pitch + capH;
+    const float top = (float) kDrumBox.getBottom() + ((float) (kTuneButton.getY() - kDrumBox.getBottom()) - block) * 0.5f;
+    for (size_t i = 0; i < rows.size(); ++i)
+    {
+        auto font = specFont;
+        for (float track = 2.4f; inkBounds (font, rows[i]).getWidth() > (float) kDrumBox.getWidth() - 2.0f * inset && track > 0.6f + 1.0e-4f;)
+            font = assets.font (kRowSize, track -= 0.2f);
+        drawInkText (g, font, rows[i], { kLeftColumnMidX - inkBounds (font, rows[i]).getWidth() * 0.5f, top + (float) i * pitch }, palette::secondary);
+    }
 }
 
 // The SETTINGS page (mockups approved 2026-11-26; 2026-11-28, mockup 72 A: three finishes): DRUM

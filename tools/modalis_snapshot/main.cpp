@@ -74,6 +74,7 @@
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
 #include "CymbalView.h" // Cymbalis's (shared/cymbal_ui)
+#include "CymbalSpec.h" // Cymbalis's (shared/cymbal)
 
 #include <algorithm>
 #include <cstdio>
@@ -1211,6 +1212,20 @@ int main (int argc, char** argv)
                     auto c = open (Content::cymbalPage, drumOf ("tom3"));
                     c->content().refresh();
                     save (*c, dir.getChildFile (juce::String ("cymbal-") + cymbalis::kPresets[(size_t) pr].id + ".png"));
+                    {
+                        // the spec line under the CYMBAL box, as Cymbalis (2026-12-20): drawn where the preset has a spec
+                        // (cymbalis::specRows), nothing there where it has none
+                        const auto img = c->createComponentSnapshot ({ 40, 406, 270, 88 }, true, 1.0f);
+                        int lit = 0;
+                        for (int y = 0; y < img.getHeight(); ++y)
+                            for (int x = 0; x < img.getWidth(); ++x)
+                                lit += img.getPixelAt (x, y).getBrightness() > 0.2f ? 1 : 0;
+                        const bool hasSpec = ! cymbalis::specRows (pr).empty();
+                        const bool ok = hasSpec ? lit > 100 : lit == 0;
+                        std::printf ("  %s  the spec line under the CYMBAL box %s %s\n", ok ? "ok  " : "FAIL", hasSpec ? "drawn for" : "left blank for",
+                                     cymbalis::kPresets[(size_t) pr].name);
+                        if (! ok) ++failures;
+                    }
                     if (k == 0 || k == 6 || k == 8)
                     {
                         // the VELOCITY MAP window open (Cymbalis's, Cymbalis #123): a ride, a crash, the hats
