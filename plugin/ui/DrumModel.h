@@ -136,6 +136,14 @@ public:
     // The rings kept at least this far apart on screen at rest (design units, where they are closest:
     // across a head seen at an angle; 0: every ringStep-th drawn): every other one, or more, left out.
     float minRingGap = 0;
+    // The mesh's plan as minRingGap and minGap choose it: the rings drawn (ring indices, the edge last) and the
+    // spokes' step (in points) from each to the next one out.
+    void meshPlan (std::vector<int>& rings, std::vector<int>& spokeSteps) const;
+    // If given (the same length, the edge last): this plan drawn instead, and the mesh's lines this wide (design
+    // units). The DRUM and TUNING pages take the KIT page's plan and its lines scaled up with the head, so a drum's
+    // head is meshed alike on every page (Kris, 2026-12-19).
+    std::vector<int> rings, spokeSteps;
+    float lineWidth = 1;
 
 private:
     friend struct DrumBuilder;
