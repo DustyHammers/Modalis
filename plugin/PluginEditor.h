@@ -177,7 +177,6 @@ private:
     void paintSettingsContent (juce::Graphics& g);   // the page's content, before scrolling
     void paintCymbalPage (juce::Graphics& g);
     void openCymbalMenu();
-    juce::String cymbalLine() const;   // under the CYMBAL box: its type and the kit cymbal
     juce::Rectangle<int> rowLabelArea (int box) const;
 
     TympanisProcessor& processor;
