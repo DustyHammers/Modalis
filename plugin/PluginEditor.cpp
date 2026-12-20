@@ -3641,13 +3641,11 @@ void Content::paint (juce::Graphics& g)
         paintCymbalPage (g);
 }
 
-// The CYMBAL tab's own drawing (its groups draw themselves): the dividers as Cymbalis's page has them
-// (the DRUM page's), the CYMBAL label and the line under the box, where the DRUM page has its own.
+// The CYMBAL tab's own drawing (its groups draw themselves): the CYMBAL label and the line under the box, where
+// the DRUM page has its own. No dividers since 2026-12-19, as Cymbalis's page (#129) and the DRUM page (#113): until
+// then one above the bottom row (39,757 to 1161) and one left of the rows column (x 1188, 110 to 850).
 void Content::paintCymbalPage (juce::Graphics& g)
 {
-    g.setColour (palette::divider);
-    g.fillRect (39, 757, 1161 - 39, 1);
-    g.fillRect (1188, 110, 1, 850 - 110);
     drawAt (g, assets.font (kHeaderSize, 3.45f), "CYMBAL", kLeftColumnMidX, kDrumLabelY, palette::label, Anchor::centre);
     drawAt (g, assets.font (kCymbalLineSize, kCymbalLineSpacing), cymbalLine(), kLeftColumnMidX, kSpecLineY, palette::secondary, Anchor::centre);
 }
