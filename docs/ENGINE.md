@@ -1,6 +1,6 @@
 # Engine
 
-The C++ engine (`plugin/dsp/`, no JUCE) is a port of `prototype/engine.py` (md5 `735fd0ea`), the Python engine every approved render came from.
+The C++ engine (`plugin/dsp/`, no JUCE) is a port of `prototype/engine.py` (md5 `7019defa`), the Python engine every approved render came from (`735fd0ea` until the stereo drums, 2026-12-20: every mono model renders bit for bit as on `735fd0ea`).
 
 ## Per drum
 
@@ -260,6 +260,16 @@ Locally (Linux VM, 2.1 GHz Xeon, 4 cores, 2 s per case), 3 threads against 1: me
 So a kit with every cymbal struck ten times a second does not keep up on one thread on this machine; a groove does (`modalis_hosttest render` of a 30 s General MIDI groove with the drums, the hi-hat with its pedal moving, the ride and both crashes and the china: 5.2x real time on the same box). Spreading the cymbals and the drums over threads is the next step.
 
 The bank, noise bands, bursts and transients run SIMD across modes/bands (`#pragma omp simd`, SSE4.1 on x86_64).
+
+## Stereo drums (Kris, 2026-12-20)
+
+The redone toms are fitted to Kris's stereo recordings (direct mics and an overhead pair). On the 10" the main pair of modes beats out of step in L and R, so a listener hears about half the beating of either channel or the mono sum; a mono model of the sum overstates it. A stereo drum (`prototype/engine.py`, `ModalDrum._stereo_init`, `_render_st`; a model with a `stereo` entry):
+
+- **One mode bank**, each mode heard in L and R through its own fixed complex weight (`stereo.uL`, `stereo.uR`, one image per mode for every layer, so the image does not move with velocity). The layers' `amp`/`phase` drive the shared bank, so re-strikes, rolls, re-strike damping, glide and the lug-detune twins act on both channels at once; L and R are two weighted sums over the same states.
+- **Noise layer and contact transient per channel**: `noise` and `transient` are L's, `noise_r` and `transient_r` R's; R's noise and bursts have their own random streams (seeds 8 and 12; L's 7 and 11).
+- `render()` gives (L + R) / 2, the plugin's mono out; `render2()` gives L and R (a mono drum: its output in both).
+- **Mono drums never reach this code**: every locked mono model renders bit for bit as on `735fd0ea` (head, rim and side strikes, re-strikes, lug detune, a size change; checked on all 24 models).
+- The new toms' native sizes (10", 12", 13", 14", 15", 16", 18") and lugs (6, 6, 6, 6, 8, 8, 8) are in `NATIVE_IN` and `LUGS`.
 
 ## The roto-toms (Kris, 2026-12-11)
 
