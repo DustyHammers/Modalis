@@ -326,12 +326,13 @@ struct RowTrim
 };
 constexpr std::array<RowTrim, 17> kRowTrims { {
     // the redone toms' rim shots (2026-12-20, no glide above 1 kHz, Kris's choice B; worst of 32 hits at 127, both
-    // channels, at or under -3 dBFS: -3.9, -3.7, -3.4, -3.3, -3.5, -3.5; the old toms' were Tom 2 -6.0, Tom 3 -8.0,
-    // Floor Tom 1 -3.5, Floor Tom 2 -4.0)
+    // channels, at or under -3 dBFS; rebuilt on the refitted heads 2026-12-21: -3.6, -5.7, -3.4, -3.5, -3.2, -4.1,
+    // Tom 3 and Tom 4 trimmed from -6.0 and -6.5; the old toms' were Tom 2 -6.0, Tom 3 -8.0, Floor Tom 1 -3.5,
+    // Floor Tom 2 -4.0)
     { "tom1_rim", -4.5 },
     { "tom2_rim", -8.0 },
-    { "tom3_rim", -6.0 },
-    { "tom4_rim", -6.5 },
+    { "tom3_rim", -8.5 },
+    { "tom4_rim", -10.5 },
     { "tom5_rim", -6.5 },
     { "tom6_rim", -4.0 },
     { "tom15_rim", -4.0 },  // the 15" (a kit-builder type; +0.0 dBFS untrimmed)

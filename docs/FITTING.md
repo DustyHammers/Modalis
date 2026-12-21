@@ -111,4 +111,15 @@ The models in the repo, in order:
 
 `stereo_align.py` takes a conjugate the wrong way round: its result is one image per mode, as wanted, but not the closest such fit. Kept as Kris approved it; a corrected one can be compared by ear.
 
+### The refit (2026-12-21)
+
+Kris heard out-of-tune high modes ringing too long ("boing") at high velocity on every new tom, and a cracky attack (worst on the 10"). Measured against the recordings layer by layer: round 5 fitted every partial on the recording de-warped by the main note's glide, but the partials above 1 kHz don't glide, so they came out as clusters of fixed tones; on the 10", 12" and 13" each layer's glide fit was off too, so their tones below 1 kHz didn't match (the 10"'s layers 4 and 5: the main pair 8-11 dB low, tones at 90-124 Hz the recording hasn't got); the stick attack was louder than recorded. All seven were refitted and approved by Kris by ear from exact-layer renders (the 16" first, then all). Scripts in `tools/fit/toms_stereo/tools/`; the method, the checks and the commands in `claude/modalis-tom-redo.md` and the zip sent to Kris (`tom_refit_2026-12-21.zip`).
+
+1. Tones: `full_refit.py` (10", 12", 13", 14": every head tone per layer; each layer's glide fitted around its measured settled pitch, capped at 1.3x the hardest layer's as the engine plays it; below 1 kHz on the de-warped recording, glide weight 1; above as `hf_refit.py`) or `hf_refit.py` (15", 16", 18": only the slots above 1 kHz, from the raw recording, no glide). Poles by ESPRIT, matched across layers into the head slots, amplitudes per channel by least squares, one image per slot, the recorded levels.
+2. Every tone checked against the recording, from 40 Hz: `hf_prune2.py` (the 16": `hf_prune.py`): a tone ringing louder or longer than the recording at its pitch is cut and shortened; low tones may ring up to twice as long where the recording does.
+3. `attack_match.py`: each layer's stick attack (L and R) turned down to the recording's onset energy above 1 kHz (the 16": the same levels set by hand before step 2).
+4. `noise_refit.py`: the noise layer (L and R) refitted to the residual of the tones and attack, no ring cap.
+5. `finish_models.py` (head-only stereo, and the mono-tuned model: the stereo model summed, the main pair's beating set as `mono_tune.py`), then `build_rim_stereo.py` on all fourteen, as before.
+6. In the repo: every slot's ring at most 13.8 s (decay rate at least 0.5/s, as the earlier fits; a few tones had fitted to 20-150 s, so the drum never went silent), and the 14"'s layer 6 attack +6 dB so the attack moves smoothly with velocity (Kris: A).
+
 Tried and not taken (scripts kept): `shortfix.py`, `shortalign.py`, `transient_joint.py` (round 6's attacks: Kris kept round 5), `stereo_short.py`, the glide scans (`glidecmp.py`, `glidescan.py`, `hfglide.py`, `upglide.py`, `wscan.py`).

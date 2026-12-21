@@ -54,10 +54,17 @@ DRUM_PARAMS = {
 }
 
 
+def own_range(model):
+    """The kit's 24 dB velocity range, or a model's own: the layers that keep their recorded level steps play at
+    the 30 dB they were set for, whatever the kit's (bake_kit.py vel_range_db; Drum::setVelRangeDb)."""
+    m = json.load(open(os.path.join(ROOT, 'resources', 'models', model + '.json')))
+    return 30.0 if m.get('levels_kept') else 24.0
+
+
 def python_render(ev, dur, noise):
     drums = {}
     for key, model in KIT:
-        p = dict(vel_range_db=24, variation=False)
+        p = dict(vel_range_db=own_range(model), variation=False)
         p.update({k: v for k, v in DRUM_PARAMS.get(key, {}).items()})
         d = E.ModalDrum(os.path.join(ROOT, 'resources', 'models', model + '.json'), **p)
         if not noise:
@@ -77,7 +84,7 @@ def python_side_diff(ev, dur):
     drum's render2 over its own hits, noise silenced, as cpp_render's --raw-stereo with every drum centred."""
     N = int(dur * SR); out = np.zeros(N)
     for key, model in KIT:
-        p = dict(vel_range_db=24, variation=False); p.update(DRUM_PARAMS.get(key, {}))
+        p = dict(vel_range_db=own_range(model), variation=False); p.update(DRUM_PARAMS.get(key, {}))
         d = E.ModalDrum(os.path.join(ROOT, 'resources', 'models', model + '.json'), **p)
         if not d.stereo: continue
         d.rng = Silent(); d.brng = Silent(); d.rngR = Silent(); d.brngR = Silent()
