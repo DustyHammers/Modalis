@@ -106,6 +106,7 @@ DrumData parseDrum(const json::Value& v)
     const std::string kind = v.at("kind").string();
     d.kind = kind == "kick" ? DrumKind::Kick : kind == "snare" ? DrumKind::Snare : kind == "octoban" ? DrumKind::Octoban : DrumKind::Tom;
     d.nativeIn = v.at("native_in").number();
+    if (const auto* r = v.find("vel_range_db")) d.velRangeDb = r->number();
     d.fMain = v.at("f_main").number();
     d.fref = v.at("fref").number();
     d.r0 = v.at("r0").number();

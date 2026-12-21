@@ -231,6 +231,10 @@ def bake_drum(key, model):
         'strike_gain_grid': gain_grid,
         'shape2_grid': shape_grid,
     }
+    if d.m.get('levels_kept'):
+        # a model whose layers carry its recorded level steps (the redone toms' levels.py, matched to the engine's
+        # 30 dB velocity range): it plays at that range, whatever the kit's (Kris, 2026-12-21; KitData velRangeDb)
+        out['vel_range_db'] = 30.0
     if d.stereo:
         # a stereo drum (the redone toms): one mode bank (the layers above, in its basis) heard in L and R through
         # "bank_out"; "right" holds the R channel's own noise layer and transient, and its amplitudes as R hears

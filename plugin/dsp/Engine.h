@@ -206,7 +206,8 @@ public:
     }
     void setClickMix(double x) { clickMix_ = x; if (r_) r_->setClickMix(x); }
     void setNoiseMix(double x) { noiseMix_ = x; if (r_) r_->setNoiseMix(x); }
-    void setVelRangeDb(double x) { velRange_ = x; if (r_) r_->setVelRangeDb(x); }
+    // the kit's velocity range; a model whose layers carry its recorded level steps keeps its own (DrumData::velRangeDb)
+    void setVelRangeDb(double x) { velRange_ = d_ != nullptr && d_->velRangeDb > 0 ? d_->velRangeDb : x; if (r_) r_->setVelRangeDb(x); }
     // A fixed level trim for one articulation (gain, 1 = none): scales everything its strikes
     // make (modes, noise, contact transient).
     void setArtTrim(Art a, double gain) { artTrim_[(size_t) a] = gain; if (r_) r_->setArtTrim(a, gain); }

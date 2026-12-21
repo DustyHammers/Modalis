@@ -52,6 +52,9 @@ struct DrumData
     DrumKind kind = DrumKind::Tom;
     int K = 0;
     double nativeIn = 14, fMain = 100, fref = 200, r0 = 0.35, glideGmax = 0;
+    // > 0: the model's layers carry its recorded level steps, matched to this velocity range (the redone toms: 30 dB);
+    // the drum plays at it whatever the kit's range (Drum::setVelRangeDb). 0: the kit's range sets the dynamics.
+    double velRangeDb = 0;
     std::vector<std::array<double, 2>> bands;          // noise bands lo, hi
     std::vector<double> bandNormCorr;
     std::array<std::vector<Layer>, kNumArts> arts;     // empty vector: articulation not available
