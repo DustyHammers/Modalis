@@ -6,6 +6,7 @@
 #include "Json.h"
 
 #include <array>
+#include <complex>
 #include <memory>
 #include <string>
 #include <vector>
@@ -61,12 +62,15 @@ struct DrumData
     std::vector<std::vector<double>> shape2Grid;       // [radius index][slot]
     bool hasSym = false;
     SymBank sym;
-    // A stereo drum (the redone toms, 2026-12-20; prototype/engine.py's stereo drums): this DrumData is its L
-    // channel and `right` its R channel, each with that channel's complex mode amplitudes (the shared
-    // amplitude times the mode's fixed image weight), noise layer and contact transient; everything derived
-    // (lug twins, strike and shape grids, f_main) is shared. The engine plays it as two Drums struck and
-    // set together. Null: a mono drum.
+    // A stereo drum (the redone toms, 2026-12-20; prototype/engine.py's stereo drums): one mode bank heard in L
+    // and R. This DrumData's layers hold the bank in its basis (each slot as its louder channel hears it, the
+    // shared amplitude times that channel's image weight) and its L channel's noise layer and contact transient;
+    // bankOutL / bankOutR read each slot's state into L and R (the louder channel's weight exactly 1, the
+    // other's at most 1 in size). `right` is the R channel: its own noise layer and transient, and its slot
+    // amplitudes as R hears them (for R's per-hit calculations only: it rings no bank of its own). Everything
+    // derived (lug twins, strike and shape grids, f_main) is shared. Null / empty: a mono drum.
     std::shared_ptr<const DrumData> right;
+    std::vector<std::complex<double>> bankOutL, bankOutR;
 
     bool hasArt(Art a) const { return ! arts[(size_t) a].empty(); }
 };

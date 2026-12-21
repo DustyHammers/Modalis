@@ -94,6 +94,28 @@ void Drum::init(const DrumData* data, const KitData* kit, bool restrikeDamp, boo
     {
         r_ = std::make_unique<Drum>();
         r_->init(data->right.get(), kit, restrikeDamp, variation, maxBlock, salt, chanSeed + 1);
+        // one bank, rung here and read into both channels (bake_kit.py bank_basis); R rings none of its own
+        if (data->bankOutL.size() != K || data->bankOutR.size() != K) throw std::runtime_error("stereo drum without its bank outputs");
+        r_->noBank_ = true;
+        shared_ = true;
+        domL_.assign(K, 0); cXr_.assign(K, 0); cXi_.assign(K, 0); cLabs_.assign(K, 0); cL_.assign(K, 0);
+        for (size_t k = 0; k < K; ++k)
+        {
+            const C cl = data->bankOutL[k], cr = data->bankOutR[k];
+            domL_[k] = cl == C(1.0, 0.0) ? 1 : 0;
+            const C x = domL_[k] ? cr : cl;
+            cXr_[k] = x.real(); cXi_[k] = x.imag();
+            cL_[k] = cl; cLabs_[k] = std::abs(cl);
+        }
+        twDomL_.assign(S, 0); twXr_.assign(S, 0); twXi_.assign(S, 0); twL_.clear(); twR_.clear();
+        for (size_t s = 0; s < S; ++s)
+        {
+            const size_t k = (size_t) d_->lug.slots[s];
+            twDomL_[s] = domL_[k]; twXr_[s] = cXr_[k]; twXi_[s] = cXi_[k];
+            (domL_[k] ? twL_ : twR_).push_back((int) s);
+        }
+        actX_.assign(K, 0);
+        wr_.assign(gr_.size(), 0); wi_ = wr_;
     }
     useArt(Art::Head);
     // the prototype starts from the hardest head layer's frequencies
@@ -107,7 +129,9 @@ void Drum::init(const DrumData* data, const KitData* kit, bool restrikeDamp, boo
         const Layer& H = d_->arts[(size_t) Art::Head].empty() ? (*L_)[0] : d_->arts[(size_t) Art::Head][0];
         std::vector<size_t> idx(H.freq.size());
         for (size_t i = 0; i < idx.size(); ++i) idx[i] = i;
-        std::sort(idx.begin(), idx.end(), [&](size_t a, size_t b) { return H.amp[a] > H.amp[b]; });
+        // a stereo drum: by each slot's strength in L and R together (its bank amplitudes are in the bank's basis)
+        const auto w = [&](size_t k) { return shared_ ? std::sqrt(std::norm(d_->bankOutL[k]) + std::norm(d_->bankOutR[k])) : 1.0; };
+        std::sort(idx.begin(), idx.end(), [&](size_t a, size_t b) { return H.amp[a] * w(a) > H.amp[b] * w(b); });
         double sx = 0, sy = 0, sxx = 0, sxy = 0; int n = 0;
         for (size_t j = 0; j < idx.size() && n < 60; ++j)
         {
@@ -535,7 +559,12 @@ Drum::Burst& Drum::newBurst()
 
 void Drum::strike(double vel, Art art)
 {
-    if (r_) r_->strike(vel, art);
+    if (r_)
+    {
+        r_->bankActive_ = bankActive_;   // R reads whether the (shared) bank rings: its re-strike damping of the
+        r_->twinActive_ = twinActive_;   // noise layer and contact modes follows it, as L's does
+        r_->strike(vel, art);
+    }
     useArt(art);
     art = art_;
     const std::vector<Layer>& L = *L_;
@@ -559,10 +588,13 @@ void Drum::strike(double vel, Art art)
         std::vector<double>& fac = scratchA_;
         double tc = 0;
         contactDamp(vel, art, fac, tc);
-        if (! (zrmValid_ && rmLeft_ > 0)) std::fill(zrm_.begin(), zrm_.end(), C(0));
-        for (size_t k = 0; k < K; ++k) zrm_[k] += z_[k] * (1 - fac[k]);
-        zrmValid_ = true;
-        if (twinsOn)
+        if (! noBank_)   // a stereo drum's R channel has no bank of its own (L's holds the one bank)
+        {
+            if (! (zrmValid_ && rmLeft_ > 0)) std::fill(zrm_.begin(), zrm_.end(), C(0));
+            for (size_t k = 0; k < K; ++k) zrm_[k] += z_[k] * (1 - fac[k]);
+            zrmValid_ = true;
+        }
+        if (twinsOn && ! noBank_)
         {
             if (! (zrmtValid_ && rmLeft_ > 0)) std::fill(zrmt_.begin(), zrmt_.end(), C(0));
             for (size_t s = 0; s < S; ++s) zrmt_[s] += zt_[s] * (1 - fac[(size_t) d_->lug.slots[s]]);
@@ -741,13 +773,14 @@ void Drum::strike(double vel, Art art)
                 const double dk = (1 - fr) * A.decay[k] + fr * B.decay[k] + kPi * calfT_.loss * f;
                 const C pz = modePole(f, dk), Arec = cpol(amp[k], ph[k]);
                 const C An = Arec * drive(pz);
-                oneShotMode(Arec, pz, true);
+                oneShotMode(shared_ ? Arec * cL_[k] : Arec, pz, true);
                 amp[k] = std::abs(An);
                 ph[k] = amp[k] > 0 ? std::arg(An) : ph[k];
             }
-            eRec += a0 * a0;
-            eNew += amp[k] * amp[k];
-            calfE0_[k] = a0 * a0; calfE1_[k] = amp[k] * amp[k]; calfFq_[k] = (1 - fr) * A.freq[k] + fr * B.freq[k];
+            const double cl2 = shared_ ? cLabs_[k] * cLabs_[k] : 1.0;   // a stereo drum: as its L channel hears it
+            eRec += a0 * a0 * cl2;
+            eNew += amp[k] * amp[k] * cl2;
+            calfE0_[k] = a0 * a0 * cl2; calfE1_[k] = amp[k] * amp[k] * cl2; calfFq_[k] = (1 - fr) * A.freq[k] + fr * B.freq[k];
         }
         else if (driven)
         {
@@ -755,11 +788,12 @@ void Drum::strike(double vel, Art art)
             const double f = ((1 - fr) * A.freq[k] + fr * B.freq[k]) * tune_, dk = (1 - fr) * A.decay[k] + fr * B.decay[k];
             const C pz = modePole(f, dk), Arec = cpol(amp[k], ph[k]);
             const C An = Arec * drive(pz);
-            oneShotMode(Arec, pz, true);
-            eRec += amp[k] * amp[k];
+            oneShotMode(shared_ ? Arec * cL_[k] : Arec, pz, true);
+            const double cl2 = shared_ ? cLabs_[k] * cLabs_[k] : 1.0;
+            eRec += amp[k] * amp[k] * cl2;
             amp[k] = std::abs(An);
             ph[k] = amp[k] > 0 ? std::arg(An) : ph[k];
-            eNew += amp[k] * amp[k];
+            eNew += amp[k] * amp[k] * cl2;
         }
     }
     // new hit's mode amplitudes; with uneven lug tension the split pairs share them by strike angle
@@ -774,14 +808,14 @@ void Drum::strike(double vel, Art art)
             const double dl = d_->lug.m[s] * (th - d_->lug.phi[s]);
             amp[k] *= lugBoost_;                                     // Lug Detune's character: louder split overtones
             const C b = cpol(amp[k], ph[k]);
-            zt_[s] += b * std::sin(dl);
+            if (! noBank_) zt_[s] += b * std::sin(dl);
             amp[k] *= std::cos(dl);
         }
         twinActive_ = true;
     }
     for (size_t k = 0; k < K; ++k)
     {
-        z_[k] += cpol(amp[k], ph[k]);
+        if (! noBank_) z_[k] += cpol(amp[k], ph[k]);
         F_[k] = (1 - fr) * A.freq[k] + fr * B.freq[k];
         D_[k] = (1 - fr) * A.decay[k] + fr * B.decay[k];
         gw_[k] = hasGw_ ? (1 - fr) * A.glideW[k] + fr * B.glideW[k] : 1.0;
@@ -1043,15 +1077,17 @@ double Drum::woodHoopsTrimDb() const
     return d_->key == "snare1" ? -3.0 : d_->key == "snare2" ? -3.4 : 0.0;
 }
 
-void Drum::render(double* out, int n)
+void Drum::render(double* out, int n, double* outR)
 {
     if (n <= 0) return;
-    renderBank(out, n);
+    if (shared_) renderBank2(out, outR, n);
+    else if (! noBank_) renderBank(out, n);
     renderNoise(out, n);
     renderTransients(out, n);
     renderPulses(out, n);
     renderBursts(out, n);
     renderOneShot(out, n);
+    if (r_) r_->render(outR, n);   // the R channel's own noise layer and contact transient
 }
 
 void Drum::computePoles(bool all, double gam)
@@ -1181,6 +1217,138 @@ void Drum::renderBank(double* out, int n)
             }
         }
         ringBlock(z_.data(), pblk_.data(), act_.data(), nAct_, gr_.data(), gi_.data(), hr_.data(), hi_.data(), out + k0, b);
+        if (nAct_ == 0 && rmLeft_ <= 0)
+        {
+            std::fill(z_.begin(), z_.end(), C(0));
+            bankActive_ = false;
+            zrmValid_ = false;
+            if (! twinActive_)
+            {
+                const int rest = n - k0 - b;
+                if (rest > 0)
+                {
+                    gam_ *= std::exp(-rest / (tau_ * sr_));
+                    if (gam2_ != 0) gam2_ *= std::exp(-rest / (tau2_ * sr_));
+                }
+                return;
+            }
+        }
+    }
+}
+
+// A stereo drum's bank (one state per slot, as its louder channel hears it): rings a set of states through one
+// block, adding their real parts to outF (that channel) and Re(x z) to outX (the other, x the cross weight).
+static double ringBlock2(std::complex<double>* z, const std::complex<double>* p, const int* idx, int n,
+                         const double* xr, const double* xi, double* ar, double* ai, double* cr, double* ci,
+                         double* wr, double* wi, double* outF, double* outX, int b)
+{
+    for (int j = 0; j < n; ++j)
+    {
+        const int k = idx[j];
+        ar[j] = z[k].real(); ai[j] = z[k].imag(); cr[j] = p[k].real(); ci[j] = p[k].imag();
+        wr[j] = xr[k]; wi[j] = xi[k];
+    }
+    for (int i = 0; i < b; ++i)
+    {
+        double accF = 0, accX = 0;
+#pragma omp simd reduction(+ : accF, accX)
+        for (int j = 0; j < n; ++j)
+        {
+            const double re = ar[j] * cr[j] - ai[j] * ci[j];
+            const double im = ar[j] * ci[j] + ai[j] * cr[j];
+            ar[j] = re; ai[j] = im;
+            accF += re;
+            accX += wr[j] * re - wi[j] * im;
+        }
+        outF[i] += accF;
+        outX[i] += accX;
+    }
+    double e = 0;
+    for (int j = 0; j < n; ++j)
+    {
+        const int k = idx[j];
+        z[k] = { ar[j], ai[j] };
+        e += ar[j] * ar[j] + ai[j] * ai[j];
+    }
+    return e;
+}
+
+// renderBank for a stereo drum: the same steps on the one bank, read into L and R (shared_). A slot goes
+// silent when it is below kSilent in its louder channel (so in both).
+void Drum::renderBank2(double* outL, double* outR, int n)
+{
+    const size_t K = (size_t) K_, S = d_->lug.slots.size();
+    if (! bankActive_ && ! twinActive_)
+    {
+        gam_ *= std::exp(-n / (tau_ * sr_));
+        if (gam2_ != 0) gam2_ *= std::exp(-n / (tau2_ * sr_));
+        rmLeft_ = 0;
+        return;
+    }
+    for (int k0 = 0; k0 < n; k0 += kBlock)
+    {
+        const int b = std::min(kBlock, n - k0);
+        double gam = gam2_ != 0 ? gam_ + gam2_ : gam_;
+        gam_ *= std::exp(-b / (tau_ * sr_));
+        if (gam2_ != 0) gam2_ *= std::exp(-b / (tau2_ * sr_));
+        if (gam < 1e-12)
+        {
+            if (gam != 0 || gam_ != 0 || gam2_ != 0) polesDirty_ = true;
+            gam = gam_ = gam2_ = 0;
+        }
+        if (rmLeft_ > 0)
+        {
+            if (polesDirty_ || gam != 0) { computePoles(true, gam); polesDirty_ = false; }
+            const double f = (double) std::min(b, rmLeft_) / rmTot_;
+            if (twinActive_ && zrmtValid_)
+                for (size_t s = 0; s < S; ++s)
+                {
+                    zt_[s] -= zrmt_[s] * f;
+                    zrmt_[s] *= std::pow(ptw_[s], b);
+                }
+            for (size_t k = 0; k < K; ++k)
+            {
+                z_[k] -= zrm_[k] * f;
+                zrm_[k] *= std::pow(pblk_[k], b);
+            }
+            rmLeft_ -= b;
+        }
+        int nL = 0, nX = 0;
+        for (size_t k = 0; k < K; ++k)
+            if (std::norm(z_[k]) > kSilent)
+            {
+                if (domL_[k]) act_[(size_t) nL++] = (int) k;
+                else actX_[(size_t) nX++] = (int) k;
+            }
+        nAct_ = nL + nX;
+        if (polesDirty_ || gam != 0)
+        {
+            // computePoles(false) visits act_[0 .. nAct_): every ringing slot, both lists
+            if (! polesDirty_)
+                for (int j = 0; j < nX; ++j) act_[(size_t) (nL + j)] = actX_[(size_t) j];
+            computePoles(polesDirty_, gam);
+            polesDirty_ = false;
+        }
+        if (twinActive_ && S > 0)
+        {
+            double e = 0;
+            if (! twL_.empty())
+                e += ringBlock2(zt_.data(), ptw_.data(), twL_.data(), (int) twL_.size(), twXr_.data(), twXi_.data(),
+                                gr_.data(), gi_.data(), hr_.data(), hi_.data(), wr_.data(), wi_.data(), outL + k0, outR + k0, b);
+            if (! twR_.empty())
+                e += ringBlock2(zt_.data(), ptw_.data(), twR_.data(), (int) twR_.size(), twXr_.data(), twXi_.data(),
+                                gr_.data(), gi_.data(), hr_.data(), hi_.data(), wr_.data(), wi_.data(), outR + k0, outL + k0, b);
+            if (e < kSilent * (double) S && rmLeft_ <= 0)
+            {
+                std::fill(zt_.begin(), zt_.end(), C(0));
+                twinActive_ = false;
+                zrmtValid_ = false;
+            }
+        }
+        ringBlock2(z_.data(), pblk_.data(), act_.data(), nL, cXr_.data(), cXi_.data(),
+                   gr_.data(), gi_.data(), hr_.data(), hi_.data(), wr_.data(), wi_.data(), outL + k0, outR + k0, b);
+        ringBlock2(z_.data(), pblk_.data(), actX_.data(), nX, cXr_.data(), cXi_.data(),
+                   gr_.data(), gi_.data(), hr_.data(), hi_.data(), wr_.data(), wi_.data(), outR + k0, outL + k0, b);
         if (nAct_ == 0 && rmLeft_ <= 0)
         {
             std::fill(z_.begin(), z_.end(), C(0));
@@ -1655,14 +1823,13 @@ void Kit::renderDrumJob(void* kit, int drum)
     std::fill(o, o + k.jobN_, 0.0);
     Drum& dr = k.drums_[(size_t) drum];
     const bool wasSilent = dr.silent();
-    dr.render(o, k.jobN_);
     double* oR = nullptr;
     if (dr.stereo())   // its R channel in the same job
     {
         oR = k.outsR_[(size_t) drum].data();
         std::fill(oR, oR + k.jobN_, 0.0);
-        dr.renderRight(oR, k.jobN_);
     }
+    dr.render(o, k.jobN_, oR);
     k.runShell(drum, o, oR, k.jobN_, wasSilent);   // the shell's ring, in the drum's own job
 }
 

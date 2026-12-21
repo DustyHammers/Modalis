@@ -172,6 +172,14 @@ DrumData parseDrum(const json::Value& v)
             }
         }
         d.right = std::move(R);
+        // the one bank's outputs (bake_kit.py bank_basis): per slot [cL re, cL im, cR re, cR im]
+        const auto w = rows<4>(v.at("bank_out"));
+        if (w.size() != (size_t) d.K) throw std::runtime_error("bake: bank_out slot count");
+        for (const auto& c : w)
+        {
+            d.bankOutL.emplace_back(c[0], c[1]);
+            d.bankOutR.emplace_back(c[2], c[3]);
+        }
     }
     if (const Value* s = v.find("sym"))
     {

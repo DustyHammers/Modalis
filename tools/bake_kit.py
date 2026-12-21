@@ -151,6 +151,21 @@ def stereo_layers(L, u):
     return out
 
 
+def bank_basis(uL, uR):
+    """A stereo drum's one mode bank in C++ (Engine.cpp, "one bank, two outputs"): each slot's state is kept as its
+    louder channel hears it (u_dom = uL or uR, whichever is larger), so that channel reads the state as it is and
+    the other through c = u_other / u_dom (|c| <= 1). Returns u_dom and, per slot, [cL re, cL im, cR re, cR im]
+    with the louder channel's weight exactly 1."""
+    uL = np.asarray(uL); uR = np.asarray(uR)
+    domL = np.abs(uL) >= np.abs(uR)
+    udom = np.where(domL, uL, uR)
+    out = []
+    for k in range(len(uL)):
+        c = 0j if udom[k] == 0 else (uR[k] / udom[k] if domL[k] else uL[k] / udom[k])
+        out.append([1.0, 0.0, float(c.real), float(c.imag)] if domL[k] else [float(c.real), float(c.imag), 1.0, 0.0])
+    return udom, out
+
+
 def right_layer(l):
     """the R channel's per-layer data (KitData.cpp's "right"): its amplitudes, phases, noise layer, transient"""
     o = layer_out({**l, 'noise': l['noise_r'], 'transient': l.get('transient_r')})
@@ -202,7 +217,9 @@ def bake_drum(key, model):
         'glide_gmax': float(d.gmax),
         'bands': [[float(lo), float(hi)] for lo, hi in d.bands],
         'band_norm_corr': corr,
-        'articulations': {a: [layer_out(l) for l in (stereo_layers(v['layers'], d.uL) if d.stereo else v['layers'])] for a, v in arts.items()},
+        # a stereo drum's layers in its bank's basis (bank_basis: each slot as its louder channel hears it)
+        'articulations': {a: [layer_out(l) for l in (stereo_layers(v['layers'], bank_basis(d.uL, d.uR)[0]) if d.stereo else v['layers'])]
+                          for a, v in arts.items()},
         'lug': {
             'count': int(next((v for k, v in d.LUGS.items() if model.startswith(k)), 8)),
             'slots': [int(s) for s in d.lugS],
@@ -215,8 +232,11 @@ def bake_drum(key, model):
         'shape2_grid': shape_grid,
     }
     if d.stereo:
-        # a stereo drum (the redone toms): this bake's layers are its L channel, "right" its R channel; the
+        # a stereo drum (the redone toms): one mode bank (the layers above, in its basis) heard in L and R through
+        # "bank_out"; "right" holds the R channel's own noise layer and transient, and its amplitudes as R hears
+        # them (for the R channel's per-hit calculations: CALFTONE's energies, the driven contact's one-shot); the
         # derived tables above (grids, lug twins, f_main) come from the shared bank and serve both
+        out['bank_out'] = bank_basis(d.uL, d.uR)[1]
         out['right'] = {
             'bands': [[float(lo), float(hi)] for lo, hi in d.bandsR],
             'band_norm_corr': [float(d.bnormR[j] / exact_norm(s_)) for j, s_ in enumerate(d.sosR)],

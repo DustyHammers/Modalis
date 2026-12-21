@@ -59,12 +59,12 @@ public:
     void reset();
 
     void strike(double vel, Art art);
-    // Adds n samples to out (a stereo drum: its L channel).
-    void render(double* out, int n);
-    // A stereo drum (DrumData::right; the redone toms, 2026-12-20): a second Drum, its R channel, struck and set
-    // with this one (every setter below passes on to it) and rendered by renderRight. Mono drums: none.
+    // Adds n samples to out; a stereo drum: its L channel to out and its R channel to outR (both needed).
+    void render(double* out, int n, double* outR = nullptr);
+    // A stereo drum (DrumData::right; the redone toms, 2026-12-20): one mode bank, rung here and read into L and
+    // R (DrumData::bankOutL / bankOutR), and a second Drum, its R channel's noise layer and contact transient,
+    // struck and set with this one (every setter below passes on to it; it rings no bank). Mono drums: none.
     bool stereo() const noexcept { return r_ != nullptr; }
-    void renderRight(double* out, int n) { if (r_) r_->render(out, n); }
 
     // Tune, -4 .. +4 semitones (Kris, 2026-12-06; was +/-2): the head's tension. Every mode moves by
     // the same ratio; each decay rate by that ratio to the drum's own loss law (decayN_, init: a tighter
@@ -295,7 +295,7 @@ public:
     double tuneRatio() const { return tune_; }
     double decayMul(double f) const;            // multiplies decay rates (decay parameter)
     const DrumData& data() const { return *d_; }
-    bool silent() const { return ! bankActive_ && ! twinActive_ && nTr_ == 0 && nPulse_ == 0 && nBurst_ == 0 && ! noiseActive_ && (! r_ || r_->silent()); }
+    bool silent() const { return ((! bankActive_ && ! twinActive_) || noBank_) && nTr_ == 0 && nPulse_ == 0 && nBurst_ == 0 && ! noiseActive_ && (! r_ || r_->silent()); }
     // The modal slots ringing: the kit's cost estimate for rendering this drum (heaviest first).
     int ringingSlots() const { return nAct_; }
     double bandNorm(int j) const { return bnorm_[(size_t) j]; }
@@ -405,6 +405,16 @@ private:
     std::vector<double> wblk_, mag_, gr_, gi_, hr_, hi_;
     std::vector<int> act_;
     int nAct_ = 0;
+    // a stereo drum's one bank (DrumData::bankOutL / R): each slot's state as its louder channel hears it, read
+    // as it is into that channel (domL_: L) and through the cross weight (cXr_, cXi_) into the other; the lug
+    // twins by their slot's; actX_ the ringing slots louder in R (act_ those louder in L)
+    bool shared_ = false;            // this drum rings a stereo bank
+    bool noBank_ = false;            // this drum is a stereo drum's R channel: no bank of its own
+    std::vector<char> domL_, twDomL_;
+    std::vector<double> cXr_, cXi_, cLabs_, twXr_, twXi_, wr_, wi_;
+    std::vector<C> cL_;
+    std::vector<int> actX_, twL_, twR_;
+    void renderBank2(double* outL, double* outR, int n);
     bool polesDirty_ = true, magDirty_ = true;
     std::vector<double> scratchA_, scratchB_, scratchC_, scratchPh_;
 
