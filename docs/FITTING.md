@@ -13,6 +13,7 @@ The method for each drum, its rounds and Kris's choices are in the project docs:
 - `modalis-roto-toms-prototype.md`
 - `modalis-copper-snare.md`
 - `modalis-main-snare-refit.md`
+- `modalis-tom-redo.md`
 
 This file maps each locked model to the commands that made it.
 
@@ -23,6 +24,7 @@ This file maps each locked model to the commands that made it.
 | `tools/fit/sp/` | The SP kit (kicks, toms, gong drum, octobans, Snares 1-4), November 2026. Also: the decoder (`cdd4.py`, `extract.py`); the analysis library (`modal.py`, md5 a998932f); the prototype engine as it was at each step (`engine_v*.py`, md5 in the name); evaluation and render scripts. `ddscan/` lists the soundbank's files and layers. `bank.cpp` is the first C++ resonator-bank benchmark. |
 | `tools/fit/roto/` | The roto-toms (2026-12-11): their decoder (`cdd4.py`, with the layer-table fix; `cdd4_before_layerfix.py` the one before), fit, build, band refine, renders. |
 | `tools/fit/copper/` | The copper snare (2026-12-11 .. 13), one folder per round (below). |
+| `tools/fit/toms_stereo/` | The redone toms (2026-12-20): Kris's stereo ladder recordings of the 10", 12", 13", 14", 15", 16" and 18" toms. `fit/` the SP chain as used (`engine_735fd0ea.py` is `prototype/engine.py` as it was; import it as `engine`), `tools/` every round's scripts (below). |
 | `tools/fit/main_snare_refit/` | The Main Snare refit from Kris's recordings (2026-12-13), **shelved** (Kris: cancelled for now). Nothing of it is in the plugin. |
 
 **Running them.** They were run from a working folder with three subfolders:
@@ -94,3 +96,18 @@ The models in the repo, in order:
 
 - The intermediate files: decoded layers, `ana/` analyses, the stand-alone head, rim and side models, and the backups named in the project docs. They exist only in the working folder they were made in.
 - The inline steps marked above: Snare 2's and Snare 4's derived side sticks, and the roto-toms' ring C. Each is a one-line scale, described above and in the project docs.
+
+## The redone toms (stereo, 2026-12-20)
+
+`TOM_970_Tom10in` .. `TOM_976_Floor18in` and their `*_monotuned` versions, from `tools/fit/toms_stereo/`. Run from a working folder with `wav/` (the L + R sum per layer), `wavL/`, `wavR/`, `ana/` and the `models*/` folders; `layers_info.json` holds each take's cut and level. Every round and Kris's choices: `claude/modalis-tom-redo.md`.
+
+1. `fit/pipeline.py`, `fit/build_models.py` on the sum, then `fit/fix_models2.py`, `fit/fix_collinear.py` (as the SP toms).
+2. `tools/glide2.py`: the glide, robust (a 2-pole cluster for the main pair, a decay sanity check, amplitudes by a ridge solve, 1e-3). `tools/glidew.py`: each slot's glide weight (capped at 1).
+3. `tools/refine.py` (band matching, the main cluster and the swept slots left out), `tools/peakdecay.py` (each partial's peak and decay, to 2.8 s), `tools/floorfix.py`.
+4. `tools/levels.py`: the layers at the recorded levels (0, -3.7, -6.7, -11, -13.5, -19.5, -22.8 dB). This is `models_pretr`.
+5. `tools/mono_tune.py` (the mono-tuned set); `tools/stereo_fit.py` and `tools/stereo_align.py` (L and R, one image per mode); `tools/reclick.py`; `fit/transient_fit.py` per layer (`--norefit` for L and R). This is round 5 (`models_r5`, `models_M_r5`, `models_L2_r5`, `models_R2_r5`).
+6. `tools/make_stereo.py`: L and R merged into one stereo model (the shared amplitude s and the weights uL, uR per mode: the rank-1 split of each mode's L and R amplitudes over the layers), the files in `resources/models/`.
+
+`stereo_align.py` takes a conjugate the wrong way round: its result is one image per mode, as wanted, but not the closest such fit. Kept as Kris approved it; a corrected one can be compared by ear.
+
+Tried and not taken (scripts kept): `shortfix.py`, `shortalign.py`, `transient_joint.py` (round 6's attacks: Kris kept round 5), `stereo_short.py`, the glide scans (`glidecmp.py`, `glidescan.py`, `hfglide.py`, `upglide.py`, `wscan.py`).
