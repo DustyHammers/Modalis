@@ -6,6 +6,7 @@
 #include "Json.h"
 
 #include <array>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -60,6 +61,12 @@ struct DrumData
     std::vector<std::vector<double>> shape2Grid;       // [radius index][slot]
     bool hasSym = false;
     SymBank sym;
+    // A stereo drum (the redone toms, 2026-12-20; prototype/engine.py's stereo drums): this DrumData is its L
+    // channel and `right` its R channel, each with that channel's complex mode amplitudes (the shared
+    // amplitude times the mode's fixed image weight), noise layer and contact transient; everything derived
+    // (lug twins, strike and shape grids, f_main) is shared. The engine plays it as two Drums struck and
+    // set together. Null: a mono drum.
+    std::shared_ptr<const DrumData> right;
 
     bool hasArt(Art a) const { return ! arts[(size_t) a].empty(); }
 };

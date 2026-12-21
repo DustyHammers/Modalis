@@ -142,6 +142,37 @@ DrumData parseDrum(const json::Value& v)
         for (const auto& r : g) if ((int) r.size() != d.K) throw std::runtime_error("bake: strike grid row size");
     for (const auto& r : d.shape2Grid) if ((int) r.size() != d.K) throw std::runtime_error("bake: shape grid row size");
     if (d.shape2Grid.empty()) throw std::runtime_error("bake: no shape2 grid");
+    if (const Value* r = v.find("right"))
+    {
+        // the R channel of a stereo drum: the L channel's data with R's amplitudes, phases, noise layer and
+        // contact transient (bands of its own)
+        auto R = std::make_shared<DrumData>(d);
+        R->bands = rows<2>(r->at("bands"));
+        R->bandNormCorr = nums(r->at("band_norm_corr"));
+        if (R->bandNormCorr.size() != R->bands.size()) throw std::runtime_error("bake: right band_norm_corr size");
+        for (const auto& [name, layers] : r->at("articulations").object())
+        {
+            const int a = name == "head" ? 0 : name == "rim" ? 1 : name == "side" ? 2 : -1;
+            if (a < 0 || layers.array().size() != d.arts[(size_t) a].size())
+                throw std::runtime_error("bake: right articulation " + name + " does not match");
+            size_t i = 0;
+            for (const auto& l : layers.array())
+            {
+                Layer& L = R->arts[(size_t) a][i++];
+                L.amp = nums(l.at("amp"));
+                L.phase = nums(l.at("phase"));
+                L.noisePeak = nums(l.at("noise_peak"));
+                L.noiseDecay = nums(l.at("noise_decay"));
+                L.trModes = rows<4>(l.at("tr_modes"));
+                L.trPulses = rows<3>(l.at("tr_pulses"));
+                L.trBurst = rows<3>(l.at("tr_burst"));
+                if (L.amp.size() != (size_t) d.K || L.phase.size() != (size_t) d.K) throw std::runtime_error("bake: right layer slot count");
+                if (L.noisePeak.size() != R->bands.size() || L.noiseDecay.size() != R->bands.size())
+                    throw std::runtime_error("bake: right layer noise band count");
+            }
+        }
+        d.right = std::move(R);
+    }
     if (const Value* s = v.find("sym"))
     {
         d.hasSym = true;

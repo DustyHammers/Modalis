@@ -43,7 +43,7 @@ uint32_t crc32(const std::string& s)
 // ------------------------------------------------------------------------------------------------
 // Drum
 
-void Drum::init(const DrumData* data, const KitData* kit, bool restrikeDamp, bool variation, int maxBlock, uint32_t salt)
+void Drum::init(const DrumData* data, const KitData* kit, bool restrikeDamp, bool variation, int maxBlock, uint32_t salt, uint32_t chanSeed)
 {
     d_ = data;
     kit_ = kit;
@@ -69,7 +69,7 @@ void Drum::init(const DrumData* data, const KitData* kit, bool restrikeDamp, boo
     bp_.assign(nb, BandPass {});
     bnorm_.assign(nb, 0); env_.assign(nb, 0); nd_.assign(nb, 0); bandfc_.assign(nb, 0); bmul_.assign(nb, 1);
     effEnv_.assign(nb, 0); effR_.assign(nb, 0);
-    noise_.resize((int) nb, 7 + crc32(d_->model) + salt);
+    noise_.resize((int) nb, 7 + crc32(d_->model) + salt + chanSeed);
     for (size_t j = 0; j < nb; ++j) bandfc_[j] = std::sqrt(d_->bands[j][0] * d_->bands[j][1]);
     tr_.assign(kMaxTransients, Transient {});
     pulses_.assign(kMaxPulses, Pulse {});
@@ -84,10 +84,17 @@ void Drum::init(const DrumData* data, const KitData* kit, bool restrikeDamp, boo
         }
     bbp_.assign(nbb, BandPass {});
     bbnorm_.assign(nbb, 0);
-    burstNoise_.resize((int) nbb, 11 + crc32(d_->model) + salt);
+    burstNoise_.resize((int) nbb, 11 + crc32(d_->model) + salt + chanSeed);
     maxBlock_ = maxBlock;
     benv_.assign(nbb * (size_t) kBurstBlock, 0);
     vrng_.reseed(crc32(d_->model + ".json") + salt);
+    // a stereo drum's R channel: a Drum of its own on R's data, the same hit variation, its own noise
+    r_.reset();
+    if (data->right)
+    {
+        r_ = std::make_unique<Drum>();
+        r_->init(data->right.get(), kit, restrikeDamp, variation, maxBlock, salt, chanSeed + 1);
+    }
     useArt(Art::Head);
     // the prototype starts from the hardest head layer's frequencies
     F_ = (*L_)[0].freq;
@@ -117,6 +124,7 @@ void Drum::init(const DrumData* data, const KitData* kit, bool restrikeDamp, boo
 
 void Drum::prepare(double sampleRate)
 {
+    if (r_) r_->prepare(sampleRate);
     sr_ = sampleRate;
     // the softer contact's buffers (strike): its force up to 25 ms; the one-shot ring a power of two
     // past 80 ms
@@ -158,6 +166,7 @@ void Drum::designBands()
 
 void Drum::reset()
 {
+    if (r_) r_->reset();
     std::fill(z_.begin(), z_.end(), C(0));
     std::fill(zrm_.begin(), zrm_.end(), C(0));
     std::fill(zt_.begin(), zt_.end(), C(0));
@@ -196,6 +205,7 @@ void Drum::updateDecayCache()
 
 void Drum::setCalf(bool on, const HeadTone& t)
 {
+    if (r_) r_->setCalf(on, t);
     calfT_ = t;
     calf_ = on;
 }
@@ -269,17 +279,20 @@ void Drum::renderOneShot(double* out, int n)
 // the plugin's Tune: -4 .. +4 semitones, the roto-toms -6 .. +6 (Kris, 2026-12-11; KitMap.h tuneRangeSt)
 void Drum::setTune(double semi)
 {
+    if (r_) r_->setTune(semi);
     const double t = std::pow(2.0, clampd(semi, -6, 6) / 12.0);
     if (t != tune_) { tune_ = t; polesDirty_ = true; magDirty_ = true; tuneDecay_ = tunePhysics_ ? std::pow(t, decayN_) : 1.0; }
 }
 void Drum::setLugDetune(double x)
 {
+    if (r_) r_->setLugDetune(x);
     // 0 .. 8: 1 is the prototype's lug_detune 1 (5 % RMS); the plugin's range reaches 8 (40 %)
     const double l = clampd(x, 0, 8);
     if (l != lug_) { lug_ = l; polesDirty_ = true; }
 }
 void Drum::setLugCharacter(double u)
 {
+    if (r_) r_->setLugCharacter(u);
     u = clampd(u, 0, 1);
     if (u == lugU_) return;
     lugU_ = u;
@@ -302,26 +315,31 @@ void Drum::setLugCharacter(double u)
 }
 void Drum::setDecay(double x)
 {
+    if (r_) r_->setDecay(x);
     decay_ = clampd(x, 0.25, 4.0);
     updateDecayCache();
     magDirty_ = polesDirty_ = true;
 }
 void Drum::setStrikePos(double r)
 {
+    if (r_) r_->setStrikePos(r);
     if (isKick_) return;
     strikePos_ = r < 0 ? d_->r0 : clampd(r, 0, 0.95);
 }
 void Drum::setHitVariation(double x)
 {
+    if (r_) r_->setHitVariation(x);
     hitVar_ = clampd(x, 0, 1);
 }
 void Drum::setKickStrike(double scale)
 {
+    if (r_) r_->setKickStrike(scale);
     if (! isKick_) return;
     strikePos_ = clampd(d_->r0 * scale, 0, 0.95);
 }
 void Drum::setSize(double inches)
 {
+    if (r_) r_->setSize(inches);
     const double D0 = d_->nativeIn;
     sizeIn_ = inches < 0 ? D0 : clampd(inches, 0.5 * D0, 2.0 * D0);
     sf_ = D0 / sizeIn_;
@@ -342,6 +360,7 @@ constexpr double kAirShare = 0.12, kLowGroup = 1.3, kSoundInPerS = 13504.0, kCav
 }
 void Drum::setDepth(double recordedIn, double depthIn)
 {
+    if (r_) r_->setDepth(recordedIn, depthIn);
     if (recordedIn <= 0 || depthIn <= 0) return;
     recDepthIn_ = recordedIn;
     const double q = clampd(recordedIn / depthIn, 0.25, 4.0);
@@ -364,6 +383,7 @@ double Drum::depthDecay(double f) const
 
 void Drum::setWireShares(const std::vector<double>& share)
 {
+    if (r_) r_->setWireShares(share);
     wireShare_ = share;
     wireShare_.resize((size_t) K_, 0.0);
     updateWireFac();
@@ -379,6 +399,7 @@ double Drum::wireDampingKept(double t)
 }
 void Drum::setWireTension(double t)
 {
+    if (r_) r_->setWireTension(t);
     t = clampd(t, 0, 1);
     if (t == wireT_) return;
     wireT_ = t;
@@ -386,6 +407,7 @@ void Drum::setWireTension(double t)
 }
 void Drum::setWireRange(const DrumData* off, std::vector<double> t, std::vector<double> s)
 {
+    if (r_) r_->setWireRange(off, t, s);
     rangeOff_ = off;
     rangeT_ = std::move(t);
     rangeS_ = std::move(s);
@@ -433,6 +455,7 @@ void Drum::updateWireFac()
 
 void Drum::setTubeLen(double x)
 {
+    if (r_) r_->setTubeLen(x);
     tubeLen_ = clampd(x, 0.5, 2.0);
     if (isOctoban_ && d_->tubeCluster.size() == (size_t) K_)
         for (int k = 0; k < K_; ++k) tubefac_[(size_t) k] = d_->tubeCluster[(size_t) k] ? 1.0 / tubeLen_ : 1.0;
@@ -512,6 +535,7 @@ Drum::Burst& Drum::newBurst()
 
 void Drum::strike(double vel, Art art)
 {
+    if (r_) r_->strike(vel, art);
     useArt(art);
     art = art_;
     const std::vector<Layer>& L = *L_;
@@ -995,6 +1019,7 @@ void Drum::makeWoodKinds()
 // wires-on model and its wires-off model (snare2).
 void Drum::setWoodHoops(bool on, const WoodTone& t)
 {
+    if (r_) r_->setWoodHoops(on, t);
     wood_ = on;
     wt_ = &t;
 }
@@ -1371,7 +1396,8 @@ void Kit::init(const KitData* data, const std::vector<Instance>& instances, bool
 {
     data_ = data;
     chunk_ = std::max(32, chunk / 32 * 32);
-    drums_.assign(instances.size(), Drum {});
+    drums_.clear();
+    drums_.resize(instances.size());   // a Drum holds its R channel (stereo drums) and is not copied
     model_.assign(instances.size(), 0);
     sym_.clear();
     airLess_.clear();
@@ -1394,6 +1420,9 @@ void Kit::init(const KitData* data, const std::vector<Instance>& instances, bool
         sym_.push_back(std::move(s));
     }
     outs_.assign(drums_.size(), std::vector<double>((size_t) chunk_, 0.0));
+    outsR_.assign(drums_.size(), {});
+    for (size_t i = 0; i < drums_.size(); ++i)
+        if (drums_[i].stereo()) outsR_[i].assign((size_t) chunk_, 0.0);
     runOrder_.assign(drums_.size(), 0);
     quiet_.assign(drums_.size(), 0);
     mix_.assign((size_t) chunk_, 0); head_.assign((size_t) chunk_, 0); drive_.assign((size_t) chunk_, 0); wire_.assign((size_t) chunk_, 0);
@@ -1471,6 +1500,8 @@ void Kit::reset()
     {
         std::fill(s.s1.begin(), s.s1.end(), 0.0);
         std::fill(s.s2.begin(), s.s2.end(), 0.0);
+        std::fill(s.s1r.begin(), s.s1r.end(), 0.0);
+        std::fill(s.s2r.begin(), s.s2r.end(), 0.0);
         s.live = false;
     }
 }
@@ -1538,6 +1569,7 @@ void Kit::designShell(int drum)
         s.s2.assign(M, 0.0);
         s.live = false;
     }
+    if (drums_[(size_t) drum].stereo() && s.s1r.size() != M) { s.s1r.assign(M, 0.0); s.s2r.assign(M, 0.0); }
     s.b0.resize(M); s.a1.resize(M); s.a2.resize(M); s.g.resize(M);
     for (size_t j = 0; j < M; ++j)
     {
@@ -1553,7 +1585,7 @@ void Kit::designShell(int drum)
 
 // The shell's ring added to the drum's own buffer, the setting ramped over the call. Nothing is
 // touched at setting 0 (the bit-identical path); a silent drum's shell runs only while it rings.
-void Kit::runShell(int drum, double* o, int n, bool drumSilent)
+void Kit::runShell(int drum, double* o, double* oR, int n, bool drumSilent)
 {
     Shell& s = shell_[(size_t) drum];
     const int M = (int) s.b0.size();
@@ -1564,6 +1596,8 @@ void Kit::runShell(int drum, double* o, int n, bool drumSilent)
         {
             std::fill(s.s1.begin(), s.s1.end(), 0.0);
             std::fill(s.s2.begin(), s.s2.end(), 0.0);
+            std::fill(s.s1r.begin(), s.s1r.end(), 0.0);
+            std::fill(s.s2r.begin(), s.s2r.end(), 0.0);
             s.live = false;
         }
         return;
@@ -1572,31 +1606,38 @@ void Kit::runShell(int drum, double* o, int n, bool drumSilent)
     s.amt = s.target;
     if (drumSilent && ! s.live) return;
     const double* b0 = s.b0.data(); const double* a1 = s.a1.data(); const double* a2 = s.a2.data(); const double* g = s.g.data();
-    double* s1 = s.s1.data(); double* s2 = s.s2.data();
-    for (int i = 0; i < n; ++i)
-    {
-        const double x = o[i];
-        double y = 0;
-#pragma omp simd reduction(+ : y)
-        for (int j = 0; j < M; ++j)
+    // one channel through the bank's band-passes (a stereo drum's R channel: the same shell, its own states)
+    const auto ring = [&](double* x_, double* s1, double* s2) {
+        for (int i = 0; i < n; ++i)
         {
-            const double v = b0[j] * x + s1[j];
-            s1[j] = -a1[j] * v + s2[j];
-            s2[j] = -b0[j] * x - a2[j] * v;
-            y += g[j] * v;
+            const double x = x_[i];
+            double y = 0;
+#pragma omp simd reduction(+ : y)
+            for (int j = 0; j < M; ++j)
+            {
+                const double v = b0[j] * x + s1[j];
+                s1[j] = -a1[j] * v + s2[j];
+                s2[j] = -b0[j] * x - a2[j] * v;
+                y += g[j] * v;
+            }
+            x_[i] = x + (a0 + da * (i + 1)) * y;
         }
-        o[i] = x + (a0 + da * (i + 1)) * y;
-    }
+    };
+    ring(o, s.s1.data(), s.s2.data());
+    if (oR) ring(oR, s.s1r.data(), s.s2r.data());
     // a silent drum's shell stops once its ring is far below hearing (-200 dB)
     s.live = true;
     if (drumSilent)
     {
         double mx = 0;
-        for (int j = 0; j < M; ++j) mx = std::max({ mx, std::fabs(s1[j]), std::fabs(s2[j]) });
+        for (int j = 0; j < M; ++j) mx = std::max({ mx, std::fabs(s.s1[(size_t) j]), std::fabs(s.s2[(size_t) j]) });
+        for (size_t j = 0; j < s.s1r.size(); ++j) mx = std::max({ mx, std::fabs(s.s1r[j]), std::fabs(s.s2r[j]) });
         if (mx < 1e-10)
         {
             std::fill(s.s1.begin(), s.s1.end(), 0.0);
             std::fill(s.s2.begin(), s.s2.end(), 0.0);
+            std::fill(s.s1r.begin(), s.s1r.end(), 0.0);
+            std::fill(s.s2r.begin(), s.s2r.end(), 0.0);
             s.live = false;
         }
     }
@@ -1612,9 +1653,17 @@ void Kit::renderDrumJob(void* kit, int drum)
     Kit& k = *static_cast<Kit*>(kit);
     double* o = k.outs_[(size_t) drum].data();
     std::fill(o, o + k.jobN_, 0.0);
-    const bool wasSilent = k.drums_[(size_t) drum].silent();
-    k.drums_[(size_t) drum].render(o, k.jobN_);
-    k.runShell(drum, o, k.jobN_, wasSilent);   // the shell's ring, in the drum's own job
+    Drum& dr = k.drums_[(size_t) drum];
+    const bool wasSilent = dr.silent();
+    dr.render(o, k.jobN_);
+    double* oR = nullptr;
+    if (dr.stereo())   // its R channel in the same job
+    {
+        oR = k.outsR_[(size_t) drum].data();
+        std::fill(oR, oR + k.jobN_, 0.0);
+        dr.renderRight(oR, k.jobN_);
+    }
+    k.runShell(drum, o, oR, k.jobN_, wasSilent);   // the shell's ring, in the drum's own job
 }
 
 // The chunk in four stages. 1: every drum renders into its own buffer; each drum has its own state
@@ -1649,6 +1698,12 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
     for (size_t d = 0; d < drums_.size(); ++d)
     {
         const double* o = outs_[d].data();
+        if (! outsR_[d].empty())   // a stereo drum: (L + R) / 2, its mono (prototype/engine.py's render())
+        {
+            const double* oR = outsR_[d].data();
+            for (int i = 0; i < n; ++i) mix_[(size_t) i] += 0.5 * (o[i] + oR[i]);
+            continue;
+        }
         for (int i = 0; i < n; ++i) mix_[(size_t) i] += o[i];
     }
     if (buzz_ > 0)
@@ -1798,6 +1853,10 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
             panNow_[d] = p1;
             if (l0 == 0 && r0 == 0 && dl == 0 && dr == 0) continue;
             const double* o = outs_[d].data();
+            // a stereo drum: each side from its own channel, Pan a balance (the same law; the far side's own
+            // channel delayed and high-cut); a mono drum: its one output on both sides
+            const double* oL = o;
+            const double* oRt = outsR_[d].empty() ? o : outsR_[d].data();
             if (p0 != 0 || p1 != 0)
             {
                 // the far channel: delayed (ramped from the last pan's delay to this one's) and high-cut
@@ -1811,9 +1870,10 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
                 const double a = std::exp(-2 * kPi * std::min(fc, 0.45 * sr_) / sr_) * std::min(1.0, ap / 0.1);
                 if ((int) far_.size() < n) far_.assign((size_t) n, 0.0);
                 double y = farLp_[d];
+                const double* farSrc = p1 > 0 ? oL : oRt;   // the far side's channel
                 for (int i = 0; i < n; ++i)
                 {
-                    line[(size_t) wp] = o[i];
+                    line[(size_t) wp] = farSrc[i];
                     const double ds = s0 + dsd * (i + 1);
                     const int di = (int) ds;
                     const double df = ds - di;
@@ -1824,8 +1884,8 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
                 }
                 farPos_[d] = wp;
                 farLp_[d] = y;
-                const double* fL = p1 > 0 ? far_.data() : o;
-                const double* fR = p1 > 0 ? o : far_.data();
+                const double* fL = p1 > 0 ? far_.data() : oL;
+                const double* fR = p1 > 0 ? oRt : far_.data();
                 for (int i = 0; i < n; ++i)
                 {
                     L[i] += (l0 + dl * (i + 1)) * fL[i];
@@ -1835,8 +1895,8 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
             }
             for (int i = 0; i < n; ++i)
             {
-                L[i] += (l0 + dl * (i + 1)) * o[i];
-                R[i] += (r0 + dr * (i + 1)) * o[i];
+                L[i] += (l0 + dl * (i + 1)) * oL[i];
+                R[i] += (r0 + dr * (i + 1)) * oRt[i];
             }
         }
     }

@@ -136,6 +136,22 @@ def layer_out(l):
     }
 
 
+def stereo_layers(L, u):
+    """A stereo model's layers as one channel hears them: each slot's amplitude and phase times that channel's
+    fixed weight u (prototype/engine.py's stereo drums: the channel is Re(u z) of the one bank)"""
+    out = []
+    for l in L:
+        z = np.asarray(l['amp']) * np.exp(1j * np.asarray(l['phase'])) * u
+        out.append({**l, 'amp': np.abs(z).tolist(), 'phase': np.angle(z).tolist()})
+    return out
+
+
+def right_layer(l):
+    """the R channel's per-layer data (KitData.cpp's "right"): its amplitudes, phases, noise layer, transient"""
+    o = layer_out({**l, 'noise': l['noise_r'], 'transient': l.get('transient_r')})
+    return {k: o[k] for k in ('amp', 'phase', 'noise_peak', 'noise_decay', 'tr_modes', 'tr_pulses', 'tr_burst')}
+
+
 def bake_drum(key, model):
     path = os.path.join(ROOT, 'resources', 'models', model + '.json')
     d = E.ModalDrum(path, restrike_damp=True, variation=False)
@@ -181,7 +197,7 @@ def bake_drum(key, model):
         'glide_gmax': float(d.gmax),
         'bands': [[float(lo), float(hi)] for lo, hi in d.bands],
         'band_norm_corr': corr,
-        'articulations': {a: [layer_out(l) for l in v['layers']] for a, v in arts.items()},
+        'articulations': {a: [layer_out(l) for l in (stereo_layers(v['layers'], d.uL) if d.stereo else v['layers'])] for a, v in arts.items()},
         'lug': {
             'count': int(next((v for k, v in d.LUGS.items() if model.startswith(k)), 8)),
             'slots': [int(s) for s in d.lugS],
@@ -193,6 +209,14 @@ def bake_drum(key, model):
         'strike_gain_grid': gain_grid,
         'shape2_grid': shape_grid,
     }
+    if d.stereo:
+        # a stereo drum (the redone toms): this bake's layers are its L channel, "right" its R channel; the
+        # derived tables above (grids, lug twins, f_main) come from the shared bank and serve both
+        out['right'] = {
+            'bands': [[float(lo), float(hi)] for lo, hi in d.bandsR],
+            'band_norm_corr': [float(d.bnormR[j] / exact_norm(s_)) for j, s_ in enumerate(d.sosR)],
+            'articulations': {a: [right_layer(l) for l in stereo_layers(v['layers'], d.uR)] for a, v in arts.items()},
+        }
     if out['kind'] == 'snare' and key not in NO_SYM:
         k = E.Kit({key: d}, snare_buzz=0.5)
         S = k.sym[key]

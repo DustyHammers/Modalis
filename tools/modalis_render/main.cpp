@@ -65,6 +65,7 @@ Art parseArt(const std::string& s)
 int main(int argc, char** argv)
 {
     std::string bake = "resources/bake", seqPath, out, raw;
+    std::string rawStereo;
     double gain = 1.0;
     bool oneCall = false;
     int threads = 1;
@@ -76,6 +77,7 @@ int main(int argc, char** argv)
         else if (a == "--seq") seqPath = next();
         else if (a == "--out") out = next();
         else if (a == "--raw") raw = next();
+        else if (a == "--raw-stereo") rawStereo = next();   // also L and R (every drum centred at unity), L then R, f64
         else if (a == "--gain") gain = std::stod(next());
         else if (a == "--one-call") oneCall = true;
         else if (a == "--threads") threads = std::max(1, std::stoi(next()));
@@ -139,15 +141,64 @@ int main(int argc, char** argv)
         }
         std::stable_sort(ev.begin(), ev.end(), [](const Ev& a, const Ev& b) { return a.n < b.n; });
         const int64_t N = (int64_t) (dur * sr);
-        std::vector<double> y((size_t) N, 0.0);
+        std::vector<double> y((size_t) N, 0.0), yl, yr;
+        if (! rawStereo.empty())
+        {
+            // the stereo mix too: every drum centred at unity (a stereo drum's L and R as they are; a mono drum
+            // its one output on both sides); a second kit, struck the same, so the mono render is untouched
+            yl.assign((size_t) N, 0.0); yr.assign((size_t) N, 0.0);
+        }
+        Kit kit2;
+        if (! rawStereo.empty())
+        {
+            kit2.init(&data, flag("restrike_damp", true), flag("variation", true), chunk);
+            kit2.prepare(sr);
+            kit2.setNoiseless(flag("noiseless", false));
+            if (flag("layer_blend", false))
+                for (int d = 0; d < kit2.numDrums(); ++d) kit2.drum(d).setLayerBlend(true);
+            kit2.setSnareBuzz(num("snare_buzz", 0.5));
+            if (const json::Value* ds = seq.find("drums"))
+                for (const auto& [key, p] : ds->object())
+                {
+                    Drum& d = kit2.drum(idx.at(key));
+                    for (const auto& [name, v] : p.object())
+                    {
+                        const double x = v.number();
+                        if (name == "tune_semi") d.setTune(x);
+                        else if (name == "lug_detune") d.setLugDetune(x);
+                        else if (name == "decay") d.setDecay(x);
+                        else if (name == "glide_amt") d.setGlideAmt(x);
+                        else if (name == "click_mix") d.setClickMix(x);
+                        else if (name == "noise_mix") d.setNoiseMix(x);
+                        else if (name == "vel_range_db") d.setVelRangeDb(x);
+                        else if (name == "strike_pos") d.setStrikePos(x);
+                        else if (name == "size_in") d.setSize(x);
+                        else if (name == "tube_len") d.setTubeLen(x);
+                        else if (name == "shell") kit2.setShellResonance(idx.at(key), x);
+                        else if (name == "wood_hoops") d.setWoodHoops(x > 0.5);
+                    }
+                }
+            for (int d = 0; d < kit2.numDrums(); ++d) kit2.setDrumGains(d, 1.0, 1.0);
+            kit2.snapGains();
+        }
         int64_t cur = 0;
         size_t ei = 0;
         const auto t0 = std::chrono::steady_clock::now();
         while (cur < N)
         {
             const int64_t nxt = ei < ev.size() ? std::min(ev[ei].n, N) : N;
-            if (nxt > cur) { kit.render(y.data() + cur, (int) (nxt - cur)); cur = nxt; }
-            while (ei < ev.size() && ev[ei].n <= cur) { kit.strike(ev[ei].drum, ev[ei].vel, ev[ei].art); ++ei; }
+            if (nxt > cur)
+            {
+                kit.render(y.data() + cur, (int) (nxt - cur));
+                if (! rawStereo.empty()) kit2.renderStereo(yl.data() + cur, yr.data() + cur, (int) (nxt - cur));
+                cur = nxt;
+            }
+            while (ei < ev.size() && ev[ei].n <= cur)
+            {
+                kit.strike(ev[ei].drum, ev[ei].vel, ev[ei].art);
+                if (! rawStereo.empty()) kit2.strike(ev[ei].drum, ev[ei].vel, ev[ei].art);
+                ++ei;
+            }
             if (ei >= ev.size() && cur >= N) break;
         }
         const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
@@ -161,6 +212,15 @@ int main(int argc, char** argv)
         for (auto& v : y) v *= gain;
         if (! raw.empty()) { std::ofstream f(raw, std::ios::binary); f.write((const char*) y.data(), (std::streamsize) (y.size() * sizeof(double))); }
         if (! out.empty()) writeWav16(out, y, sr);
+        if (! rawStereo.empty())
+        {
+            std::ofstream f(rawStereo, std::ios::binary);
+            for (auto* v : { &yl, &yr })
+            {
+                for (auto& x : *v) x *= gain;
+                f.write((const char*) v->data(), (std::streamsize) (v->size() * sizeof(double)));
+            }
+        }
     }
     catch (const std::exception& e)
     {
