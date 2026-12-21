@@ -1065,10 +1065,13 @@ void Drum::setWoodHoops(bool on)
 
 double Drum::woodRimTrimDb() const
 {
-    // the toms' purpleheart rim shots (kWoodTonePurple), level-matched the same way, tom1 .. tom6
-    static constexpr double kTomTrim[6] = { -3.44, -3.62, -3.26, -2.61, -1.41, -2.25 };
+    // the toms' purpleheart rim shots (kWoodTonePurple), level-matched the same way, tom1 .. tom6 and tom15: the redone
+    // toms (2026-12-20; rms over velocities 0.3 .. 1, hit variation off, both channels, the rim ring and Tune physics
+    // on as the plugin plays them); the old toms' were -3.44, -3.62, -3.26, -2.61, -1.41, -2.25
+    static constexpr double kTomTrim[6] = { -3.26, -2.63, -1.76, -2.32, -1.64, -1.59 };
     if (d_->key.size() == 4 && d_->key.compare(0, 3, "tom") == 0 && d_->key[3] >= '1' && d_->key[3] <= '6')
         return kTomTrim[d_->key[3] - '1'];
+    if (d_->key == "tom15") return -1.65;
     return d_->key == "snare2" ? -1.38 : -1.27;
 }
 

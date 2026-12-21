@@ -5046,7 +5046,10 @@ int main(int argc, char** argv)
             for (int i = 0; i < hits; ++i) ev.push_back({ (int64_t) i * 44100, kRows[r].defaultNote, 127 });
             const auto y = h.play(ev, (int64_t) hits * 44100, 512);
             const double p = std::max(peak(y), peak(h.lastRight));
-            std::printf("%-12s %7.2f dBFS (trim %+.1f dB)\n", kRows[r].id, 20 * std::log10(p), rowTrimDb(kRows[r].id, shellSet));
+            size_t at = 0;
+            for (size_t i = 0; i < y.size(); ++i)
+                if (std::max(std::abs(y[i]), std::abs(h.lastRight[i])) > std::max(std::abs(y[at]), std::abs(h.lastRight[at]))) at = i;
+            std::printf("%-12s %7.2f dBFS (trim %+.1f dB) at %.3f s\n", kRows[r].id, 20 * std::log10(p), rowTrimDb(kRows[r].id, shellSet), at / 44100.0);
         }
         return 0;
     }

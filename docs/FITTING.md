@@ -107,6 +107,7 @@ The models in the repo, in order:
 4. `tools/levels.py`: the layers at the recorded levels (0, -3.7, -6.7, -11, -13.5, -19.5, -22.8 dB). This is `models_pretr`.
 5. `tools/mono_tune.py` (the mono-tuned set); `tools/stereo_fit.py` and `tools/stereo_align.py` (L and R, one image per mode); `tools/reclick.py`; `fit/transient_fit.py` per layer (`--norefit` for L and R). This is round 5 (`models_r5`, `models_M_r5`, `models_L2_r5`, `models_R2_r5`).
 6. `tools/make_stereo.py`: L and R merged into one stereo model (the shared amplitude s and the weights uL, uR per mode: the rank-1 split of each mode's L and R amplitudes over the layers), the files in `resources/models/`.
+7. `tools/build_rim_stereo.py` (2026-12-20): the rim shot articulation, on the stereo and the mono-tuned models alike, from Snare 2 (`SNRE_722_SPsnare2_shared`): `python3 -I tools/build_rim_stereo.py prototype SNRE_722_SPsnare2_shared.json IN.json OUT.json`, IN being the model as step 6 left it (the size from its name, `NATIVE_IN`). No glide above 1 kHz in the rim shot (Kris's choice B).
 
 `stereo_align.py` takes a conjugate the wrong way round: its result is one image per mode, as wanted, but not the closest such fit. Kept as Kris approved it; a corrected one can be compared by ear.
 
