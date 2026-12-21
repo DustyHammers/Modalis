@@ -171,8 +171,10 @@ inline double depthUpIn(const DrumInfo& d) { return d.depthUpOverride >= 0 ? d.d
 // model (an engine drum index): the 8" rack tom, Tom 1's 10" model at 8" (8" x 7", 4 lugs, its depth
 // down to 5"; the prototype, render Tom8_*), and the recorded 12", 13" and 14" toms in a floor tom's
 // place (Toms 2-4's models as they are; placed and drawn as the floor toms, only shallower).
-constexpr std::array<DrumInfo, 9> kExtraDrumTypes { {
+constexpr std::array<DrumInfo, 10> kExtraDrumTypes { {
     { "tom8", "Tom 8\"", 8, true, 7, true, 6, -1, nullptr, 8.0, 4, 2.0, 0.0 },
+    // the 15" x 14" rack tom (Kris, 2026-12-20): its own model, one of the redone stereo toms (engine drum 24), 8 lugs
+    { "tom15", "Tom 15\"", 15, true, 14, true, 24, -1, nullptr, 0.0, 8, -1, -1 },
     { "floor12", "Floor Tom 12\"", 12, true, 9, true, 7, -1, nullptr, 0.0, 0, 4.0, 0.0 },
     { "floor13", "Floor Tom 13\"", 13, true, 10, true, 8, -1, nullptr, 0.0, 0, 4.0, 0.0 },
     { "floor14", "Floor Tom 14\"", 14, true, 11, true, 9, -1, nullptr, 0.0, 0, 4.0, 0.0 },

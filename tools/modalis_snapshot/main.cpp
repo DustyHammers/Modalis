@@ -286,6 +286,31 @@ int main (int argc, char** argv)
         return 0;
     }
 
+    // The 15" x 14" rack tom (Kris, 2026-12-20): + ADD's list, added to the kit, its DRUM and TUNING pages
+    if (argc > 2 && juce::String (argv[2]) == "tom15")
+    {
+        auto shot = [&] (const char* name, int page, int d, int w = 1536) {
+            auto e = open (page, d, w);
+            save (*e, dir.getChildFile (name));
+        };
+        {
+            auto e = open (Content::kitPage, drumOf ("tom3"));
+            e->content().setEditingForTest (true, false);
+            e->content().openAddMenuForTest();
+            save (*e, dir.getChildFile ("tom15-edit-add.png"));
+        }
+        const int t = processor.addDrum ("tom15");
+        shot ("tom15-drum.png", Content::drumPage, t);
+        shot ("tom15-tuning.png", Content::tuningPage, t);
+        shot ("tom15-kit.png", Content::kitPage, t);
+        {
+            auto e = open (Content::kitPage, t);
+            e->content().setEditingForTest (true, false);
+            save (*e, dir.getChildFile ("tom15-kit-edit.png"));
+        }
+        return 0;
+    }
+
     // The copper snare (Kris, 2026-12-12, mockup CU_C): added to the kit and in the main snare's place
     if (argc > 2 && juce::String (argv[2]) == "copper")
     {

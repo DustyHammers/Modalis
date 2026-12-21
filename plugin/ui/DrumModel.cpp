@@ -2733,6 +2733,7 @@ DrumLook typeLook (const std::string& type)
     if (const int i = defaultIndex (type); i >= 0)
         return defaultLook (i);
     if (type == "tom8") return { Kind::tom, 8, 7, 4 };
+    if (type == "tom15") return { Kind::tom, 15, 14, 8 };   // the 15" x 14" rack tom, 8 lugs (Kris, 2026-12-20)
     if (type == "floor12") return { Kind::floor, 12, 9, 6 };
     if (type == "floor13") return { Kind::floor, 13, 10, 6 };
     if (type == "floor14") return { Kind::floor, 14, 11, 6 };
