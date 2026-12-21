@@ -44,9 +44,11 @@ inline constexpr Spec kSpecs[] = {
     { "kick1", 22, 18, 7, 10, 3.00 },      { "kick2", 22, 18, 7, 10, 3.00 },
     { "snare1", 14, 6.5, 5, 10, 3.32 },    { "snare2", 14, 6.5, 5, 10, 4.19 },
     { "snare4", 10, 5, 5, 8, 1.73 },       { "snare4_off", 10, 5, 5, 8, 1.16 },
-    { "tom1", 10, 10, 5, 6, 4.77 },        { "tom2", 12, 9, 5, 6, 6.29 },
-    { "tom3", 13, 10, 5, 6, 6.41 },        { "tom4", 14, 11, 5, 6, 6.06 },
-    { "tom5", 16, 16, 5, 8, 5.20 },        { "tom6", 18, 16, 5, 8, 9.42 },
+    // the redone toms (2026-12-20), by the rule on their new models (tools/shell_coupling.py); the SP toms' were
+    // 4.77, 6.29, 6.41, 6.06, 5.20, 9.42
+    { "tom1", 10, 10, 5, 6, 4.17 },        { "tom2", 12, 9, 5, 6, 1.82 },
+    { "tom3", 13, 10, 5, 6, 2.86 },        { "tom4", 14, 11, 5, 6, 6.59 },
+    { "tom5", 16, 16, 5, 8, 8.23 },        { "tom6", 18, 16, 5, 8, 8.50 },
     { "gong", 20, 14, 5, 10, 2.40 },
     { "octo1", 6, 17.5, 5, 4, 2.40 },      { "octo2", 6, 18.5, 5, 4, 2.40 },
     { "octo3", 6, 21, 5, 4, 2.40 },        { "octo4", 6, 23.5, 5, 4, 2.40 },
@@ -56,6 +58,7 @@ inline constexpr Spec kSpecs[] = {
     // about 15 dB less), its rings far narrower and longer (Q about 500: copper's low loss, as the shell's own
     // tones in the recordings, 883 and 1118 Hz, ring)
     { "snarecu", 14, 7, 2, 10, 2.51, true },       { "snarecu_off", 14, 7, 2, 10, 2.62, true },
+    { "tom15", 15, 14, 5, 8, 7.83 },       // the new 15 x 14" rack tom (2026-12-20), 8 lugs; by the rule
 };
 
 inline const Spec* findSpec(const std::string& key)

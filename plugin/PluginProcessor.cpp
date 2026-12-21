@@ -340,11 +340,11 @@ void TympanisProcessor::bindSlot(size_t d)
 }
 
 // The engine kit's fixed settings for the kit's drums (each drum's engine drums by its info).
-// The toms' glide amounts (Kris, 2026-12-18): their models' tension glide times this; 1 for every other drum.
-static double kTomGlide(std::string_view key) noexcept
+// The toms' glide amounts: their models' tension glide times this. 1 for every drum since the redone toms
+// (Kris, 2026-12-20: glide as fitted to his recordings); from 2026-12-18 the SP models' Tom 4 and Floor Tom 1
+// were at 0.5 and Floor Tom 2 at 0.25.
+static double kTomGlide(std::string_view) noexcept
 {
-    if (key == "tom4" || key == "tom5") return 0.5;
-    if (key == "tom6") return 0.25;
     return 1.0;
 }
 

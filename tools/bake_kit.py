@@ -38,12 +38,14 @@ KIT = [
     ('snare2',  'SNRE_722_SPsnare2_shared'),
     ('snare4',  'SNRE_725_SPsnare4_shared'),
     ('snare4_off', 'SNRE_725_SPsnare4_off_derived'),   # tools/snares_off.py
-    ('tom1',    'TOM_729_SPtom1_DRY7S'),
-    ('tom2',    'TOM_730_SPtom2_DRY7S'),
-    ('tom3',    'TOM_731_SPtom3_DRY7S'),
-    ('tom4',    'TOM_732_SPtom4_DRY7S'),
-    ('tom5',    'TOM_733_SPtom5_DRY7S'),
-    ('tom6',    'TOM_734_SPtom6_DRY7S'),
+    # the redone toms (Kris, 2026-12-20): fitted to his own stereo head recordings, stereo drums with one image
+    # per mode (docs/ENGINE.md, "Stereo drums"); they replace the SP toms (TOM_729 .. TOM_734, kept unbaked)
+    ('tom1',    'TOM_970_Tom10in'),
+    ('tom2',    'TOM_971_Tom12in'),
+    ('tom3',    'TOM_972_Tom13in'),
+    ('tom4',    'TOM_973_Tom14in'),
+    ('tom5',    'TOM_975_Floor16in'),
+    ('tom6',    'TOM_976_Floor18in'),
     ('gong',    'TOM_735_SPgongtom1_DRY7S'),
     ('octo1',   'TOM_736_SPoctoban1_DRY7S'),
     ('octo2',   'TOM_737_SPoctoban2_DRY7S'),
@@ -60,6 +62,9 @@ KIT = [
     # and off (docs/ENGINE.md, "The copper snare"). Last, so every other drum keeps its index
     ('snarecu',     'SNRE_960_Copper14x7'),
     ('snarecu_off', 'SNRE_960_Copper14x7_off'),
+    # the new 15" rack tom (Kris, 2026-12-20: 15 x 14, 8 lugs), with the redone toms. Last, so every other drum
+    # keeps its index
+    ('tom15',   'TOM_974_Tom15in'),
 ]
 # The kit's catalog head diameters where they differ from the prototype's NATIVE_IN, which gives
 # every snare 14" (Kris, 2026-11-24: Snare 4 is a 10" snare). native_in is only the Size

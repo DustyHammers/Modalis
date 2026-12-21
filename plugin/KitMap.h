@@ -48,13 +48,14 @@ inline double kickStrikeScale(double dropIn, double headDiameterIn = 22.0)
     return (up - dropIn) / up;
 }
 
-constexpr std::array<EngineDrum, 24> kEngineDrums { {
+constexpr std::array<EngineDrum, 25> kEngineDrums { {
     { "kick1", 22 }, { "kick2", 22 }, { "snare1", 14 }, { "snare2", 14 }, { "snare4", 10 }, { "snare4_off", 10 },
     { "tom1", 10 }, { "tom2", 12 }, { "tom3", 13 }, { "tom4", 14 }, { "tom5", 16 }, { "tom6", 18 },
     { "gong", 22 }, { "octo1", 6 }, { "octo2", 6 }, { "octo3", 6 }, { "octo4", 6 },
     { "snare3", 14 }, { "snare3_off", 14 },
     { "roto8", 8 }, { "roto10", 10 }, { "roto12", 12 },
     { "snarecu", 14 }, { "snarecu_off", 14 },
+    { "tom15", 15 },   // the redone toms' new 15" rack tom (2026-12-20); + ADD's type comes with its drawing
 } };
 
 // Where a drum or kit cymbal stands in the kit (the kit builder's edit mode; Kris, 2026-12-10): its
@@ -347,14 +348,19 @@ constexpr std::array<RowTrim, 14> kRowTrims { {
 // shell's 0.5 (each row's worst of 32 velocity-127 hits at or under -3 dBFS there, rounded down
 // to 0.5 dB), in proportion to the setting (twice at 1), nothing at 0, so the shell off is
 // exactly as before.
-constexpr std::array<RowTrim, 8> kShellTrims { {
+// The toms' heads re-set for the new stereo toms (2026-12-20, worst of 32 hits, both channels; the new
+// toms have no rim shot yet, so their rim rows play the head with the head's trims, and the _rim lines
+// wait for the rim shots): tom2 (-4.6; -1.5 with the old 12") and tom3 (-4.5) need none.
+constexpr std::array<RowTrim, 10> kShellTrims { {
+    { "tom1", -3.0 },       // -0.4 dBFS at 0.5 without it (the new 10")
     { "tom1_rim", -3.0 },   // -0.6 dBFS at 0.5 without it
-    { "tom2", -1.5 },       // -2.0
     { "tom2_rim", -2.5 },   // -0.7
     { "tom3_rim", -3.0 },   // -0.6
+    { "tom4", -0.5 },       // -2.8 (the new 14")
     { "tom4_rim", -1.0 },   // -2.5
+    { "tom5", -1.0 },       // -2.4 (the new 16")
     { "tom5_rim", -3.0 },   // -0.4
-    { "tom6", -2.0 },       // -1.8
+    { "tom6", -0.5 },       // -3.0 (the new 18"; -2.0 with the old)
     { "tom6_rim", -4.0 },   // +0.4
 } };
 

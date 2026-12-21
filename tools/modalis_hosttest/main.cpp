@@ -3506,20 +3506,17 @@ int runChecks()
                                    + ") does not ring along with itself (Snare Buzz full adds " + juce::String(rel, 1) + " dB)");
         }
         {
-            // less glide on the big toms (Kris, 2026-12-18): Tom 4 and Floor Tom 1 at half their models' glide, Floor Tom 2
-            // at a quarter; the other toms as their models
+            // every tom's glide as its model (Kris, 2026-12-20, the new toms: glide at 1x, as fitted from the recordings;
+            // before, from 2026-12-18, Tom 4 and Floor Tom 1 at half and Floor Tom 2 at a quarter)
             Host gl(44100, 256);
-            double g4 = -1, g5 = -1, g6 = -1, g3 = -1;
+            bool all1 = true;
+            juce::String off;
             for (const int d : gl.p->activeDrumIndices())
             {
-                const std::string key = gl.p->drumInfo(d).key;
-                if (key == "tom4") g4 = gl.p->drumGlideForTesting(d);
-                if (key == "tom5") g5 = gl.p->drumGlideForTesting(d);
-                if (key == "tom6") g6 = gl.p->drumGlideForTesting(d);
-                if (key == "tom3") g3 = gl.p->drumGlideForTesting(d);
+                const double g = gl.p->drumGlideForTesting(d);
+                if (g != 1.0) { all1 = false; off << " " << gl.p->drumInfo(d).key << " " << juce::String(g, 2) << ";"; }
             }
-            check(g4 == 0.5 && g5 == 0.5 && g6 == 0.25 && g3 == 1.0,
-                  "the big toms' glide: Tom 4 and Floor Tom 1 at half, Floor Tom 2 at a quarter, Tom 3 as its model");
+            check(all1, "every drum's glide as its model (the toms at 1x, as fitted)" + (off.isEmpty() ? juce::String() : ", off:" + off));
         }
         // stray long rings evened out (Kris, 2026-11-30): the piccolo's
         // bend at loose wires, the note its tail rings on, its rim shot layers' balance
@@ -5025,6 +5022,34 @@ int main(int argc, char** argv)
         }
         return runRender(argv[2], argv[3], raw, threads, sessionOut);
     }
-    std::cerr << "usage: modalis_hosttest checks [--cymbals | --kit-cymbals] | bench | render SEQ.json OUT.wav [--raw OUT.f32] [--threads N] [--session-out FILE]\n";
+    if (mode == "rowpeaks")
+    {
+        // each default-kit row's worst peak (dBFS, both channels) over N velocity-127 hits, Shell Resonance X, as
+        // the headroom check plays them (its trims applied): what the level trims (KitMap.h kRowTrims,
+        // kShellTrims) are set from. modalis_hosttest rowpeaks [--hits N] [--shell X] [--prefix tom]
+        int hits = 32;
+        float shellSet = 0;
+        std::string prefix;
+        for (int i = 2; i + 1 < argc; i += 2)
+        {
+            if (std::string(argv[i]) == "--hits") hits = std::max(1, std::atoi(argv[i + 1]));
+            if (std::string(argv[i]) == "--shell") shellSet = (float) std::atof(argv[i + 1]);
+            if (std::string(argv[i]) == "--prefix") prefix = argv[i + 1];
+        }
+        for (size_t r = 0; r < kRows.size(); ++r)
+        {
+            if (std::string(kRows[r].id).rfind(prefix, 0) != 0) continue;
+            const auto& info = kDrums[(size_t) kRows[r].drum];
+            Host h(44100, 512);
+            if (shellSet > 0) h.set((juce::String(info.key) + "_shell").toRawUTF8(), shellSet);
+            std::vector<std::tuple<int64_t, int, int>> ev;
+            for (int i = 0; i < hits; ++i) ev.push_back({ (int64_t) i * 44100, kRows[r].defaultNote, 127 });
+            const auto y = h.play(ev, (int64_t) hits * 44100, 512);
+            const double p = std::max(peak(y), peak(h.lastRight));
+            std::printf("%-12s %7.2f dBFS (trim %+.1f dB)\n", kRows[r].id, 20 * std::log10(p), rowTrimDb(kRows[r].id, shellSet));
+        }
+        return 0;
+    }
+    std::cerr << "usage: modalis_hosttest checks [--cymbals | --kit-cymbals] | bench | render SEQ.json OUT.wav [--raw OUT.f32] [--threads N] [--session-out FILE] | rowpeaks [--hits N] [--shell X] [--prefix P]\n";
     return 2;
 }
