@@ -1099,7 +1099,9 @@ double Drum::woodRimTrimDb() const
 
 double Drum::woodHoopsTrimDb() const
 {
-    return d_->key == "snare1" ? -3.0 : d_->key == "snare2" ? -3.4 : 0.0;
+    // the Snare's wood cross stick at its die-cast loudness (velocity 100), re-matched 2026-12-22 for the Snare's refitted
+    // models (their fitted clicks carry more click modes, and the wood knock follows their sum); the SP models' -3.0, -3.4
+    return d_->key == "snare1" ? -13.26 : d_->key == "snare2" ? -15.91 : 0.0;
 }
 
 void Drum::render(double* out, int n, double* outR)
@@ -1907,17 +1909,21 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
         for (auto& s : sym_)
         {
             Drum& dr = drums_[(size_t) s.drum];
-            const double* own = outs_[(size_t) s.drum].data();
             const size_t M = s.F.size();
+            // a drum's mono, as it went into the mix: a stereo drum's (L + R) / 2
+            const auto mono = [&](int d, int i) {
+                const auto& r = outsR_[(size_t) d];
+                return r.empty() ? outs_[(size_t) d][(size_t) i] : 0.5 * (outs_[(size_t) d][(size_t) i] + r[(size_t) i]);
+            };
             // what drives it: the kit less this drum (its own models, setSymTwins)
-            const auto others = [&](int i, const double* self) {
-                double x = mix_[(size_t) i] - self[i];
-                for (const int t : s.twins) x -= outs_[(size_t) t][(size_t) i];
+            const auto others = [&](int i) {
+                double x = mix_[(size_t) i] - mono(s.drum, i);
+                for (const int t : s.twins) x -= mono(t, i);
                 return x;
             };
             bool any = false;
             if (s.active)
-                for (int i = 0; i < n && ! any; ++i) any = others(i, own) != 0.0;
+                for (int i = 0; i < n && ! any; ++i) any = others(i) != 0.0;
             else // turned off: undriven, its ring dies away as it would (no click)
                 for (size_t j = 0; j < M && ! any; ++j) any = std::norm(s.y[j]) > 1e-24;
             if (! any)
@@ -1941,7 +1947,7 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
             const int Mi = (int) M;
             for (int i = 0; i < n; ++i)
             {
-                const double x = s.active ? others(i, own) : 0.0;
+                const double x = s.active ? others(i) : 0.0;
                 double acc = 0;
 #pragma omp simd reduction(+ : acc)
                 for (int j = 0; j < Mi; ++j)
@@ -1956,12 +1962,15 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
             for (size_t j = 0; j < M; ++j) s.y[j] = { yr[j], yi[j] };
             double e = s.env, mx = 0;
             double* ownOut = outs_[(size_t) s.drum].data();
+            // a stereo snare: its ring and wires go to both its channels (its mono gets them once, as the mix)
+            double* ownOutR = outsR_[(size_t) s.drum].empty() ? nullptr : outsR_[(size_t) s.drum].data();
             if (! wireTone_)
             {
                 for (int i = 0; i < n; ++i)
                 {
                     mix_[(size_t) i] += head_[(size_t) i];
                     ownOut[i] += head_[(size_t) i];           // the snare's own sympathetic ring (after its drive was taken)
+                    if (ownOutR) ownOutR[i] += head_[(size_t) i];
                     const double a = std::fabs(head_[(size_t) i]) / (s.href * s.ring);
                     e = a > e ? ka * e + (1 - ka) * a : kr * e + (1 - kr) * a;
                     const double dv = std::pow(clampd((e - thr) / (0.25 - thr), 0, 1), 0.7);
@@ -1983,13 +1992,14 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
                 const double air = kWireAirGain * buzz_ * s.drive * (s.href * s.ring), lvl = std::pow(10.0, kWireLevelDb / 20.0);
                 for (int i = 0; i < n; ++i)
                 {
-                    double x = s.active ? others(i, ownOut) : 0.0;   // the rest of the kit, as it drove the head
+                    double x = s.active ? others(i) : 0.0;   // the rest of the kit, as it drove the head
                     if (s.active)
-                        for (const auto& [d, less] : airLess_) x -= less * outs_[(size_t) d][(size_t) i];   // the bass drums' share
+                        for (const auto& [d, less] : airLess_) x -= less * mono(d, i);   // the bass drums' share (a stereo drum: its mono)
                     s.air[0] = kl * s.air[0] + (1 - kl) * x;
                     for (int k = 1; k < 4; ++k) s.air[k] = kl * s.air[k] + (1 - kl) * s.air[k - 1];
                     mix_[(size_t) i] += head_[(size_t) i];
                     ownOut[i] += head_[(size_t) i];
+                    if (ownOutR) ownOutR[i] += head_[(size_t) i];
                     const double h = head_[(size_t) i] + air * s.air[3];
                     s.zc = kz * s.zc + (1 - kz) * (((h > 0) != (s.lastH > 0)) ? 1.0 : 0.0);
                     s.lastH = h;
@@ -2027,6 +2037,7 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
             {
                 mix_[(size_t) i] += wire_[(size_t) i];
                 ownOut[i] += wire_[(size_t) i];
+                if (ownOutR) ownOutR[i] += wire_[(size_t) i];
             }
         }
     }

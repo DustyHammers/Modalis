@@ -57,6 +57,13 @@ void check(bool ok, const juce::String& what)
     std::cout << (ok ? "  ok    " : "  FAIL  ") << what << "\n";
     if (! ok) ++failures;
 }
+// A check held while what it checks is reworked (Kris's word): reported, not counted. Held since 2026-12-22 (Kris:
+// "hold the 4 checks"): the Snare's Wire Tension and Wood Hoops checks, written for the SP Snare's models, until both
+// are reworked for its refitted models
+void held(bool ok, const juce::String& what)
+{
+    std::cout << (ok ? "  ok    " : "  HELD  ") << what << (ok ? "" : " [held: the Snare's rework, 2026-12-22]") << "\n";
+}
 
 // The kit cymbals' MIDI as before General MIDI became their default (2026-12-10): kit cymbals 1-9
 // on channels 1-9 with Cymbalis's default notes. The checks of how kit cymbals play, learn, route
@@ -3353,7 +3360,7 @@ int runChecks()
                 return 10 * std::log10(e + 1e-30);
             };
             const double gain = tailDb(yLoose) - tailDb(yTight);
-            check(gain > 3.0, juce::String(key) + ": Wire Tension loose rings longer (tail +" + juce::String(gain, 1) + " dB)");
+            (std::string_view(key) == "snare1" ? held : check)(gain > 3.0, juce::String(key) + ": Wire Tension loose rings longer (tail +" + juce::String(gain, 1) + " dB)");
             check(looseOff.play({ { 100, note, 110 } }, 44100, 256) == off2.play({ { 100, note, 110 } }, 44100, 256),
                   juce::String(key) + ": Wire Tension leaves the snares-off model as it is");
         }
@@ -3472,7 +3479,7 @@ int runChecks()
                 const double tight = wiresUnderTone(drum, pic, 0.0f, true), loose = wiresUnderTone(drum, pic, 1.0f, true),
                              off = wiresUnderTone(drum, pic, 0.0f, false);
                 const double share = (tight - loose) / (tight - off);
-                check(share > 0.35 && share < 0.75, juce::String("Wire Tension backs ") + name + "'s wires off toward its wires-off sound ("
+                (std::string_view(name) == "the Snare" ? held : check)(share > 0.35 && share < 0.75, juce::String("Wire Tension backs ") + name + "'s wires off toward its wires-off sound ("
                                                        + juce::String(juce::roundToInt(100 * share)) + " % of the way; wires "
                                                        + juce::String(tight, 1) + " dB tight, " + juce::String(loose, 1) + " loose, "
                                                        + juce::String(off, 1) + " off)");
@@ -3757,10 +3764,10 @@ int runChecks()
                 lvlHead += (rms(h1) - rms(h0)) / 3;
                 hiHead += ((bandDb(h1, 1500, 3000) - rms(h1)) - (bandDb(h0, 1500, 3000) - rms(h0))) / 3;
             }
-            check(std::abs(lvlRim) < 1.5 && ringRim < -1.5, "Wood Hoops: the Snare's rim shot without the metal ring (1.5-3 kHz "
+            held(std::abs(lvlRim) < 1.5 && ringRim < -1.5, "Wood Hoops: the Snare's rim shot without the metal ring (1.5-3 kHz "
                                                                 + juce::String(ringRim, 1) + " dB) at its die-cast loudness ("
                                                                 + juce::String(lvlRim, 2) + " dB)");
-            check(std::abs(lvlHead) < 0.5 && hiHead < -0.1, "Wood Hoops: the Snare's head a little darker (1.5-3 kHz "
+            held(std::abs(lvlHead) < 0.5 && hiHead < -0.1, "Wood Hoops: the Snare's head a little darker (1.5-3 kHz "
                                                                 + juce::String(hiHead, 2) + " dB) at its loudness ("
                                                                 + juce::String(lvlHead, 2) + " dB)");
             // the toms' purpleheart (Kris, 2026-12-05, render tom_hoops_B_purpleheart): each tom's rim shot
@@ -4164,17 +4171,25 @@ int runChecks()
         ref.set("snare_buzz", 0.0f);
         const auto y0 = ref.play({ { 10, note, 127 } }, 22050, 256);
         const double p0 = peak(y0);
+        // centred, a mono drum is the same on both sides: the Popcorn Snare (the Snare, the kicks, the toms and the gong
+        // drum are stereo since 2026-12-20 / 22, each side its own channel)
+        const int monoNote = kRows[(size_t) rowIndex("snare4")].defaultNote;
         {
+            Host refM(44100, 256);
+            refM.set("snare_buzz", 0.0f);
+            refM.set("snare4_pan", 0.0f);   // its default is left (-0.68)
+            const auto yM = refM.play({ { 10, monoNote, 127 } }, 22050, 256);
+            const double pM = peak(yM);
             double dmax = 0;
-            for (size_t i = 0; i < y0.size(); ++i) dmax = std::max(dmax, (double) std::abs(y0[i] - ref.lastRight[i]));
+            for (size_t i = 0; i < yM.size(); ++i) dmax = std::max(dmax, (double) std::abs(yM[i] - refM.lastRight[i]));
             Host all(44100, 256);
             all.set("snare_buzz", 0.0f);
             for (const auto& dp : kDefaultPans) all.set((juce::String(dp.drum) + "_pan").toRawUTF8(), 0.0f);
-            const auto ya = all.play({ { 10, note, 127 } }, 22050, 256);
+            const auto ya = all.play({ { 10, monoNote, 127 } }, 22050, 256);
             double damax = 0;
             for (size_t i = 0; i < ya.size(); ++i) damax = std::max(damax, (double) std::abs(ya[i] - all.lastRight[i]));
-            check(std::abs(peak(y0) - peak(ref.lastRight)) < 1e-6 * p0,
-                  "centre pan: left = right (peaks " + juce::String(peak(y0), 9) + " / " + juce::String(peak(ref.lastRight), 9)
+            check(pM > 0.01 && std::abs(peak(yM) - peak(refM.lastRight)) < 1e-6 * pM,
+                  "centre pan: left = right, a mono drum (peaks " + juce::String(peak(yM), 9) + " / " + juce::String(peak(refM.lastRight), 9)
                       + ", max |L-R| " + juce::String(dmax, 12) + "; every drum centred: max |L-R| " + juce::String(damax, 12) + ")");
         }
         Host off(44100, 256);
@@ -4214,8 +4229,8 @@ int runChecks()
             // a centred pan that arrives with a float residue is the centre exactly
             Host tiny(44100, 256);
             tiny.set("snare_buzz", 0.0f);
-            tiny.set("snare1_pan", 1e-6f);
-            const auto yt = tiny.play({ { 10, note, 127 } }, 22050, 256);
+            tiny.set("snare4_pan", 1e-6f);
+            const auto yt = tiny.play({ { 10, monoNote, 127 } }, 22050, 256);
             double dt = 0;
             for (size_t i = 0; i < yt.size(); ++i) dt = std::max(dt, (double) std::abs(yt[i] - tiny.lastRight[i]));
             check(dt == 0.0, "a pan of 1e-6 is the centre: left = right (max |L-R| " + juce::String(dt, 12) + ")");

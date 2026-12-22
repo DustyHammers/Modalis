@@ -32,10 +32,14 @@ import engine as E  # noqa: E402
 # snare3_off, the piccolo's wires-on and wires-off models (the Snare's PICCOLO size, Kris
 # 2026-11-28), come last, so every other drum keeps its index and its place in the snare buzz.
 KIT = [
-    ('kick1',   'KICK_705_SPkick2_DRY7S'),
-    ('kick2',   'KICK_707_SPkick2_DRY7S'),
-    ('snare1',  'SNRE_720_SPsnare1_shared'),
-    ('snare2',  'SNRE_722_SPsnare2_shared'),
+    # the bass drums, the Snare (wires on, snare1, and off, snare2) and the gong drum refitted (Kris, 2026-12-22) to his own
+    # stereo ladder recordings, the way the toms were; stereo drums (docs/ENGINE.md, "Stereo drums"). The Snare's head,
+    # rim shot and cross stick each in their own block of slots. The SP models they replace (KICK_705, KICK_707,
+    # SNRE_720, SNRE_722, TOM_735_SPgongtom1) are kept unbaked: tools/snares_off.py still derives from SNRE_720 / 722
+    ('kick1',   'KICK_980_Kick1'),
+    ('kick2',   'KICK_981_Kick2'),
+    ('snare1',  'SNRE_990_Main_on'),
+    ('snare2',  'SNRE_991_Main_off'),
     ('snare4',  'SNRE_725_SPsnare4_shared'),
     ('snare4_off', 'SNRE_725_SPsnare4_off_derived'),   # tools/snares_off.py
     # the redone toms (Kris, 2026-12-20): fitted to his own stereo head recordings, stereo drums with one image
@@ -46,7 +50,7 @@ KIT = [
     ('tom4',    'TOM_973_Tom14in'),
     ('tom5',    'TOM_975_Floor16in'),
     ('tom6',    'TOM_976_Floor18in'),
-    ('gong',    'TOM_735_SPgongtom1_DRY7S'),
+    ('gong',    'TOM_735_Gong22_stereo'),
     ('octo1',   'TOM_736_SPoctoban1_DRY7S'),
     ('octo2',   'TOM_737_SPoctoban2_DRY7S'),
     ('octo3',   'TOM_738_SPoctoban3_DRY7S'),
