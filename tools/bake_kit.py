@@ -248,6 +248,8 @@ def bake_drum(key, model):
         for i, lo in enumerate(out['articulations']['head']):
             lo['edge'] = fl(np.asarray(m['edge']['amp'][i], float) * ud)
         out['edge_alpha'] = float(m['edge'].get('alpha', 0.0))
+        if float(m['edge'].get('rim_db', 0.0)) != 0.0:
+            out['edge_rim_db'] = float(m['edge']['rim_db'])   # the hit quieter toward the rim (the gong drum, 2026-12-22)
     if d.m.get('levels_kept'):
         # a model whose layers carry its recorded level steps (the redone toms' levels.py, matched to the engine's
         # 30 dB velocity range): it plays at that range, whatever the kit's (Kris, 2026-12-21; KitData velRangeDb)

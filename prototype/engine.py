@@ -86,6 +86,7 @@ class ModalDrum:
         self.tubefac=np.ones(len(self.F)); self.tube_len=1.0; self.set_tube_len(tube_len)
         self.stereo='stereo' in m
         ed=m.get('edge'); self.EA=np.array(ed['amp'],float) if ed else None; self.edge_alpha=float(ed.get('alpha',0.0)) if ed else 0.0
+        self.edge_rim_db=float(ed.get('rim_db',0.0)) if ed else 0.0   # the hit quieter toward the rim (dB at 0.95; Kris, 2026-12-22, the gong drum)
         if self.stereo: self._stereo_init(m)
     # ---------------- stereo drums (Kris, 2026-12-20: the redone toms, fitted to stereo recordings) ----------------
     def _stereo_init(self,m):
@@ -292,6 +293,9 @@ class ModalDrum:
         amp=np.exp((1-fr)*np.log(self.A[i]+1e-9)+fr*np.log(self.A[i2]+1e-9))
         ph=self.P[i] if fr<0.5 else self.P[i2]
         sg=self._strike_gain() if art!='side' else 1.0; r_hit=self.strike_pos; self.strike_pos=pos_save   # strike position has no meaning for a side stick
+        if art=='head' and self.EA is not None and not self.is_kick and self.edge_rim_db!=0.0:
+            # the whole hit edge_rim_db quieter at the rim, by the edge tones' weight (none at and round r0)
+            gain*=10**(self.edge_rim_db*float(np.clip((r_hit-(self.r0+EDGE_DEAD))/(0.95-(self.r0+EDGE_DEAD)),0.0,1.0))/20)
         if tilt: amp=amp*10**(tilt*np.log2(np.maximum(self.LF[i]/(2*self.f_main),1.0))/20)
         b_=gain*amp*sg*np.exp(1j*ph)
         if self.lug>0 and len(self.lugS):

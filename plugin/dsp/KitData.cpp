@@ -109,6 +109,7 @@ DrumData parseDrum(const json::Value& v)
     d.nativeIn = v.at("native_in").number();
     if (const auto* r = v.find("vel_range_db")) d.velRangeDb = r->number();
     if (const auto* r = v.find("edge_alpha")) d.edgeAlpha = r->number();
+    if (const auto* r = v.find("edge_rim_db")) d.edgeRimDb = r->number();
     d.fMain = v.at("f_main").number();
     d.fref = v.at("fref").number();
     d.r0 = v.at("r0").number();

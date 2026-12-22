@@ -810,7 +810,12 @@ void Drum::strike(double vel, Art art)
     const WoodTone& wt = *wt_;
     const double gain = artTrim_[(size_t) art] * std::pow(10.0, -velRange_ * std::pow(1 - vel, 1.3) / 20.0)
                         * (wood ? std::pow(10.0, woodHoopsTrimDb() / 20.0) : 1.0)
-                        * (woodRim ? std::pow(10.0, woodRimTrimDb() / 20.0) : 1.0);
+                        * (woodRim ? std::pow(10.0, woodRimTrimDb() / 20.0) : 1.0)
+                        // strike position: the whole hit edgeRimDb quieter at the rim, by the edge tones' weight (prototype/engine.py
+                        // edge_rim_db; the gong drum, Kris 2026-12-22); none at and round r0
+                        * ((d_->edgeRimDb != 0 && art == Art::Head && ! isKick_ && ! A.edge.empty() && ! B.edge.empty())
+                               ? std::pow(10.0, d_->edgeRimDb * clampd((pos - (d_->r0 + kEdgeDead)) / (0.95 - (d_->r0 + kEdgeDead)), 0.0, 1.0) / 20.0)
+                               : 1.0);
 
     std::vector<double>& sg = scratchB_;
     if (art != Art::Side) strikeGain(pos, art, sg);

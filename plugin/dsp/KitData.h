@@ -57,6 +57,7 @@ struct DrumData
     // the drum plays at it whatever the kit's range (Drum::setVelRangeDb). 0: the kit's range sets the dynamics.
     double velRangeDb = 0;
     double edgeAlpha = 0;                   // the low modes' shorter ring toward the rim (with the edge tones)
+    double edgeRimDb = 0;                   // the whole hit this much quieter at the rim, by the edge weight (the gong drum)
     std::vector<std::array<double, 2>> bands;          // noise bands lo, hi
     std::vector<double> bandNormCorr;
     std::array<std::vector<Layer>, kNumArts> arts;     // empty vector: articulation not available

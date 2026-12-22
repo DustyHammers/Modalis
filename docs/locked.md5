@@ -1,4 +1,4 @@
-87c9624a5312d5de5a585bc47b6e4635  prototype/engine.py
+5a49eb22c28dafeb1fae8c4b58e5100c  prototype/engine.py
 108089d62f231130b7d869036e542943  resources/models/KICK_705_SPkick2_DRY7S.json
 c64af6c928cfeb456b9e13c42be675ab  resources/models/KICK_707_SPkick2_DRY7S.json
 d5d1a1d1f2cbfcff7c0eff9032fcbfb0  resources/models/SNRE_720_SPsnare1_shared.json
@@ -39,7 +39,7 @@ d3532108097bd6215e4aacbd0209f283  resources/models/TOM_976_Floor18in.json
 30f6784edcdb2e2f32d4ed73b569b748  resources/models/TOM_976_Floor18in_monotuned.json
 863d3ba8e507bced8c988d68d2ad1e29  resources/models/KICK_980_Kick1.json
 804e9170c4078ce596b54115d88b0569  resources/models/KICK_981_Kick2.json
-db6f49b0f361647f1217338a2162d6c1  resources/models/TOM_735_Gong22_stereo.json
+67c3e5128305eaff86efa0b6af5dfd21  resources/models/TOM_735_Gong22_stereo.json
 16d13ed2bd2364519ab679ce523b639e  resources/models/SNRE_990_Main_on.json
 da1dcd74a7b07facce85c3dafa62f3f2  resources/models/SNRE_991_Main_off.json
 6be19787ac248381372995497d007ec9  resources/models/SNRE_992_Main_wire_target.json
