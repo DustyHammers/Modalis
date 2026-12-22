@@ -75,6 +75,9 @@ struct DrumData
     // amplitudes as R hears them (for R's per-hit calculations only: it rings no bank of its own). Everything
     // derived (lug twins, strike and shape grids, f_main) is shared. Null / empty: a mono drum.
     std::shared_ptr<const DrumData> right;
+    // A snare's Wire Tension target (the Snare, Kris 2026-12-22): its wires-off sound on this model's slots and layers
+    // (bake "wire_target"; Drum::setWireContact), null for the others
+    std::shared_ptr<const DrumData> wireTarget;
     std::vector<std::complex<double>> bankOutL, bankOutR;
     std::vector<double> bankScale;          // a stereo drum: each slot's |u_dom| (the layers' amplitudes = shared x it)
 

@@ -273,6 +273,36 @@ public:
     // The other Wire Tension (the shares, the loose dB and decay) is then off for this drum; the wire
     // sustain applies as before. tools: the copper's `tension3.py` (reference) builds the table.
     void setWireRange(const DrumData* off, std::vector<double> t, std::vector<double> s);
+    // the range's loose end: how much of the wires' excess is gone at t 1 (dB, power; kRangeLooseDb by default; the Snare's
+    // own, Kris 2026-12-22: its wires came off too soon)
+    void setWireRangeLooseDb(double db) { rangeLooseDb_ = db; if (r_) r_->setWireRangeLooseDb(db); }
+    // and the share of the wires' damping of the head kept at t 1 (kRangeKept by default)
+    void setWireRangeKept(double k) { rangeKept_ = k; if (r_) r_->setWireRangeKept(k); }
+    // The Snare's loose wires (plugin only; Kris, 2026-12-22, sweep S32; tools/fit/new_drums/snare_wires.py is the
+    // reference). With setWireRange (its target: data().wireTarget, the wires-off sound on this model's slots; its t -> s
+    // table ending at (v0, 0.5)), the knob from v0 (the model as fitted) to 1 is the loose side, L = (t - v0) / (1 - v0):
+    //  - the head comes forward: each slot's amplitude and decay rate move to the target's (u = L);
+    //  - the wires hit the head: kWires groups, each a mass on a spring (fw x 0.85 .. 1.15 Hz, damping 0.02) pulled up to
+    //    -pre against the head's motion h (the bank's tones below 3.6 x the main note, (L + R) / 2, / hnorm), a linear
+    //    contact (fc Hz, damping 0.3) where a wire is above the head; looser, pre x (1 - L / gap) and fw x (1 - slack L).
+    //    The buzz b: the contact force (mean) above 1 kHz; E its rms over 3 ms, the grain over 0.3 ms; E_fit the same
+    //    wires at the default's preload;
+    //  - the wires' noise x G = k (clip(E / E_fit, 0, 30) (grain / E)^(tex L))^w, w the smoothstep of L / ramp, k per hit
+    //    from the table (articulation, velocity, L: the wires' energy at the reference's level);
+    //  - the target's noise fills in x w (1 - clip(smooth3ms(k clip(E / E_fit, 0, 30)^w), 0, 1)).
+    // At or below v0 it plays as before. A stereo drum only (the head's motion is the shared bank's).
+    struct WireContact
+    {
+        double v0 = 0.15, hnorm = 1, pre = 0.0372, fw = 120, gap = 0.85, tex = 0.6, slack = 0.5, fc = 3000, ramp = 0.35;
+        std::vector<double> vels;                          // the table's velocities, descending (1 .. 0)
+        std::vector<double> Ls;                            // its L, ascending (0 .. 1)
+        std::array<std::vector<double>, kNumArts> k;       // per articulation: k[vel * Ls.size() + L]
+    };
+    static constexpr int kWires = 8;
+    void setWireContact(const WireContact* c) { wc_ = c; if (r_) r_->setWireContact(c); }
+    // A stereo drum's R channel noise partly L's (the Snare, Kris 2026-12-22): per band R's white noise is sqrt(rho) L's +
+    // sqrt(1 - rho) its own, rho from rho0 at a hit to rho1 (time constant tau s); the stick's burst noise rhoB of L's
+    void setNoiseShare(double rho0, double rho1, double tau, double rhoB);
     static constexpr double kRangeBodyTight = 1.12, kRangeKept = 0.075, kRangeTightDb = 2.0, kRangeLooseDb = 14.0;
     static constexpr double kRangeTightK[3] = { 0.8, 0.5, 0.35 };
     // The monotone cubic through (0, v0), (0.5, v1), (1, v2) at s, as scipy's PchipInterpolator
@@ -382,6 +412,7 @@ private:
     std::vector<double> tubefac_;
     std::vector<double> wireShare_, wireFac_; // wire tension: per slot, the share; the decay-rate factor (1: as recorded)
     double wireT_ = 0, wireSus_ = 1, looseDb_ = kWireLooseDb;
+    double rangeLooseDb_ = kRangeLooseDb, rangeKept_ = kRangeKept;
     const DrumData* rangeOff_ = nullptr;               // setWireRange: the wires-off model (null: off)
     std::vector<double> rangeT_, rangeS_;              // its t -> s table
     double rangeS() const;                             // s at the Wire Tension set
@@ -439,6 +470,32 @@ private:
     std::vector<double> bbnorm_;
     std::vector<double> benv_;            // scratch: summed burst envelopes [sample][band]
     int maxBlock_ = 1024;
+    // the loose wires (setWireContact)
+    const WireContact* wc_ = nullptr;
+    double wcL_ = 0, wcW_ = 0, wcK_ = 1, wcPre_ = 0, wcFw_ = 0;
+    struct WireSim
+    {
+        double y[kWires] {}, v[kWires] {};
+        double hp1 = 0, hp2 = 0, e3 = 0, e03 = 0;   // the buzz's high pass, its 3 ms and 0.3 ms rms
+    };
+    WireSim wSim_, wFit_;
+    double hPrev_ = 0, eS_ = 0;                         // the head's last motion; the fill's 3 ms smoothing
+    double hpB0_ = 0, hpB1_ = 0, hpB2_ = 0, hpA1_ = 0, hpA2_ = 0, s3b_ = 0, s3a_ = 0, s03b_ = 0, s03a_ = 0;
+    std::vector<int> lowIdx_;                           // the slots below 3.6 x the main note
+    std::vector<double> hBuf_, gBuf_, fBuf_;            // per render: the head's motion, the wires' gain, the fill's
+    double* hOut_ = nullptr;                            // renderBank2 adds the head's motion here when set
+    const double* extG_ = nullptr; const double* extF_ = nullptr;   // a stereo drum's R channel: L's gains
+    std::vector<double> env2_, nd2_, eff2_, effR2_;     // the target's noise (the fill)
+    double wireLoose() const;
+    double contactK(Art art, double vel, double L) const;
+    void contactGains(int n);
+    double wireStep(WireSim& w, double h, double hv, double pre, double fw, double& grain);
+    // the noise share (setNoiseShare; R channel)
+    bool share_ = false;
+    double shRho0_ = 0, shRho1_ = 0, shTau_ = 0.01, shRhoB_ = 0;
+    long shT_ = 0;
+    uint32_t noiseSeed_ = 0, burstSeed_ = 0;
+    std::vector<double> mixA_, mixB_, bmixA_, bmixB_;
     std::unique_ptr<Drum> r_;   // a stereo drum's R channel (stereo())
 };
 

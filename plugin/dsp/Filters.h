@@ -185,6 +185,27 @@ public:
             sa_[(size_t) j] = (uint32_t) (r.next() >> 32) | 1u;
             sb_[(size_t) j] = (uint32_t) (r.next() >> 32) | 1u;
         }
+        pa_.clear(); pb_.clear();
+    }
+    // A partner: another bank's streams (the bank resized with `seed`), run in step with it: the levels' noise
+    // is then mixA x the partner's + mixB x its own, per sample (a stereo drum's R channel partly L's; the
+    // Snare, Kris 2026-12-22). Its streams advance only while this bank runs.
+    void setPartner(int nb, uint32_t seed)
+    {
+        pa_.assign((size_t) nb, 0); pb_.assign((size_t) nb, 0);
+        Noise r(seed);
+        for (int j = 0; j < nb; ++j)
+        {
+            pa_[(size_t) j] = (uint32_t) (r.next() >> 32) | 1u;
+            pb_[(size_t) j] = (uint32_t) (r.next() >> 32) | 1u;
+        }
+    }
+    bool hasPartner() const { return ! pa_.empty() && (int) pa_.size() == n_; }
+    // the partner's streams taken from `from` as they stand (call it before `from` runs its block, so this bank's
+    // partner noise is exactly the noise `from` makes in it)
+    void takePartner(const NoiseBank& from)
+    {
+        if (pa_.size() == from.sa_.size()) { pa_ = from.sa_; pb_ = from.sb_; }
     }
     int size() const { return n_; }
     void setBand(int j, const BandPass& f, double gain)
@@ -201,26 +222,42 @@ public:
     }
 
     // Exponentially decaying band levels: out[i] += sum_j y_j * gain_j * env_j; env_j *= r_j each sample.
-    void processDecay(double* out, int n, double* env, const double* r)
+    void processDecay(double* out, int n, double* env, const double* r, const double* mixA = nullptr, const double* mixB = nullptr)
     {
-        run(out, n, [&](int, int j) { const double e = env[j]; env[j] = e * r[j]; return e; }, nullptr);
+        if (mixA) run<true>(out, n, [&](int, int j) { const double e = env[j]; env[j] = e * r[j]; return e; }, nullptr, mixA, mixB);
+        else run<false>(out, n, [&](int, int j) { const double e = env[j]; env[j] = e * r[j]; return e; }, nullptr, nullptr, nullptr);
+    }
+    // Two sets of decaying band levels on the same noise, each with a per-sample gain:
+    // out[i] += sum_j y_j * gain_j * (envA_j * ga[i] + envB_j * gb[i]) (the Snare's wires and its wires-off fill)
+    void processDecay2(double* out, int n, double* envA, const double* rA, const double* ga, double* envB, const double* rB,
+                       const double* gb, const double* mixA = nullptr, const double* mixB = nullptr)
+    {
+        const auto lv = [&](int i, int j) {
+            const double a = envA[j], b = envB[j];
+            envA[j] = a * rA[j]; envB[j] = b * rB[j];
+            return a * ga[i] + b * gb[i];
+        };
+        if (mixA) run<true>(out, n, lv, nullptr, mixA, mixB);
+        else run<false>(out, n, lv, nullptr, nullptr, nullptr);
     }
     // Per-sample, per-band levels: env[i * stride + j] (sample-major: the bands of one sample
     // side by side, stride >= the number of bands).
-    void processEnv(double* out, int n, const double* env, int stride)
+    void processEnv(double* out, int n, const double* env, int stride, const double* mixA = nullptr, const double* mixB = nullptr)
     {
-        run(out, n, [&](int i, int j) { return env[(size_t) i * (size_t) stride + (size_t) j]; }, nullptr);
+        if (mixA) run<true>(out, n, [&](int i, int j) { return env[(size_t) i * (size_t) stride + (size_t) j]; }, nullptr, mixA, mixB);
+        else run<false>(out, n, [&](int i, int j) { return env[(size_t) i * (size_t) stride + (size_t) j]; }, nullptr, nullptr, nullptr);
     }
     // One level for all bands: out[i] += drive[i] * sum_j y_j * gain_j.
     void processCommon(double* out, int n, const double* drive)
     {
-        run(out, n, [](int, int) { return 1.0; }, drive);
+        run<false>(out, n, [](int, int) { return 1.0; }, drive, nullptr, nullptr);
     }
 
 private:
-    template <class Level>
-    void run(double* out, int n, Level level, const double* drive)
+    template <bool Mix, class Level>
+    void run(double* out, int n, Level level, const double* drive, const double* mixA, const double* mixB)
     {
+        uint32_t* __restrict pa = Mix ? pa_.data() : nullptr; uint32_t* __restrict pb = Mix ? pb_.data() : nullptr;
         double* __restrict b0a = b0a_.data(); double* __restrict b2a = b2a_.data();
         double* __restrict a1a = a1a_.data(); double* __restrict a2a = a2a_.data();
         double* __restrict b0b = b0b_.data(); double* __restrict b2b = b2b_.data();
@@ -241,7 +278,16 @@ private:
                 y ^= y << 13; y ^= y >> 17; y ^= y << 5;
                 sa[j] = x; sb[j] = y;
                 const int32_t u = (int32_t) ((x & 0xFFFFu) + (x >> 16) + (y & 0xFFFFu) + (y >> 16)) - 131070;
-                const double g = (double) u * (1.0 / 37837.22);
+                double g = (double) u * (1.0 / 37837.22);
+                if constexpr (Mix)
+                {
+                    uint32_t px = pa[j], py = pb[j];
+                    px ^= px << 13; px ^= px >> 17; px ^= px << 5;
+                    py ^= py << 13; py ^= py >> 17; py ^= py << 5;
+                    pa[j] = px; pb[j] = py;
+                    const int32_t pu = (int32_t) ((px & 0xFFFFu) + (px >> 16) + (py & 0xFFFFu) + (py >> 16)) - 131070;
+                    g = mixA[i] * ((double) pu * (1.0 / 37837.22)) + mixB[i] * g;
+                }
                 const double y1 = b0a[j] * g + z1a[j];
                 z1a[j] = z2a[j] - a1a[j] * y1;
                 z2a[j] = b2a[j] * g - a2a[j] * y1;
@@ -256,7 +302,7 @@ private:
 
     int n_ = 0;
     std::vector<double> b0a_, b2a_, a1a_, a2a_, b0b_, b2b_, a1b_, a2b_, z1a_, z2a_, z1b_, z2b_, gain_;
-    std::vector<uint32_t> sa_, sb_;
+    std::vector<uint32_t> sa_, sb_, pa_, pb_;
 };
 
 } // namespace tympanis

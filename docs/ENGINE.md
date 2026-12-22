@@ -221,6 +221,44 @@ The sympathetic ring and the snare buzz (the kit's) are as before; Shell Resonan
 - **Wire noise** (Kris, 2026-11-30, render 93 b): loosening backs the wires off the head, so the drum moves toward its wires-off sound as it opens up: the noise `kWireLooseDb` x t^1.5 dB down and its decay rates x (1 - 0.4 t), from the next hit. `kWireLooseDb` is 5.5 on the Snare, 16.5 on the piccolo and 18 on the Popcorn Snare (`setWireLooseDb`): each goes the same share of the way toward its own wires-off sound (fully loose, wire noise against tone at 3-12 / 150-500 Hz: the Snare -5 dB tight to -21, wires off -31; the piccolo -3 to -26, off -39; the Popcorn Snare -15 to -31, off -41, from render 93 b's sequence). Before: x (1 - 0.25 t) and x (1 - 0.6 t), the wires barely softer and 2.5 times as long when loose, a steady sizzle where Kris expected the drum to approach its snares-off sound (and the Popcorn Snare's wires got no softer at all).
 - **At 0 (the default) the output is bit-identical**: every factor is exactly 1.
 
+### The Snare's Wire Tension (Kris, 2026-12-22, sweep S32)
+
+The Snare (`snare1`) has its own Wire Tension; the Popcorn Snare and the piccolo keep the one above. The copper's range is
+in "The copper snare". The Python reference is `tools/fit/new_drums/snare_wires.py`; its sweeps were what Kris heard.
+
+- **The default is 0.15**, not 0 (the parameter's default for the Snare only). There the Snare plays its wires-on model
+  as fitted: the head as before, with the wires changed in two ways.
+  - **No 1.15 wire sustain stretch.** The fitted noise already matched the recording's tail. Stretched, the wires rang
+    on like a reverb tail (Kris).
+  - **R noise partly L's** (`Drum::setNoiseShare(0.9, 0.03, 0.01, 1)`). Per band, R's white noise is sqrt(rho) × L's
+    plus sqrt(1 - rho) × its own. Rho starts at 0.9 at a hit and falls to 0.03 with a 10 ms time constant; the stick's
+    burst noise is L's. L hands R its streams before each block (`NoiseBank::takePartner`), so R's share is the very
+    noise L made.
+  - The recording's 2–12 kHz L/R likeness (max |xcorr| within 2 ms) is 0.75 / 0.19 / 0.13 over 0–20 / 30–150 /
+    150–400 ms. The plugin now gives 0.72 / 0.19 / 0.14; separate noise gave 0.27 / 0.10 / 0.09.
+- **Tight side (0 to 0.15), a short travel:** the copper's range (`setWireRange`) toward a little tighter. The table goes
+  s 0 to 0.5 over 0 to 0.15, from the Snare's own steps; the loose anchors are 7 dB with 0.3 of the damping kept.
+- **The target:** `SNRE_992_Main_wire_target`, the wires-off recordings fitted onto the wires-on model's slots
+  (`tools/fit/new_drums/onto_on.py`). It is baked into `snare1.bake.json` as `wire_target` (`DrumData::wireTarget`).
+- **Loose side (0.15 to 1)**, `Drum::setWireContact`, with L = (t - 0.15) / 0.85:
+  - **The head comes forward:** each slot's amplitude and decay rate move to the target's, by L.
+  - **The wires hit the head:** 8 groups of wire, each a mass on a spring at 120 Hz × 0.85–1.15 (damping 0.02), pulled
+    up to -pre against the head's motion. The head's motion is the shared bank's tones below 3.6 × the main note,
+    (L + R) / 2, over its full-velocity peak. Where a wire is above the head, a linear contact (3 kHz, damping 0.3)
+    pushes it down.
+  - **Loosening:** pre falls as 0.0372 × (1 - L / 0.85) and the springs as × (1 - 0.5 L).
+  - **The buzz:** the contact force above 1 kHz. E is its rms over 3 ms, the grain its rms over 0.3 ms, and E_fit the
+    same wires at the default's preload.
+  - **Wire noise gain:** the noise × k (clip(E / E_fit, 0, 30) (grain / E)^(0.6 L))^w, where w is the smoothstep of
+    L / 0.35, so nothing steps at the default. k comes from the processor's table (articulation × velocity × L, from
+    `snare_wires.py table`); it sets the wires' energy (2–12 kHz, 20–600 ms) to −32 dB × L under the fitted wires'.
+  - **The fill:** the target's noise × w (1 - clip(3 ms smoothing of k clip(E / E_fit, 0, 30)^w, 0, 1)), the wires-off
+    sound where the wires stop touching.
+- **Plugin against the reference** (the head, layer 2, every step from 0 to 1 and wires off): within 1 dB in every window,
+  both for the wires (2–12 kHz) and for the head (below 2 kHz). A busy Snare loosened costs no more than at the default.
+- **Held:** the four Snare checks below (loose rings longer, backs the wires off, the Wood Hoops pair). They still test
+  the old Wire Tension.
+
 ## CPU
 
 `modalis_hosttest bench [--seconds S] [--one-thread] [--shell X] [--calf]` (`--shell`: every drum's Shell Resonance at X; off by default; `--calf`: Heads at Calftone on the snares, toms and bass drums, the bass drums' Beater at Felt; the kit cymbals' cases below). The hits: every 250 ms, alternate halves of the 25 rows are struck (row r when r + k is even, k the step; velocities 64-127), so all 15 drums keep ringing (the snares' wires-on models: the switches at their default; a snare switched while it rings has both models sounding for a while, one drum more); snare buzz on. Two tables (`--one-thread`: the first only, as CI runs it unless full tests are asked for):

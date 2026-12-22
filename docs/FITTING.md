@@ -142,4 +142,13 @@ Tried and not taken (scripts kept): `shortfix.py`, `shortalign.py`, `transient_j
 
 6. Strike position (Kris, 2026-12-22, by ear from position ladders; the toms as the guide): `snare_edge.py IN OUT S [REF]`, the toms' edge tones (`toms_stereo/tools/strike_edge.py`) on the Snare. The head's 57 tones above 1 kHz get a copy each in new slots (384 -> 441; the Snare's slots were all in use), with their own stereo image, so the image stays the head's; each rings as the recording at its pitch (the head's noise band decay there), calibrated per 1/6 octave, times S and the edge contact's spectrum; alpha 0.2. Wires off: S 3.5, calibrated against itself, as the toms. Wires on: calibrated against the wires-off model (REF): calibrated against itself, the edge tones took the wires' buzz level (the head's tones are 29 dB under the buzz above 3 kHz), "shrill, grating"; against the wires-off head at S 3.5 they barely changed it; S 7 (version C) gives the toms' change at the rim (1-3 kHz +8.6 dB, 3-10 kHz +3.6 dB at 0.95, velocity 0.8; the 12" tom +8.0 / +4.3). `edge_measure.py` measures it. Still to do (Kris): the rim a little quieter overall and ringing a little longer, not shorter as on the toms.
 
+7. The Snare's Wire Tension target (Kris, 2026-12-22): `onto_on.py SNRE_990_Main_on SNRE_991_Main_off SNRE_992_Main_wire_target`. The wires-off recordings are fitted onto the wires-on model's slots, per articulation block and layer.
+   - Decays: from the wires-off model's tone within 1.5 %, clipped to a third of the wires-on decay up to the wires-on decay; an unmatched slot takes the matched neighbours' median ratio, at most 1.
+   - Starts: by least squares on the wires-off recording's L and R through the wires-on images, 3 ms to 0.8 s.
+   - Noise: the wires-off model's.
+   - The cross stick's fit ran away (late tails +20-35 dB), so its tones stay the wires-on model's and only its noise moves.
+   - The wires-off rim shot's layer 1 is its layer 3, and layer 4 the blend of 3 and 5.
+   - Head and rim shot came out within about 3 dB of the wires-off model below 4 kHz.
+   - Its k table and head normalisation: `snare_wires.py table` (`docs/ENGINE.md`).
+
 `compare.py` (one-third-octave levels in four windows and the main note's pitch track, each exact layer against its recording), `track.py`, `tail_tones.py` and `late_peaks.py` measure; `ladder.py` renders the exact-layer ladders Kris judged.

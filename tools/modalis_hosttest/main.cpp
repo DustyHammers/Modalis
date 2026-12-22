@@ -3310,9 +3310,10 @@ int runChecks()
                 wires += h.p->parameter(juce::String(d.key) + "_wire_tension") != nullptr ? 1 : 0;
             auto* wn = h.p->parameter("snare1_wire_tension");
             auto* wp = h.p->parameter("snare4_wire_tension");
-            check(wires == 2 && wn != nullptr && wp != nullptr && wn->getDefaultValue() == 0.0f && wp->getDefaultValue() == 0.0f
+            // the Snare's own default (Kris, 2026-12-22): 0.15, its model as fitted, a short travel tighter
+            check(wires == 2 && wn != nullptr && wp != nullptr && std::abs(wn->getDefaultValue() - 0.15f) < 1e-6f && wp->getDefaultValue() == 0.0f
                       && wn->getName(64) == "Snare Snare Wire Tension" && wp->getName(64) == "Popcorn Snare Snare Wire Tension",
-                  "Snare Wire Tension on the Snare and the Popcorn Snare only, default tight (0)");
+                  "Snare Wire Tension on the Snare and the Popcorn Snare only, default 0.15 (the Snare) and tight (0, the Popcorn Snare)");
         }
         // every row plays on its default note
         for (size_t r = 0; r < kRows.size(); ++r)
@@ -4206,9 +4207,16 @@ int runChecks()
             const auto& yr = left.lastRight;
             auto rms = [](const std::vector<float>& x) { double e = 0; for (float v : x) e += (double) v * v; return std::sqrt(e / (double) x.size()); };
             auto onset = [](const std::vector<float>& x, double thr) { for (size_t i = 0; i < x.size(); ++i) if (std::abs(x[i]) > thr) return (int) i; return -1; };
-            const double farDb = 20 * std::log10(rms(yr) / rms(yl));
+            // a stereo drum (the Snare): its own R / L balance at the centre taken out, so the check reads the pan alone
+            Host mid(44100, 256);
+            mid.set("snare1_pan", 0.0f);
+            mid.set("snare_buzz", 0.0f);
+            const auto ym = mid.play({ { 10, note, 127 } }, 22050, 256);
+            const double ownDb = 20 * std::log10(rms(mid.lastRight) / rms(ym));
+            const double farDb = 20 * std::log10(rms(yr) / rms(yl)) - ownDb;
             const int lag = onset(yr, 1e-3 * peak(yr)) - onset(yl, 1e-3 * peak(yl));
-            check(farDb < -4.0 && farDb > -6.5, "hard left: the right channel " + juce::String(farDb, 2) + " dB under the left (4 dB, plus the far side's high cut)");
+            check(farDb < -4.0 && farDb > -6.5, "hard left: the right channel " + juce::String(farDb, 2) + " dB under the left (4 dB, plus the far side's high cut; the drum's own balance "
+                                                     + juce::String(ownDb, 2) + " dB taken out)");
             check(std::abs(lag - 18) <= 2, "hard left: the right channel " + juce::String(lag) + " samples later (0.4 ms at 44.1 kHz: 18)");
             check(std::abs(20 * std::log10(peak(yl) / p0) - 1.56) < 0.3, "hard left: the left +1.6 dB (" + juce::String(20 * std::log10(peak(yl) / p0), 2) + " dB)");
         }

@@ -194,6 +194,15 @@ DrumData parseDrum(const json::Value& v)
         d.sym.href = s->at("href").number();
         d.sym.noisePeak = nums(s->at("noise_peak"));
     }
+    if (const Value* t = v.find("wire_target"))
+    {
+        // the Snare's Wire Tension target: a drum's data on the same slots and layers (bake_kit.py WIRE_TARGET)
+        auto T = std::make_shared<DrumData>(parseDrum(*t));
+        if (T->K != d.K || T->bands.size() != d.bands.size()) throw std::runtime_error("bake: wire_target does not match");
+        for (size_t a = 0; a < T->arts.size(); ++a)
+            if (T->arts[a].size() != d.arts[a].size()) throw std::runtime_error("bake: wire_target layers do not match");
+        d.wireTarget = std::move(T);
+    }
     return d;
 }
 

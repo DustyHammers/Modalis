@@ -78,6 +78,10 @@ CATALOG_IN = {'snare4': 10.0, 'snare4_off': 10.0, 'roto8': 8.0, 'roto10': 10.0, 
 # Baked and checked like the kit's drums, but not in the kit (not in kit.bake.json, not packed into
 # the plugin). None now: Snare 3, kept here from 2026-11-26, is back as the piccolo.
 RESERVED = []
+# The Snare's Wire Tension target (Kris, 2026-12-22, sweep S32): the wires-off recordings fitted onto the wires-on model's
+# slots (tools/fit/new_drums/onto_on.py), baked into the wires-on drum's file as "wire_target" (KitData.cpp: DrumData::
+# wireTarget); not a drum of its own
+WIRE_TARGET = {'snare1': 'SNRE_992_Main_wire_target'}
 # Snares with no sympathetic head bank and wire buzz: the Popcorn Snare's wires-off model only
 # plays when hit, so the kit's buzz stays as it was (Kris, 2026-11-26).
 NO_SYM = {'snare4_off'}
@@ -302,6 +306,8 @@ def main():
     }
     for key, model in KIT + RESERVED:
         files[f'{key}.bake.json'] = bake_drum(key, model)
+        if key in WIRE_TARGET:
+            files[f'{key}.bake.json']['wire_target'] = bake_drum(key, WIRE_TARGET[key])
     bad = []
     os.makedirs(a.out, exist_ok=True)
     for name, obj in files.items():
