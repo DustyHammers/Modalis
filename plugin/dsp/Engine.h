@@ -166,6 +166,7 @@ public:
     void setCalfWireSplit(bool on, double local) { calfSplit_ = on; calfLocal_ = local; if (r_) r_->setCalfWireSplit(on, local); }
     static constexpr double kStickMass = 0.012, kStickTip = 0.006, kStickVmin = 0.3, kStickVmax = 6.0;   // kg, m, m/s
     static constexpr double kBeaterMass = 0.06, kBeaterFace = 0.03, kBeaterVmin = 0.3, kBeaterVmax = 5.0;
+    static constexpr double kEdgeDead = 0.045;   // strike position's edge tones: the dead zone past r0 (prototype EDGE_DEAD)
     static constexpr double kPadP = 1.5, kPadLambda = 0.3, kPadPoisson = 0.4;
     static constexpr double kFeltMass = 0.06, kFeltK = 1e10, kFeltP = 2.5, kFeltLambda = 0.3;
     void setFeltBeater(bool on) { felt_ = on; if (r_) r_->setFeltBeater(on); }

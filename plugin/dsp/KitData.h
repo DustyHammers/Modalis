@@ -24,6 +24,7 @@ struct Layer
 {
     std::vector<double> freq, decay, amp, phase;
     std::vector<double> glideW;            // empty: every slot glides fully (weight 1)
+    std::vector<double> edge;              // strike position's edge tones (head layers; empty: none)
     double glideG = 0, glideTau = 0.05, glideG2 = 0, glideTau2 = 1.0;
     std::vector<double> noisePeak, noiseDecay;              // per noise band
     std::vector<std::array<double, 4>> trModes;             // modelled contact transient: f, d, a, phase
@@ -55,6 +56,7 @@ struct DrumData
     // > 0: the model's layers carry its recorded level steps, matched to this velocity range (the redone toms: 30 dB);
     // the drum plays at it whatever the kit's range (Drum::setVelRangeDb). 0: the kit's range sets the dynamics.
     double velRangeDb = 0;
+    double edgeAlpha = 0;                   // the low modes' shorter ring toward the rim (with the edge tones)
     std::vector<std::array<double, 2>> bands;          // noise bands lo, hi
     std::vector<double> bandNormCorr;
     std::array<std::vector<Layer>, kNumArts> arts;     // empty vector: articulation not available
@@ -74,6 +76,7 @@ struct DrumData
     // derived (lug twins, strike and shape grids, f_main) is shared. Null / empty: a mono drum.
     std::shared_ptr<const DrumData> right;
     std::vector<std::complex<double>> bankOutL, bankOutR;
+    std::vector<double> bankScale;          // a stereo drum: each slot's |u_dom| (the layers' amplitudes = shared x it)
 
     bool hasArt(Art a) const { return ! arts[(size_t) a].empty(); }
 };

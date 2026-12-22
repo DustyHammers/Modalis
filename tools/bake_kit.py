@@ -146,8 +146,10 @@ def stereo_layers(L, u):
     fixed weight u (prototype/engine.py's stereo drums: the channel is Re(u z) of the one bank)"""
     out = []
     for l in L:
-        z = np.asarray(l['amp']) * np.exp(1j * np.asarray(l['phase'])) * u
-        out.append({**l, 'amp': np.abs(z).tolist(), 'phase': np.angle(z).tolist()})
+        ph = np.asarray(l['phase']); z = np.asarray(l['amp']) * np.exp(1j * ph) * u
+        # a slot silent in this layer keeps its phase (in the channel's basis): the edge tones play from it
+        phase = np.where(np.abs(z) > 0, np.angle(z), np.angle(np.exp(1j * ph) * np.where(np.asarray(u) == 0, 1, u)))
+        out.append({**l, 'amp': np.abs(z).tolist(), 'phase': phase.tolist()})
     return out
 
 
@@ -231,6 +233,13 @@ def bake_drum(key, model):
         'strike_gain_grid': gain_grid,
         'shape2_grid': shape_grid,
     }
+    if m.get('edge'):
+        # strike position's edge tones (prototype/engine.py EDGE_DEAD; Kris, 2026-12-21): per head layer, each slot's
+        # edge amplitude in the bank's basis (as the layers above), and the low modes' shorter ring
+        ud = np.abs(bank_basis(d.uL, d.uR)[0]) if d.stereo else np.ones(K)
+        for i, lo in enumerate(out['articulations']['head']):
+            lo['edge'] = fl(np.asarray(m['edge']['amp'][i], float) * ud)
+        out['edge_alpha'] = float(m['edge'].get('alpha', 0.0))
     if d.m.get('levels_kept'):
         # a model whose layers carry its recorded level steps (the redone toms' levels.py, matched to the engine's
         # 30 dB velocity range): it plays at that range, whatever the kit's (Kris, 2026-12-21; KitData velRangeDb)
@@ -241,6 +250,9 @@ def bake_drum(key, model):
         # them (for the R channel's per-hit calculations: CALFTONE's energies, the driven contact's one-shot); the
         # derived tables above (grids, lug twins, f_main) come from the shared bank and serve both
         out['bank_out'] = bank_basis(d.uL, d.uR)[1]
+        # each slot's |u_dom|: the layers above are the shared amplitude times it, and the engine blends two layers'
+        # amplitudes in the shared amplitude's own scale (the prototype's log blend, its 1e-9 floor included)
+        out['bank_scale'] = fl(np.abs(bank_basis(d.uL, d.uR)[0]))
         out['right'] = {
             'bands': [[float(lo), float(hi)] for lo, hi in d.bandsR],
             'band_norm_corr': [float(d.bnormR[j] / exact_norm(s_)) for j, s_ in enumerate(d.sosR)],

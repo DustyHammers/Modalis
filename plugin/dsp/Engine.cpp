@@ -746,7 +746,10 @@ void Drum::strike(double vel, Art art)
         for (size_t k = 0; k < K; ++k)
         {
             const double ga = anyLg ? lg(i, A, k) : 1.0, gb = anyLg ? lg(i2, B, k) : 1.0;
-            amp[k] = std::exp((1 - fr) * std::log(A.amp[k] * ga + 1e-9) + fr * std::log(B.amp[k] * gb + 1e-9));
+            // a stereo drum's layers hold the shared amplitude x |u_dom| (bank_scale): blended in the shared amplitude's
+            // own scale, as the prototype blends it (its 1e-9 floor sits there)
+            const double sc = k < d_->bankScale.size() && d_->bankScale[k] > 0 ? d_->bankScale[k] : 1.0;
+            amp[k] = sc * std::exp((1 - fr) * std::log(A.amp[k] * ga / sc + 1e-9) + fr * std::log(B.amp[k] * gb / sc + 1e-9));
             ph[k] = near[k];
         }
     }
@@ -813,11 +816,17 @@ void Drum::strike(double vel, Art art)
         }
         twinActive_ = true;
     }
+    // strike position's edge tones (Kris, 2026-12-21; prototype/engine.py EDGE_DEAD): a head hit past the dead zone
+    // beyond the as-recorded strike adds the layers' edge amplitudes in proportion w (1 at 0.95), and the low modes
+    // (below 3.6x the main note) ring shorter, their decay rate x (1 + edgeAlpha w); at and round r0 nothing changes
+    const double edgeW = (art == Art::Head && ! isKick_ && ! A.edge.empty() && ! B.edge.empty())
+                             ? clampd((pos - (d_->r0 + kEdgeDead)) / (0.95 - (d_->r0 + kEdgeDead)), 0.0, 1.0) : 0.0;
     for (size_t k = 0; k < K; ++k)
     {
         if (! noBank_) z_[k] += cpol(amp[k], ph[k]);
         F_[k] = (1 - fr) * A.freq[k] + fr * B.freq[k];
         D_[k] = (1 - fr) * A.decay[k] + fr * B.decay[k];
+        if (edgeW > 0 && F_[k] < 3.6 * d_->fMain) D_[k] *= 1 + d_->edgeAlpha * edgeW;
         gw_[k] = hasGw_ ? (1 - fr) * A.glideW[k] + fr * B.glideW[k] : 1.0;
         if (ranged)
         {
@@ -831,6 +840,18 @@ void Drum::strike(double vel, Art art)
         // CALFTONE: the head's internal loss (not a rim shot's hoop partials)
         if (calfOn && ! (art == Art::Rim && woodKind_[k] != 0))
             D_[k] += kPi * calfT_.loss * F_[k] * tune_;
+    }
+    if (edgeW > 0 && ! noBank_)
+    {
+        const std::vector<double>& nearPh = fr < 0.5 ? A.phase : B.phase;
+        for (size_t k = 0; k < K; ++k)
+        {
+            if (A.edge[k] == 0 && B.edge[k] == 0) continue;
+            if (layerBlend_)
+                z_[k] += gain * edgeW * ((1 - fr) * cpol(A.edge[k], A.phase[k]) + fr * cpol(B.edge[k], B.phase[k]));
+            else if (A.edge[k] > 0 && B.edge[k] > 0)
+                z_[k] += cpol(gain * edgeW * std::exp((1 - fr) * std::log(A.edge[k] + 1e-12) + fr * std::log(B.edge[k] + 1e-12)), nearPh[k]);
+        }
     }
     // ring caps (addRingCap): the stray long rings of this articulation shortened
     for (const auto& rc : ringCaps_)

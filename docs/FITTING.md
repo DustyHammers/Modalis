@@ -121,5 +121,6 @@ Kris heard out-of-tune high modes ringing too long ("boing") at high velocity on
 4. `noise_refit.py`: the noise layer (L and R) refitted to the residual of the tones and attack, no ring cap.
 5. `finish_models.py` (head-only stereo, and the mono-tuned model: the stereo model summed, the main pair's beating set as `mono_tune.py`), then `build_rim_stereo.py` on all fourteen, as before.
 6. In the repo: every slot's ring at most 13.8 s (decay rate at least 0.5/s, as the earlier fits; a few tones had fitted to 20-150 s, so the drum never went silent), and the 14"'s layer 6 attack +6 dB so the attack moves smoothly with velocity (Kris: A).
+7. Strike position (Kris, 2026-12-21, by ear on exact-position ladders: "S 3.5", the 10" stronger, the low modes 50 % longer than the first try): `strike_edge.py` (`build`: the edge tones and their calibrated levels per tom; `EvenEdgeShortDrum` the prototype heard) and `strike_edge_models.py` (into the models: S 3.5, the 10" 5.0, alpha 0.2). The data files are in the zip sent to Kris (`strike_position_2026-12-21`).
 
 Tried and not taken (scripts kept): `shortfix.py`, `shortalign.py`, `transient_joint.py` (round 6's attacks: Kris kept round 5), `stereo_short.py`, the glide scans (`glidecmp.py`, `glidescan.py`, `hfglide.py`, `upglide.py`, `wscan.py`).
