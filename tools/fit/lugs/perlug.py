@@ -7,8 +7,8 @@ Membrane.field), and The
 stiffness change couples the modes the recording has (each slot labelled with an ideal membrane mode by its ratio to
 the fundamental; slots under 1.4x go with the fundamental), so modes shift (the mean tension: all of them), split
 (m >= 1 pairs) and mix with their neighbours (the overtones pushed off their recorded ratios, levels moved between
-them). Each slot becomes the new modes it projects onto, each at its share of the slot's level as the stick at its angle drives
-it and hears it there (so at 0 a split pair's two halves add back to the slot exactly).
+them). Each slot becomes the new modes it projects onto, in proportion to its share as the stick at its angle drives each and
+hears it there, with the slot's energy kept (modes at one frequency are one tone, so at 0 the slot is exactly itself).
 
 Usage (library): build(model_json, lugs_turns, strike_angle, ...) -> expanded model dict."""
 import json, copy, numpy as np
@@ -103,9 +103,17 @@ def calibrate():
     return 0.5 * (lo + hi)
 
 
-def build(m, turns, strike_angle, strike_r, lug_offset=0.0, keep=0.03, fund_upto=1.4, maxratio=12.0):
-    """the model m (dict, a stereo or mono drum) with the head's lugs turned by `turns` (quarter turns per lug, + tighter,
-    lug 1 at lug_offset rad, counted the way angles run), struck at (strike_r, strike_angle)"""
+def build(m, turns, strike_angle, strike_r, lug_offset=0.0, keep=0.03, fund_upto=1.4, maxratio=12.0, cap=64,
+          bottom=True, slack=0.0):
+    """the model m (dict, a stereo or mono drum) with the batter's lugs turned by `turns` (quarter turns per lug,
+    + tighter, lug 1 at lug_offset rad, counted the way angles run), struck at (strike_r, strike_angle).
+    - each new tone rings with the decay of what it is made of (its share of each mode family's ring);
+    - bottom: the fundamental's two groups (at 1x and about 1.05x, in every redone tom) taken as the batter and bottom
+      heads' coupled pair, the bottom head left as it is: the batter's even tension change moves the pair, how far
+      apart they sit, how the hit shares between them and how long each rings (two coupled modes);
+    - slack: the fundamental's decay rate x (1 + slack x U^2), U^2 the head's unevenness (the rim tension's harmonics
+      2 and up, per quarter turn squared): set by ear (none at 0);
+    - cap: at most this many tones more than the model has, the weakest folded back into their slot's main tone."""
     global QT
     if QT is None: QT = calibrate()
     arts = m.get('articulations') or {'head': {'layers': m['layers']}}
@@ -116,54 +124,117 @@ def build(m, turns, strike_angle, strike_r, lug_offset=0.0, keep=0.03, fund_upto
     lab = labels(F, E, fmain, maxratio, fund_upto)
     fams = sorted({l for l in lab if l is not None}, key=lambda x: jn_zeros(x[0], x[1])[-1])
     fi = {f: i for i, f in enumerate(fams)}
-    # each family's frequency: its slots' energy-weighted (log) mean
-    ff = np.array([np.exp(np.sum([E[k] * np.log(F[k]) for k, l in enumerate(lab) if l == f]) /
-                          max(np.sum([E[k] for k, l in enumerate(lab) if l == f]), 1e-30)) for f in fams])
+    members = {f: [k for k, l in enumerate(lab) if l == f] for f in fams}
+    ff = np.array([np.exp(np.sum(E[members[f]] * np.log(F[members[f]])) / max(np.sum(E[members[f]]), 1e-30)) for f in fams])
     mem = Membrane(fams)
     om = np.array([2 * np.pi * ff[f] for f, _ in mem.vec])
+    vfam = np.array([f for f, _ in mem.vec])
     N = len(turns); ang = lug_offset + 2 * np.pi * np.arange(N) / N
     eps = QT * np.asarray(turns, float)
     w, X = mem.solve(om, mem.field(eps, ang, N))
-    # the stick's excitation of each family's vectors at (strike_r, strike_angle)
-    tones = {}   # slot -> [(ratio, coef)]
+    comp = np.zeros((len(fams), len(w)))            # each new mode's make-up: its share of each family
+    for i, f in enumerate(vfam): comp[f] += X[i] ** 2
+    # each slot -> its new modes: (mode, share)
+    raw = {}
     for k, l in enumerate(lab):
-        if l is None: tones[k] = [(1.0, 1.0)]; continue
-        mm, n = l; j = jn_zeros(mm, n)[-1]; f = fi[l]
-        idx = [i for i, (g, o) in enumerate(mem.vec) if g == f]
-        s = np.array([np.cos(mm * strike_angle) if mem.vec[i][1] == 'c' else np.sin(mm * strike_angle) for i in idx])
-        s = s / (np.linalg.norm(s) + 1e-12)
-        c2 = (X[idx, :].T @ s) ** 2     # each new mode as the stick drives it and hears it there (its share, sum 1)
-        base = 2 * np.pi * ff[f]
-        # modes at one frequency (a pair the lugs leave unsplit) are one tone
+        if l is None: raw[k] = [(None, 1.0)]; continue
+        mm, n = l; f = fi[l]
+        idx = [i for i in range(len(vfam)) if vfam[i] == f]
+        sv = np.array([np.cos(mm * strike_angle) if mem.vec[i][1] == 'c' else np.sin(mm * strike_angle) for i in idx])
+        sv = sv / (np.linalg.norm(sv) + 1e-12)
+        c2 = (X[idx, :].T @ sv) ** 2     # each new mode as the stick drives it and hears it there (its share, sum 1)
         grp = {}
         for e in range(len(w)):
             if c2[e] < 1e-12: continue
-            key_ = next((g for g in grp if abs(w[g] / w[e] - 1) < 1e-7), e)
+            key_ = next((g for g in grp if abs(w[g] / w[e] - 1) < 1e-7), e)   # modes at one frequency: one tone
             grp[key_] = grp.get(key_, 0.0) + c2[e]
         sel = [g for g in sorted(grp, key=lambda g: -grp[g]) if grp[g] >= keep][:4]
-        tot = np.sum([grp[g] for g in sel])
-        tones[k] = [(w[g] / base, grp[g] / tot) for g in sel]
+        tot = np.sum([grp[g] for g in sel]); raw[k] = [(g, grp[g] / tot) for g in sel]
+    # the cap: the extra tones ranked by their energy; the rest folded into their slot's main tone
+    extra = sorted([(E[k] * c, k, j) for k, t in raw.items() for j, (g, c) in enumerate(t) if j > 0], reverse=True)
+    kept = {(k, j) for _, k, j in extra[:cap]}
+    for k, t in raw.items():
+        if len(t) > 1:
+            keep_t = [t[0]] + [x for j, x in enumerate(t) if j > 0 and (k, j) in kept]
+            tot = sum(c for _, c in keep_t); raw[k] = [(g, c / tot) for g, c in keep_t]
+    # the fundamental's coupled pair (batter and bottom head)
+    pair = None
+    if bottom:
+        r = F / fmain; f01 = [k for k, l in enumerate(lab) if l == (0, 1)]
+        g1 = [k for k in f01 if abs(r[k] - 1) < 0.025]; g2 = [k for k in f01 if 1.025 <= r[k] < 1.075]
+        if g1 and g2 and E[g2].sum() > 0:
+            E1, E2 = E[g1].sum(), E[g2].sum()
+            f1 = np.exp(np.sum(E[g1] * np.log(F[g1])) / E1); f2 = np.exp(np.sum(E[g2] * np.log(F[g2])) / E2)
+            A1, A2 = np.sqrt(np.sum(A[g1] ** 2)), np.sqrt(np.sum(A[g2] ** 2))
+            th = np.arctan(np.sqrt(A2 / A1))      # the struck batter's share in each (cos^2, sin^2), as each tone's level
+            mc, half = (f1 + f2) / 2, (f2 - f1) / 2
+            fb, fr, kap = mc - half * np.cos(2 * th), mc + half * np.cos(2 * th), half * np.sin(2 * th)
+            # the batter's own (0,1) move: the (0,1) family's new mode it projects onto most
+            e01 = raw[g1[int(np.argmax(E[g1]))]][0][0]
+            sb = w[e01] / (2 * np.pi * ff[fi[(0, 1)]])
+            fb2 = fb * sb; mc2 = (fb2 + fr) / 2; half2 = np.sqrt(((fr - fb2) / 2) ** 2 + kap ** 2)
+            th2 = 0.5 * np.arctan2(2 * kap, fr - fb2)
+            a1, a2 = np.cos(th2) ** 2 / np.cos(th) ** 2, np.sin(th2) ** 2 / np.sin(th) ** 2
+            nrm = np.sqrt((A1 ** 2 + A2 ** 2) / (a1 ** 2 * A1 ** 2 + a2 ** 2 * A2 ** 2))   # the pair's energy kept
+            pair = dict(g1=g1, g2=g2, r1=(mc2 - half2) / f1, r2=(mc2 + half2) / f2, th=th, th2=th2, a1=a1 * nrm, a2=a2 * nrm)
+    U2 = 0.0
+    if slack:
+        for q in range(2, 49):
+            c = (2.0 / N) * np.sum(np.asarray(turns, float) * np.exp(-1j * q * ang)) * np.exp(-(q / (1.5 * N)) ** 2)
+            U2 += abs(c) ** 2 / 2
     out = copy.deepcopy(m); oarts = out.get('articulations') or {'head': {'layers': out['layers']}}
-    order = [(k, r, c) for k in range(len(F)) for r, c in tones[k]]
+    order = [(k, j) for k in range(len(F)) for j in range(len(raw[k]))]
+    def tone(k, j):
+        g, c = raw[k][j]
+        c = c / np.sqrt(sum(x * x for _, x in raw[k]))     # a slot's energy kept however it splits
+        if pair and k in pair['g1']: return pair['r1'], c * pair['a1'], 'g1'
+        if pair and k in pair['g2']: return pair['r2'], c * pair['a2'], 'g2'
+        if g is None: return 1.0, c, None
+        return w[g] / (2 * np.pi * ff[fi[lab[k]]]), c, g
+    T = {kj: tone(*kj) for kj in order}
     for a, v in oarts.items():
         for L in v['layers']:
-            for key in ('freq', 'decay', 'amp', 'phase', 'glide_w'):
-                if key not in L: continue
-                src = L[key]; new = []
-                for k, r, c in order:
-                    x = src[k]
-                    if key == 'freq': x = x * r
-                    elif key == 'amp': x = x * abs(c)
-                    new.append(float(x))
-                L[key] = new
+            Ls = {key: list(L[key]) for key in ('freq', 'decay', 'amp', 'phase', 'glide_w') if key in L}
+            Ea = np.array(Ls['amp']) ** 2 / np.maximum(np.array(Ls['decay']), .5)
+            Dfam = np.array([np.sum(Ea[members[f]] * np.array(Ls['decay'])[members[f]]) / max(np.sum(Ea[members[f]]), 1e-30)
+                             if np.sum(Ea[members[f]]) > 0 else np.mean(np.array(Ls['decay'])[members[f]]) for f in fams])
+            if pair:   # the two heads' own ring, from the pair's two decays and the batter's share in each
+                d1 = np.sum(Ea[pair['g1']] * np.array(Ls['decay'])[pair['g1']]) / max(np.sum(Ea[pair['g1']]), 1e-30)
+                d2 = np.sum(Ea[pair['g2']] * np.array(Ls['decay'])[pair['g2']]) / max(np.sum(Ea[pair['g2']]), 1e-30)
+                c1, s1 = np.cos(pair['th']) ** 2, np.sin(pair['th']) ** 2
+                # (only where the batter's shares tell the two heads apart: near an even split the pair's decays say
+                # nothing about each head's own, and they stay as recorded)
+                q1 = q2 = 1.0
+                if abs(c1 - s1) > 0.3:
+                    db, dr = np.linalg.solve([[c1, s1], [s1, c1]], [d1, d2])
+                    if db > 0 and dr > 0:
+                        c2_, s2_ = np.cos(pair['th2']) ** 2, np.sin(pair['th2']) ** 2
+                        q1 = float(np.clip((c2_ * db + s2_ * dr) / d1, 0.5, 2.0)); q2 = float(np.clip((s2_ * db + c2_ * dr) / d2, 0.5, 2.0))
+            for key in Ls: L[key] = []
+            for k, j in order:
+                r_, c_, g = T[(k, j)]
+                L['freq'].append(float(Ls['freq'][k] * r_))
+                L['amp'].append(float(Ls['amp'][k] * c_))
+                L['phase'].append(float(Ls['phase'][k]))
+                if 'glide_w' in Ls: L['glide_w'].append(float(Ls['glide_w'][k]))
+                d = Ls['decay'][k]
+                if g == 'g1': d = d * q1
+                elif g == 'g2': d = d * q2
+                elif g is not None:     # what the new mode is made of: its own family as the slot rings, the rest as theirs
+                    fo = fi[lab[k]]; cm = comp[:, g]
+                    d = cm[fo] * d + float(np.sum(np.delete(cm * Dfam, fo)))
+                if slack and lab[k] == (0, 1): d = d * (1 + slack * U2)
+                L['decay'].append(float(d))
     if 'stereo' in out:
-        out['stereo'] = {u: [out['stereo'][u][k] for k, _, _ in order] for u in ('uL', 'uR')}
+        out['stereo'] = {u: [out['stereo'][u][k] for k, _ in order] for u in ('uL', 'uR')}
     if out.get('edge'):
-        out['edge']['amp'] = [[float(row[k] * abs(c)) for k, _, c in order] for row in out['edge']['amp']]
+        out['edge']['amp'] = [[float(row[k] * T[(k, j)][1]) for k, j in order] for row in out['edge']['amp']]
     if 'articulations' in out: out['layers'] = out['articulations']['head']['layers']
     out['K'] = len(order)
     kf = int(np.argmax(np.where(np.array([l == (0, 1) for l in lab]), E, 0)))
-    info = dict(fmain=float(fmain), fams=len(fams), slots=len(F), tones=len(order), QT=QT,
-                fund_cents=[round(float(1200 * np.log2(r)), 1) for r, _ in tones[kf]], fund_share=[round(float(c), 2) for _, c in tones[kf]])
-    info['tones_by_slot'] = tones; info['labels'] = lab
+    info = dict(fmain=float(fmain), slots=len(F), tones=len(order), QT=QT, U2=U2,
+                fund_cents=round(float(1200 * np.log2(T[(kf, 0)][0])), 1))
+    if pair:
+        info['pair'] = dict(cents1=round(float(1200 * np.log2(pair['r1'])), 1), cents2=round(float(1200 * np.log2(pair['r2'])), 1),
+                            share2_db=round(float(10 * np.log10(np.tan(pair['th2']) ** 2 / np.tan(pair['th']) ** 2)), 1))
     return out, info
