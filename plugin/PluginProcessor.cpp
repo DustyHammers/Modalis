@@ -32,6 +32,8 @@ constexpr double kCopperCalfLocal = 0.5;
 // The copper snare's rim shot with the wires on: the stick on the steel hoop (Drum::setRimContact; Kris, 2026-12-15,
 // render F): the contact's time at full velocity (s) and the stick's crack (dB)
 constexpr double kCopperRimTau = 68e-6, kCopperRimCrackDb = 6.0;
+// The copper snare's rim shots' two ring caps (s; Kris 2026-12-13 cap C, 25 % longer with faux stereo 2026-12-23)
+constexpr double kCopperRingCap865 = 2.26, kCopperRingCap994 = 2.10;
 const std::vector<double> kCopperRangeT { 0.000, 0.042, 0.078, 0.110, 0.137, 0.161, 0.181, 0.198, 0.211, 0.222, 0.230, 0.235, 0.237, 0.245, 0.265, 0.297, 0.341, 0.397, 0.466, 0.546, 0.638, 0.735, 0.829, 0.918, 1.000 };
 // The Snare's Wire Tension (Kris, 2026-12-22, sweep S32; tools/fit/new_drums/snare_wires.py, the reference): the default
 // (kSnareWireDefault) plays the wires-on model as fitted (no wire sustain stretch), its R noise partly L's
@@ -475,13 +477,15 @@ void TympanisProcessor::configureKit(Kit& kk)
         // the copper snare's rim shots (Kris, 2026-12-13, cap C): its two stray rings, 865 and 994 Hz, rang
         // 5-16 x as long as the modes around them (T60 5-14 s); now at most twice their neighbours' (the
         // hardest rim shot layer's median T60 within a third of an octave), wires on and off. Every other
-        // overtone, and the head and cross stick, as before
+        // overtone, and the head and cross stick, as before. With faux stereo (Kris, 2026-12-23, "caps 125") 25 % longer:
+        // 1.808 -> 2.26 s, 1.68 -> 2.10 s. Faux stereo: the copper's R noise partly L's, as the Snare's (kSnareShare*)
         if (typeKey(info) == "snarecu")
             for (const int e : { info.engine, info.engineOff })
                 if (e >= 0)
                 {
-                    kk.drum(e).addRingCap(Art::Rim, 862.8, 868.0, 1.808);
-                    kk.drum(e).addRingCap(Art::Rim, 991.32, 997.28, 1.68);
+                    kk.drum(e).addRingCap(Art::Rim, 862.8, 868.0, kCopperRingCap865);
+                    kk.drum(e).addRingCap(Art::Rim, 991.32, 997.28, kCopperRingCap994);
+                    kk.drum(e).setNoiseShare(kSnareShareRho0, kSnareShareRho1, kSnareShareTau, kSnareShareRhoB);
                 }
         // the copper snare with its wires on (Kris, 2026-12-15; the wires-off model and every other drum as before):
         //  - the head (render D): its softer layers' overtones from 561 Hz to 3.6 kHz, a third of an octave at a time, no

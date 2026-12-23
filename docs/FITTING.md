@@ -87,6 +87,11 @@ The models in the repo, in order:
 4. `med/side_level.py`: the cross stick 1.2 dB under the head.
 5. **Wires off:** `med/hf_cap.py wav/<OFF>_v1.wav <OFF_shared>.json --noise`.
 6. **Wires on:** `med/add_wires.py <OFF_capped> <ON_fit> <OUT>`: the wires-off drum plus the wires-on fit's noise bands, with the head damped by the wires.
+7. **Faux stereo** (Kris, 2026-12-23): `faux_stereo.py 211 7 <ON> <ON_out> <OFF> <OFF_out>` (in `tools/fit/copper/`), on both models at once.
+   - Each slot gets one fixed left/right image (the same for both models, every articulation and layer), drawn once (seed 7) from the spread the stereo drums' modes have (the Snare and the redone toms, by the slot's frequency over the 211 Hz main note).
+   - Held within +-6 dB and +-45 degrees; the long rings centred (full spread at T60 1 s and shorter, none at 2 s and longer, the slot's longest ring in either model: Kris heard the 865 / 994 Hz rim rings, with a phase between the ears, stand out once the rest had died).
+   - Each slot's amplitude and decay kept, so each ear hears the mono model's balance (within 0.35 dB per octave). The R channel's noise and attack copies of L's.
+   - Tried and not kept: a stereo refit from the two mics (the new drums' chain; it sounded thinner: partials near opposite phase in the spaced pair cancelled in the sum and were never found, and the noise took their energy).
 
 ## The Main Snare refit (shelved)
 
