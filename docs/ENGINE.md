@@ -88,6 +88,8 @@ The JSON bake stays the source. The plugin embeds it packed (docs/BUILDS.md, "Th
 
 ## Snares on and off
 
+**Faux stereo** (Kris, 2026-12-23): the piccolo's and the Popcorn Snare's models (wires on and off) are stereo drums, as the copper's ("The copper snare"): one image per slot from the stereo drums' spread (their main notes 246.1 and 265.7 Hz), the long rings centred, the R noise and attack copies of L's, the R noise shared with L in the plugin as the Snare's. Tones' width (side/mid, levels evened, a hit at 0.8): the piccolo -19.8 dB, the Popcorn Snare -22.1 (the Snare -21.4). Through the plugin each ear within 1 dB of the mono model in every hit (rim shots, wires on and off, velocity 1 to 127). The Popcorn Snare's rim shot comes down 0.5 dB with Shell Resonance at 0.5 (`kShellTrims`) to keep its headroom.
+
 (Kris, 2026-11-26.) The Snare and the Popcorn Snare each have two models, wires on and wires off, behind their Snares On/Off switch (`docs/PLUGIN.md`). The switch picks the engine drum a new hit goes to; the ringing one rings on. The processor sends every other setting to both models, at the same moment, except Snare Wire Tension (below), which only the wires-on model has.
 
 **The Snare** is Snare 1's model (wires on) and Snare 2's (wires off), unchanged. The two are the same body: the same mode clusters (about 200-225 Hz and near 505 Hz), the wires-off modes ringing 3-8x longer, the 2-16 kHz wire noise 10-30 dB lower and short; Snare 2 sits about 2/3 semitone lower (two tunings, kept: Kris wants Snare 2 exactly as it was).

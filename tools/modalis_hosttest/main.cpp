@@ -3600,7 +3600,10 @@ int runChecks()
                 Host hh(44100, 256);
                 piccoloInSnareSlot(hh);
                 for (const auto& [id, v] : ps) hh.set(id, v);
-                return hh.play({ { 100, kRows[(size_t) rowIndex(row)].defaultNote, vel } }, len, 256);
+                // both channels (the piccolo is in faux stereo since 2026-12-23: each channel a little off the mono balance)
+                auto y = hh.play({ { 100, kRows[(size_t) rowIndex(row)].defaultNote, vel } }, len, 256);
+                for (size_t i = 0; i < y.size() && i < hh.lastRight.size(); ++i) y[i] = 0.5f * (y[i] + hh.lastRight[i]);
+                return y;
             };
             const double t0 = 100.0 / 44100.0;
             const auto pl = hit({ { "snare1_wire_tension", 1.0f } }, "snare1", 127, 44100);
@@ -4211,13 +4214,24 @@ int runChecks()
         ref.set("snare_buzz", 0.0f);
         const auto y0 = ref.play({ { 10, note, 127 } }, 22050, 256);
         const double p0 = peak(y0);
-        // centred, a mono drum is the same on both sides: the Popcorn Snare (the Snare, the kicks, the toms and the gong
-        // drum are stereo since 2026-12-20 / 22, each side its own channel)
-        const int monoNote = kRows[(size_t) rowIndex("snare4")].defaultNote;
+        // centred, a mono drum is the same on both sides: a roto-tom added to the kit (the Snare, the kicks, the toms and the
+        // gong drum are stereo since 2026-12-20 / 22, the Popcorn Snare and the piccolo faux stereo since 2026-12-23; until
+        // then this was the Popcorn Snare)
+        auto monoHost = [](Host& hm) {
+            const int dr = hm.p->addDrum("roto10");
+            int nn = -1;
+            for (size_t rr = 0; rr < hm.p->rows().size(); ++rr)
+                if (hm.p->rows()[rr].drum == dr && hm.p->rows()[rr].art == tympanis::Art::Head) nn = hm.p->getRowNote((int) rr);
+            hm.set((juce::String(hm.p->drumInfo(dr).key) + "_pan").toRawUTF8(), 0.0f);
+            if (nn < 0)   // an added drum's rows may have no note yet: give its head the first free one used here (65)
+                for (size_t rr = 0; rr < hm.p->rows().size(); ++rr)
+                    if (hm.p->rows()[rr].drum == dr && hm.p->rows()[rr].art == tympanis::Art::Head) { hm.p->setRowNote((int) rr, 65); nn = 65; }
+            return std::make_pair(nn, juce::String(hm.p->drumInfo(dr).key));
+        };
         {
             Host refM(44100, 256);
             refM.set("snare_buzz", 0.0f);
-            refM.set("snare4_pan", 0.0f);   // its default is left (-0.68)
+            const int monoNote = monoHost(refM).first;
             const auto yM = refM.play({ { 10, monoNote, 127 } }, 22050, 256);
             const double pM = peak(yM);
             double dmax = 0;
@@ -4225,7 +4239,7 @@ int runChecks()
             Host all(44100, 256);
             all.set("snare_buzz", 0.0f);
             for (const auto& dp : kDefaultPans) all.set((juce::String(dp.drum) + "_pan").toRawUTF8(), 0.0f);
-            const auto ya = all.play({ { 10, monoNote, 127 } }, 22050, 256);
+            const auto ya = all.play({ { 10, monoHost(all).first, 127 } }, 22050, 256);
             double damax = 0;
             for (size_t i = 0; i < ya.size(); ++i) damax = std::max(damax, (double) std::abs(ya[i] - all.lastRight[i]));
             check(pM > 0.01 && std::abs(peak(yM) - peak(refM.lastRight)) < 1e-6 * pM,
@@ -4276,8 +4290,9 @@ int runChecks()
             // a centred pan that arrives with a float residue is the centre exactly
             Host tiny(44100, 256);
             tiny.set("snare_buzz", 0.0f);
-            tiny.set("snare4_pan", 1e-6f);
-            const auto yt = tiny.play({ { 10, monoNote, 127 } }, 22050, 256);
+            const auto mh = monoHost(tiny);
+            tiny.set((mh.second + "_pan").toRawUTF8(), 1e-6f);
+            const auto yt = tiny.play({ { 10, mh.first, 127 } }, 22050, 256);
             double dt = 0;
             for (size_t i = 0; i < yt.size(); ++i) dt = std::max(dt, (double) std::abs(yt[i] - tiny.lastRight[i]));
             check(dt == 0.0, "a pan of 1e-6 is the centre: left = right (max |L-R| " + juce::String(dt, 12) + ")");

@@ -361,7 +361,7 @@ constexpr std::array<RowTrim, 17> kRowTrims { {
 // peak at 0.5 without it, as noted (Tom 2's head -4.6, -1.5 with the old 12"; Tom 3's -4.5: none); the rim shots
 // (no glide above 1 kHz, Kris's choice B) set with their kRowTrims line so the two together keep the row at or
 // under -3 dBFS at 0.5 (a rim shot's peak moves about +/-1.5 dB with its noise and burst, hit to hit)
-constexpr std::array<RowTrim, 11> kShellTrims { {
+constexpr std::array<RowTrim, 12> kShellTrims { {
     { "tom1", -3.0 },       // -0.4 dBFS at 0.5 without it (the new 10")
     { "tom1_rim", -2.5 },   // -4.6 dBFS at 0.5 with both
     { "tom2_rim", -0.5 },   // -3.4
@@ -373,6 +373,7 @@ constexpr std::array<RowTrim, 11> kShellTrims { {
     { "tom6", -0.5 },       // -3.0 (the new 18"; -2.0 with the old)
     { "tom6_rim", -2.5 },   // -3.3
     { "tom15_rim", -3.0 },  // +3.2 dBFS at 0.5 untrimmed
+    { "snare4_rim", -0.5 }, // the Popcorn Snare's rim shot in faux stereo (2026-12-23): -2.4 dBFS at 0.5 untrimmed
 } };
 
 // A row's trim in dB at Shell Resonance `shell` (0 .. 1): kRowTrims plus kShellTrims x shell / 0.5.

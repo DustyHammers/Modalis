@@ -534,6 +534,10 @@ void TympanisProcessor::configureKit(Kit& kk)
         // hardest rim shot layer's median T60 within a third of an octave), wires on and off. Every other
         // overtone, and the head and cross stick, as before. With faux stereo (Kris, 2026-12-23, "caps 125") 25 % longer:
         // 1.808 -> 2.26 s, 1.68 -> 2.10 s. Faux stereo: the copper's R noise partly L's, as the Snare's (kSnareShare*)
+        // the piccolo and the Popcorn Snare in faux stereo (Kris, 2026-12-23): their R noise partly L's, as the Snare's
+        if (typeKey(info) == "snarepic" || typeKey(info) == "snare4")
+            for (const int e : { info.engine, info.engineOff })
+                if (e >= 0) kk.drum(e).setNoiseShare(kSnareShareRho0, kSnareShareRho1, kSnareShareTau, kSnareShareRhoB);
         if (typeKey(info) == "snarecu")
             for (const int e : { info.engine, info.engineOff })
                 if (e >= 0)
