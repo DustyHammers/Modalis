@@ -299,6 +299,10 @@ public:
         std::array<std::vector<double>, kNumArts> k;       // per articulation: k[vel * Ls.size() + L]
     };
     static constexpr int kWires = 8;
+    // Hit Variation's amounts at the default 25 % (Kris, 2026-12-23; x hv / 0.25): the strength (velocity, sd), the upper
+    // tones' and stick attack's tilt (dB per octave, sd), a rim shot's crack / cross stick's knock (dB, sd), and the
+    // outward scatter's edge tones (x the scatter's share of the way to the rim)
+    static constexpr double kVarVel = 0.015, kVarTilt = 0.25, kVarCrackDb = 1.0, kVarEdge = 3.0;
     void setWireContact(const WireContact* c) { wc_ = c; if (r_) r_->setWireContact(c); }
     // A stereo drum's R channel noise partly L's (the Snare, Kris 2026-12-22): per band R's white noise is sqrt(rho) L's +
     // sqrt(1 - rho) its own, rho from rho0 at a hit to rho1 (time constant tau s); the stick's burst noise rhoB of L's

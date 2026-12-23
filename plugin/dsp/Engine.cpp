@@ -722,13 +722,26 @@ void Drum::strike(double vel, Art art)
     const double hv = hitVar_;
     const double sdR = hitSpreadR(hv, sizeIn_);
     const double wander = hv <= 0.25 ? lugWander_ * (hv / 0.25) : lugWander_ + (0.6 - lugWander_) * ((hv - 0.25) / 0.75);
-    // the bass drums vary not at all from hit to hit (Kris, 2026-12-22): no strength, brightness or angle jitter
+    // the bass drums vary not at all from hit to hit (Kris, 2026-12-22): no strength, brightness or angle jitter.
+    // The other drums (Kris, 2026-12-23): all of it under Hit Variation, sv = hv / 0.25 (1 at the default 25 %, 4 at
+    // 100 %, none at 0): the strength, the stick's contact (a tilt of the upper tones and of the stick attack), where it
+    // lands (the radius: toward the centre's sound or the edge's, the edge tones without the dead zone), and a rim
+    // shot's crack or a cross stick's knock
+    const double sv = hv / 0.25;
+    double crackDb = 0, dR = 0;
     if (variation_ && ! isKick_)
     {
-        vel = clampd(vel + 0.02 * vrng_.normal(), 0.0, 1.0);
-        tilt = 0.4 * vrng_.normal();                     // dB per octave above 2x the main mode
-        if (! isKick_ && art == Art::Head) pos = clampd(strikePos_ + sdR * vrng_.normal(), 0.0, 0.95);
+        vel = clampd(vel + kVarVel * sv * vrng_.normal(), 0.0, 1.0);
+        tilt = kVarTilt * sv * vrng_.normal();           // dB per octave above 2x the main mode
+        if (art == Art::Head) { dR = sdR * vrng_.normal(); pos = clampd(strikePos_ + dR, 0.0, 0.95); }
+        else crackDb = kVarCrackDb * sv * vrng_.normal();
     }
+    // the stick attack's share of the tilt (its contact) and the crack, by frequency
+    const auto varAtk = [&](double f) {
+        double g = crackDb != 0 ? std::pow(10.0, crackDb / 20.0) : 1.0;
+        if (tilt != 0) g *= std::pow(10.0, tilt * std::log2(std::max(f / (2 * d_->fMain), 1.0)) / 20.0);
+        return g;
+    };
     lastPos_ = pos;
     {
         // the angle drawn when Lug Detune is off (it is not heard then): its own generator
@@ -920,8 +933,13 @@ void Drum::strike(double vel, Art art)
     // strike position's edge tones (Kris, 2026-12-21; prototype/engine.py EDGE_DEAD): a head hit past the dead zone
     // beyond the as-recorded strike adds the layers' edge amplitudes in proportion w (1 at 0.95), and the low modes
     // (below 3.6x the main note) ring shorter, their decay rate x (1 + edgeAlpha w); at and round r0 nothing changes
-    const double edgeW = (art == Art::Head && ! isKick_ && ! A.edge.empty() && ! B.edge.empty())
-                             ? clampd((pos - (d_->r0 + kEdgeDead)) / (0.95 - (d_->r0 + kEdgeDead)), 0.0, 1.0) : 0.0;
+    // Hit Variation's outward scatter brings the edge tones in without the dead zone: kVarEdge x the scatter's share of
+    // the way to the rim (a hit landing 0.02 out: about a tenth of the rim's edge tones)
+    const bool edgeData = art == Art::Head && ! isKick_ && ! A.edge.empty() && ! B.edge.empty();
+    const double edgeW = edgeData
+                             ? std::max(clampd((pos - (d_->r0 + kEdgeDead)) / (0.95 - (d_->r0 + kEdgeDead)), 0.0, 1.0),
+                                        dR > 0 ? clampd(kVarEdge * dR / (0.95 - d_->r0), 0.0, 1.0) : 0.0)
+                             : 0.0;
     for (size_t k = 0; k < K; ++k)
     {
         if (! noBank_) z_[k] += cpol(amp[k], ph[k]);
@@ -1098,12 +1116,12 @@ void Drum::strike(double vel, Art art)
                     {
                         tr.f[q] = m[0] * wt.clickF;
                         tr.d[q] = m[1] * wt.clickD;
-                        tr.c[q] = cpol(g * m[2] * wt.clickA * (m[0] > 2500 ? wt.bright : 1.0), m[3]);
+                        tr.c[q] = cpol(g * m[2] * wt.clickA * (m[0] > 2500 ? wt.bright : 1.0) * varAtk(m[0]), m[3]);
                         continue;
                     }
                     tr.f[q] = wood ? m[0] * kWoodClickF : m[0];
                     tr.d[q] = wood ? m[1] * kWoodClickDecay : m[1];
-                    tr.c[q] = cpol(g * m[2] * (wood && m[0] > 2500 ? kWoodBright : 1.0) * rimF(m[0]) * crack(m[0]), m[3]);
+                    tr.c[q] = cpol(g * m[2] * (wood && m[0] > 2500 ? kWoodBright : 1.0) * rimF(m[0]) * crack(m[0]) * varAtk(m[0]), m[3]);
                     if (driven)
                     {
                         // the head's click modes: the heavier head, driven as the partials
@@ -1138,7 +1156,7 @@ void Drum::strike(double vel, Art art)
                 const double ct = wood ? kWoodContact : (woodRim ? wt.contact : 1.0);
                 pu.tc = (wood || woodRim) ? p[0] * ct : p[0];
                 pu.fp = (wood || woodRim) ? p[1] / ct : p[1];
-                pu.a = g * p[2] * rimF(pu.fp) * crack(pu.fp);
+                pu.a = g * p[2] * rimF(pu.fp) * crack(pu.fp) * varAtk(pu.fp);
                 if (driven)
                 {
                     // the head's contact pulse, convolved with the softer contact's force (one-shot)
@@ -1163,7 +1181,8 @@ void Drum::strike(double vel, Art art)
             {
                 bu.pk[j] = gain * clickMix_ * std::exp((1 - fr) * std::log(A.trBurst[j][0] + 1e-12) + fr * std::log(B.trBurst[j][0] + 1e-12))
                            * (driven ? Fmag(std::sqrt(kit_->burstBands[j][0] * kit_->burstBands[j][1])) / mu : 1.0)
-                           * rimF(std::sqrt(kit_->burstBands[j][0] * kit_->burstBands[j][1]));
+                           * rimF(std::sqrt(kit_->burstBands[j][0] * kit_->burstBands[j][1]))
+                           * varAtk(std::sqrt(kit_->burstBands[j][0] * kit_->burstBands[j][1]));
                 bu.tp[j] = (1 - fr) * A.trBurst[j][1] + fr * B.trBurst[j][1];
                 bu.dd[j] = ((1 - fr) * A.trBurst[j][2] + fr * B.trBurst[j][2]) * (wood ? kWoodClickDecay : (woodRim ? wt.clickD : 1.0));
                 bu.decaying[j] = false;
