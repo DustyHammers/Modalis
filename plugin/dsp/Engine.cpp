@@ -168,13 +168,13 @@ void Drum::prepare(double sampleRate)
     designBands();
     {
         // the loose wires' filters (setWireContact), as scipy's butter: the buzz's 2nd-order high pass at 1 kHz, the
-        // 3 ms and 0.3 ms one-pole low passes of its square
+        // one-pole low passes: the fill's 3 ms, the contact level's and the gain's (kWireEnvT, kWireGainT)
         const double K = std::tan(kPi * 1000.0 / sr_), nrm = 1 / (1 + std::sqrt(2.0) * K + K * K);
         hpB0_ = nrm; hpB1_ = -2 * nrm; hpB2_ = nrm; hpA1_ = 2 * (K * K - 1) * nrm; hpA2_ = (1 - std::sqrt(2.0) * K + K * K) * nrm;
         const auto lp1 = [this](double tc, double& b, double& a) {
             const double k = std::tan(kPi * (1 / (2 * kPi * tc)) / sr_); b = k / (1 + k); a = (k - 1) / (k + 1);
         };
-        lp1(0.003, s3b_, s3a_); lp1(0.0003, s03b_, s03a_);
+        lp1(0.003, s3b_, s3a_); lp1(kWireEnvT, sEb_, sEa_); lp1(kWireGainT, sGb_, sGa_);
     }
     for (size_t j = 0; j < bbp_.size(); ++j)
     {
@@ -215,7 +215,7 @@ void Drum::reset()
     magDirty_ = polesDirty_ = true;
     std::fill(env_.begin(), env_.end(), 0.0);
     std::fill(env2_.begin(), env2_.end(), 0.0);
-    wSim_ = WireSim {}; wFit_ = WireSim {}; hPrev_ = 0; eS_ = 0; wcL_ = wcW_ = 0; shT_ = 0;
+    wSim_ = WireSim {}; wFit_ = WireSim {}; hPrev_ = 0; eS_ = 0; gS_ = 0; wcL_ = wcW_ = 0; shT_ = 0;
     noiseActive_ = false;
     noise_.reset();
     burstNoise_.reset();
@@ -518,9 +518,9 @@ double Drum::contactK(Art art, double vel, double L) const
     const auto lk = [&](size_t i, size_t j) { return std::log(std::max(tab[i * nL + j], 1e-12)); };
     return std::exp((1 - fv) * ((1 - fl) * lk(i0, j0) + fl * lk(i0, j0 + 1)) + fv * ((1 - fl) * lk(i0 + 1, j0) + fl * lk(i0 + 1, j0 + 1)));
 }
-double Drum::wireStep(WireSim& w, double h, double hv, double pre, double fw, double& grain)
+double Drum::wireStep(WireSim& w, double h, double hv, double pre, double fw)
 {
-    // the wire groups against the head (semi-implicit Euler, as the reference), the buzz's level and grain
+    // the wire groups against the head (semi-implicit Euler, as the reference), the buzz's level
     const double dt = 1 / sr_, kc = std::pow(2 * kPi * wc_->fc, 2), cc = 2 * 0.3 * std::sqrt(kc);
     double F = 0;
     for (int i = 0; i < kWires; ++i)
@@ -537,27 +537,26 @@ double Drum::wireStep(WireSim& w, double h, double hv, double pre, double fw, do
     w.hp1 = hpB1_ * F - hpA1_ * b + w.hp2;
     w.hp2 = hpB2_ * F - hpA2_ * b;
     const double b2 = b * b;
-    const double e3 = s3b_ * b2 + w.e3;  w.e3 = s3b_ * b2 - s3a_ * e3;
-    const double e03 = s03b_ * b2 + w.e03; w.e03 = s03b_ * b2 - s03a_ * e03;
-    grain = std::sqrt(std::max(e03, 0.0));
-    return std::sqrt(std::max(e3, 0.0)) + 1e-12;
+    const double e = sEb_ * b2 + w.e;  w.e = sEb_ * b2 - sEa_ * e;
+    return std::sqrt(std::max(e, 0.0)) + 1e-12;
 }
 void Drum::contactGains(int n)
 {
     if ((int) gBuf_.size() < n) { gBuf_.resize((size_t) n); fBuf_.resize((size_t) n); }
-    const double L = wcL_, w = wcW_, k = wcK_, ex = wc_->tex * L, inv = 1 / std::max(wc_->hnorm, 1e-12);
+    const double L = wcL_, w = wcW_, k = wcK_, kf = wcK_ * std::pow(10.0, -wc_->xdb * L / 20), inv = 1 / std::max(wc_->hnorm, 1e-12);
     for (int i = 0; i < n; ++i)
     {
         const double h = hBuf_[(size_t) i] * inv, hv = (h - hPrev_) * sr_;
         hPrev_ = h;
-        double grain = 0, gf = 0;
-        const double Eb = wireStep(wSim_, h, hv, wcPre_, wcFw_, grain);
-        const double Ef = wireStep(wFit_, h, hv, wc_->pre, wc_->fw, gf);
+        const double Eb = wireStep(wSim_, h, hv, wcPre_, wcFw_);
+        const double Ef = wireStep(wFit_, h, hv, wc_->pre, wc_->fw);
         const double rr = clampd(Eb / Ef, 0, 30);
-        const double rw = w == 1 ? rr : std::pow(rr, w);
-        gBuf_[(size_t) i] = k * rw * (ex > 0 ? std::pow(std::pow(grain / Eb, ex), w) : 1.0);
-        const double x = k * rw, es = s3b_ * x + eS_;
-        eS_ = s3b_ * x - s3a_ * es;
+        const double x = w == 1 ? rr : std::pow(rr, w);
+        const double g = sGb_ * x + gS_;   // the wires' level, smoothed (from 1 at the hit)
+        gS_ = sGb_ * x - sGa_ * g;
+        gBuf_[(size_t) i] = k * g;
+        const double xf = kf * x, es = s3b_ * xf + eS_;
+        eS_ = s3b_ * xf - s3a_ * es;
         fBuf_[(size_t) i] = w * (1 - clampd(es, 0, 1));
     }
 }
@@ -814,8 +813,9 @@ void Drum::strike(double vel, Art art)
     const double rs = ranged ? rangeS() : 0.5;
     // the loose wires (setWireContact): past the default the head comes toward the target, u = L
     const double wl = ranged ? wireLoose() : 0.0;
-    const auto ampA = [&](size_t k) { return wl > 0 ? (1 - wl) * A.amp[k] + wl * offA->amp[k] : A.amp[k]; };
-    const auto ampB = [&](size_t k) { return wl > 0 ? (1 - wl) * B.amp[k] + wl * offB->amp[k] : B.amp[k]; };
+    const double hu = wl > 0 ? wc_->headU * wl : 0.0;
+    const auto ampA = [&](size_t k) { return hu > 0 ? (1 - hu) * A.amp[k] + hu * offA->amp[k] : A.amp[k]; };
+    const auto ampB = [&](size_t k) { return hu > 0 ? (1 - hu) * B.amp[k] + hu * offB->amp[k] : B.amp[k]; };
     // a cross stick on the wood hoops: its level matched to the die-cast one (setWoodHoops)
     const bool wood = wood_ && art == Art::Side;
     // the rim shot and the head on the wood hoops (kWoodTone; die-cast: as before)
@@ -945,8 +945,8 @@ void Drum::strike(double vel, Art art)
         if (! noBank_) z_[k] += cpol(amp[k], ph[k]);
         F_[k] = (1 - fr) * A.freq[k] + fr * B.freq[k];
         D_[k] = (1 - fr) * A.decay[k] + fr * B.decay[k];
-        if (wl > 0)   // the loose wires: each layer's decay rate toward the target's (as the reference: per layer, then blended)
-            D_[k] = (1 - fr) * A.decay[k] * std::pow(offA->decay[k] / A.decay[k], wl) + fr * B.decay[k] * std::pow(offB->decay[k] / B.decay[k], wl);
+        if (hu > 0)   // the loose wires: each layer's decay rate toward the target's (as the reference: per layer, then blended)
+            D_[k] = (1 - fr) * A.decay[k] * std::pow(offA->decay[k] / A.decay[k], hu) + fr * B.decay[k] * std::pow(offB->decay[k] / B.decay[k], hu);
         if (edgeW > 0 && F_[k] < 3.6 * d_->fMain) D_[k] *= 1 + d_->edgeAlpha * edgeW;
         gw_[k] = hasGw_ ? (1 - fr) * A.glideW[k] + fr * B.glideW[k] : 1.0;
         if (ranged)
@@ -1017,6 +1017,17 @@ void Drum::strike(double vel, Art art)
     if (gt2 > 0) gam2_ = std::min(gam2_ + gt2, 1.3 * std::max(L[0].glideG2, 1e-6) * gAmt);
 
     // ---- noise layer
+    // the loose wires (setWireContact): each layer's median band decay rate (np.median), the rate the bands move to
+    const auto median = [](const std::vector<double>& v) {
+        if (v.empty()) return 1.0;
+        std::vector<double> c(v);
+        const size_t m = c.size() / 2;
+        std::nth_element(c.begin(), c.begin() + (long) m, c.end());
+        if (c.size() % 2) return c[m];
+        const double hi = c[m];
+        return 0.5 * (hi + *std::max_element(c.begin(), c.begin() + (long) m));
+    };
+    const double medA = wl > 0 ? median(A.noiseDecay) : 1.0, medB = wl > 0 ? median(B.noiseDecay) : 1.0;
     for (size_t j = 0; j < env_.size(); ++j)
     {
         // Wire Tension: looser, the wires softer (backed off the head) and a little longer
@@ -1030,6 +1041,9 @@ void Drum::strike(double vel, Art art)
                                                : 1.0;
         double pk = std::exp((1 - fr) * std::log(A.noisePeak[j] + 1e-12) + fr * std::log(B.noisePeak[j] + 1e-12));
         double nd = (1 - fr) * A.noiseDecay[j] + fr * B.noiseDecay[j];
+        if (wl > 0 && j < A.noiseDecay.size() && j < B.noiseDecay.size())   // the loose wires: the bands ring as one, longer (per layer, then blended)
+            nd = (1 - fr) * std::pow(A.noiseDecay[j], 1 - wl) * std::pow(medA, wl) + fr * std::pow(B.noiseDecay[j], 1 - wl) * std::pow(medB, wl),
+            nd *= 1 - wc_->dl * wl;
         double lL = looseL, lD = looseD;
         if (ranged && j < offA->noisePeak.size())
         {
@@ -1084,6 +1098,7 @@ void Drum::strike(double vel, Art art)
     if (wc_ != nullptr)
     {
         wcL_ = wl;
+        gS_ = 1 - sGb_;   // the wires' level smoothing starts at 1 (as the default) at each hit
         const double x = wc_->ramp > 0 ? clampd(wl / wc_->ramp, 0, 1) : 1.0;
         wcW_ = x * x * (3 - 2 * x);
         wcK_ = wl > 0 ? contactK(art, vel, wl) : 1.0;
