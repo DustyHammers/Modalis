@@ -103,16 +103,35 @@ def calibrate():
     return 0.5 * (lo + hi)
 
 
+LOOSE_FLOOR, TIGHT_TOP = 0.7, 1.0
+
+
+def lug_tension(turns):
+    """quarter turns -> the lug's tension change (fraction): QT per quarter turn near even, easing off so a lug never
+    goes below 30 % of its tension (a full turn down: -58 %, not -82 %) and tightening flattening likewise"""
+    global QT
+    if QT is None: QT = calibrate()
+    t = QT * np.asarray(turns, float)
+    return np.where(t < 0, LOOSE_FLOOR * np.tanh(t / LOOSE_FLOOR), TIGHT_TOP * np.tanh(t / TIGHT_TOP))
+
+
+def unevenness(mem, eps, ang, N):
+    """the head's local unevenness: the stress change less its mean, squared (radial, hoop, shear), as a field"""
+    srr, stt, srt = mem.field(eps, ang, N); c0 = float(np.mean(eps))
+    return (srr - c0) ** 2 + (stt - c0) ** 2 + 2 * srt ** 2
+
+
 def build(m, turns, strike_angle, strike_r, lug_offset=0.0, keep=0.03, fund_upto=1.4, maxratio=12.0, cap=64,
-          bottom=True, slack=0.0):
+          bottom=True, slack_quarter=0.0, slack_max=1.0):
     """the model m (dict, a stereo or mono drum) with the batter's lugs turned by `turns` (quarter turns per lug,
     + tighter, lug 1 at lug_offset rad, counted the way angles run), struck at (strike_r, strike_angle).
     - each new tone rings with the decay of what it is made of (its share of each mode family's ring);
     - bottom: the fundamental's two groups (at 1x and about 1.05x, in every redone tom) taken as the batter and bottom
       heads' coupled pair, the bottom head left as it is: the batter's even tension change moves the pair, how far
       apart they sit, how the hit shares between them and how long each rings (two coupled modes);
-    - slack: the fundamental's decay rate x (1 + slack x U^2), U^2 the head's unevenness (the rim tension's harmonics
-      2 and up, per quarter turn squared): set by ear (none at 0);
+    - slack: every new mode's decay rate x (1 + g(x)), x its exposure to the head's unevenness (the unevenness field
+      weighted by where the mode moves), g = slack_max (1 - exp(-x / x0)) rising gently and levelling off at slack_max,
+      x0 set so the fundamental's rate goes up slack_quarter with one lug a quarter turn off: set by ear (none at 0);
     - cap: at most this many tones more than the model has, the weakest folded back into their slot's main tone."""
     global QT
     if QT is None: QT = calibrate()
@@ -130,7 +149,7 @@ def build(m, turns, strike_angle, strike_r, lug_offset=0.0, keep=0.03, fund_upto
     om = np.array([2 * np.pi * ff[f] for f, _ in mem.vec])
     vfam = np.array([f for f, _ in mem.vec])
     N = len(turns); ang = lug_offset + 2 * np.pi * np.arange(N) / N
-    eps = QT * np.asarray(turns, float)
+    eps = lug_tension(turns)
     w, X = mem.solve(om, mem.field(eps, ang, N))
     comp = np.zeros((len(fams), len(w)))            # each new mode's make-up: its share of each family
     for i, f in enumerate(vfam): comp[f] += X[i] ** 2
@@ -177,11 +196,25 @@ def build(m, turns, strike_angle, strike_r, lug_offset=0.0, keep=0.03, fund_upto
             a1, a2 = np.cos(th2) ** 2 / np.cos(th) ** 2, np.sin(th2) ** 2 / np.sin(th) ** 2
             nrm = np.sqrt((A1 ** 2 + A2 ** 2) / (a1 ** 2 * A1 ** 2 + a2 ** 2 * A2 ** 2))   # the pair's energy kept
             pair = dict(g1=g1, g2=g2, r1=(mc2 - half2) / f1, r2=(mc2 + half2) / f2, th=th, th2=th2, a1=a1 * nrm, a2=a2 * nrm)
-    U2 = 0.0
-    if slack:
-        for q in range(2, 49):
-            c = (2.0 / N) * np.sum(np.asarray(turns, float) * np.exp(-1j * q * ang)) * np.exp(-(q / (1.5 * N)) ** 2)
-            U2 += abs(c) ** 2 / 2
+    # each new mode's exposure to the unevenness (the basis is orthonormal in gradient energy)
+    expo = np.zeros(len(w)); gsat = lambda x: 0.0
+    if slack_quarter:
+        Uf = unevenness(mem, eps, ang, N); wu = mem.w * Uf
+        Gu = (mem.Dr * wu) @ mem.Dr.T + (mem.Dt * wu) @ mem.Dt.T
+        expo = np.einsum('ie,ij,je->e', X, Gu, X)
+        # x0 from one lug a quarter turn off: the fundamental's (an axisymmetric mode: any lug the same)
+        i01 = [i for i in range(len(vfam)) if vfam[i] == fi[(0, 1)]][0]
+        U1 = unevenness(mem, lug_tension([-1.0] + [0.0] * (N - 1)), ang, N); w1 = mem.w * U1
+        xq = float(np.sum(w1 * (mem.Dr[i01] ** 2 + mem.Dt[i01] ** 2)))
+        x0 = -xq / np.log(1 - slack_quarter / slack_max)
+        gsat = lambda x: slack_max * (1 - np.exp(-x / x0))
+    hi_fams = [fi[f] for f in fams[-10:]]
+    e_hi = [e for e in range(len(w)) if np.argmax(comp[:, e]) in hi_fams]
+    expo_hi = float(np.mean(expo[e_hi])) if e_hi else 0.0
+    e01 = None
+    if (0, 1) in fi:
+        k01 = [k for k, l in enumerate(lab) if l == (0, 1)]
+        e01 = raw[k01[int(np.argmax(E[k01]))]][0][0]
     out = copy.deepcopy(m); oarts = out.get('articulations') or {'head': {'layers': out['layers']}}
     order = [(k, j) for k in range(len(F)) for j in range(len(raw[k]))]
     def tone(k, j):
@@ -223,7 +256,9 @@ def build(m, turns, strike_angle, strike_r, lug_offset=0.0, keep=0.03, fund_upto
                 elif g is not None:     # what the new mode is made of: its own family as the slot rings, the rest as theirs
                     fo = fi[lab[k]]; cm = comp[:, g]
                     d = cm[fo] * d + float(np.sum(np.delete(cm * Dfam, fo)))
-                if slack and lab[k] == (0, 1): d = d * (1 + slack * U2)
+                if slack_quarter:
+                    ex = expo[e01] if g in ('g1', 'g2') else (expo_hi if g is None else expo[g])
+                    d = d * (1 + gsat(ex))
                 L['decay'].append(float(d))
     if 'stereo' in out:
         out['stereo'] = {u: [out['stereo'][u][k] for k, _ in order] for u in ('uL', 'uR')}
@@ -232,7 +267,7 @@ def build(m, turns, strike_angle, strike_r, lug_offset=0.0, keep=0.03, fund_upto
     if 'articulations' in out: out['layers'] = out['articulations']['head']['layers']
     out['K'] = len(order)
     kf = int(np.argmax(np.where(np.array([l == (0, 1) for l in lab]), E, 0)))
-    info = dict(fmain=float(fmain), slots=len(F), tones=len(order), QT=QT, U2=U2,
+    info = dict(fmain=float(fmain), slots=len(F), tones=len(order), QT=QT, fund_damp=round(float(gsat(expo[e01])) if e01 is not None else 0.0, 3),
                 fund_cents=round(float(1200 * np.log2(T[(kf, 0)][0])), 1))
     if pair:
         info['pair'] = dict(cents1=round(float(1200 * np.log2(pair['r1'])), 1), cents2=round(float(1200 * np.log2(pair['r2'])), 1),
