@@ -20,9 +20,6 @@ constexpr float kVelocityFloor = 100.0f / 127.0f;
 // (the engine's 8; its 1 is the prototype's 5 %) with the full character (Drum::setLugCharacter);
 // the octobans and the gong drum get half of it; the bass drums none.
 constexpr double kLugDetuneScale = 8.0;
-// Wire Tension's loose end, dB (Drum::setWireLooseDb): the piccolo and the Popcorn Snare taken the
-// same share of the way toward their wires-off sound as the Snare at Drum::kWireLooseDb (5.5)
-constexpr double kWireLoosePiccoloDb = 16.5, kWireLoosePopcornDb = 18.0;
 // The copper snare's Wire Tension range (Drum::setWireRange; Kris, 2026-12-13, sweep B): the knob's
 // t at s = 0, 1/24 .. 1 on the range's curve, spaced so each step changes the sound alike (the
 // copper's tension3_build.py: band levels of a hard and a medium head hit in four windows, mean |dB|).
@@ -137,6 +134,103 @@ const Drum::WireContact& copperContact()
             1, 0.97878, 0.97794, 0.85701, 0.75255, 0.74316, 0.84201, 1.0007, 1.2036, 1.2292, 1.2229,
             1, 0.9516, 0.73936, 0.62031, 0.48298, 0.51139, 0.46564, 0.52881, 0.74521, 0.83147, 0.92571,
             1, 1.0194, 1.0129, 0.89712, 0.66564, 0.51923, 0.4339, 0.43475, 0.57251, 0.75971, 1.4843,
+        },
+        } };
+        w.k = k;
+        return w;
+    }();
+    return c;
+}
+// The piccolo's and the Popcorn Snare's Wire Tension in the Snare's way (Kris, 2026-12-23; tools/fit/new_drums/sp_wires.py, the
+// reference): the default kSpWireDefault plays the wires-on model as fitted (no wire sustain stretch); tight side (0 .. the
+// default) the Snare's range toward a little tighter (its t -> s steps, its anchors); loose side the wires hitting the head
+// (Drum::setWireContact) toward the wires-off model (derived from the wires-on one, the same slots), the head halfway to it.
+constexpr double kSpWireDefault = 0.15;
+const Drum::WireContact& piccoloContact()
+{
+    // the piccolo's loose wires (sp_wires.py piccolo table): as the Snare's, the head halfway to its wires-off model
+    static const Drum::WireContact c = [] {
+        Drum::WireContact w;
+        w.v0 = kSpWireDefault;
+        w.hnorm = 0.5138456694063376;
+        for (int i = 0; i < 7; ++i) w.vels.push_back(1 - i / 6.0);
+        for (int i = 0; i <= 10; ++i) w.Ls.push_back(i / 10.0);
+        const std::array<std::vector<double>, kNumArts> k { {
+        // head: velocity 1 .. 0 (rows), L 0 .. 1 (columns)
+        {
+            1, 1.1104, 1.3023, 1.5888, 1.8172, 2.082, 2.1865, 2.4922, 2.6918, 3.2278, 3.9866,
+            1, 1.1173, 1.2712, 1.4648, 1.9539, 2.2503, 2.4168, 2.6526, 2.5887, 2.7491, 3.1154,
+            1, 1.1008, 1.2554, 1.4139, 1.6929, 2.0982, 2.2821, 2.4687, 2.6035, 2.6865, 3.3075,
+            1, 1.079, 1.1853, 1.3952, 1.6077, 1.8455, 1.982, 2.3457, 2.4197, 2.7103, 2.8629,
+            1, 1.0899, 1.183, 1.4264, 1.6241, 1.896, 2.0729, 2.3502, 2.5564, 2.5656, 3.0809,
+            1, 1.0535, 1.1756, 1.3677, 1.42, 1.8646, 2.0967, 2.4499, 2.4409, 2.4726, 2.6188,
+            1, 1.054, 1.0408, 1.0891, 1.2875, 1.5258, 2.0003, 2.2285, 2.3682, 2.4883, 2.6408,
+        },
+        // rim: velocity 1 .. 0 (rows), L 0 .. 1 (columns)
+        {
+            1, 1.0876, 1.1237, 1.2965, 1.366, 1.4116, 1.3026, 1.1315, 0.9514, 0.79158, 0.68992,
+            1, 1.0887, 1.2194, 1.3842, 1.6721, 1.7343, 1.7334, 1.9721, 1.9018, 1.8885, 1.9881,
+            1, 1.0942, 1.2709, 1.3687, 1.6325, 1.8928, 1.8768, 1.9959, 2.1243, 1.8575, 2.0139,
+            1, 1.0986, 1.2618, 1.4484, 1.5682, 1.8633, 1.9626, 2.0193, 2.3645, 2.2875, 2.9069,
+            1, 1.0157, 1.051, 1.0866, 1.074, 1.0731, 1.0492, 1.0147, 1.0047, 0.95179, 0.95632,
+            1, 1.0559, 1.1414, 1.2354, 1.336, 1.4222, 1.5306, 1.5936, 1.6924, 1.7273, 1.8886,
+            1, 1.0839, 1.2101, 1.3445, 1.42, 1.6851, 1.8663, 2.0912, 2.4902, 2.6023, 3.1108,
+        },
+        // side: velocity 1 .. 0 (rows), L 0 .. 1 (columns)
+        {
+            1, 1.0365, 1.0636, 1.1153, 1.1554, 1.2257, 1.2425, 1.2487, 1.2809, 1.2756, 1.3011,
+            1, 1.0187, 1.0522, 1.0923, 1.1353, 1.182, 1.2861, 1.3433, 1.3322, 1.4029, 1.4241,
+            1, 0.98656, 0.95794, 0.99413, 0.95762, 0.93353, 1.037, 1.1201, 1.1446, 1.1673, 1.1025,
+            1, 1.0039, 1.0371, 1.0698, 1.0842, 1.1646, 1.258, 1.2815, 1.3412, 1.3516, 1.4712,
+            1, 1.0202, 1.1144, 1.1668, 1.2979, 1.3173, 1.3771, 1.5349, 1.4977, 1.4222, 1.5271,
+            1, 1.0124, 1.0439, 1.054, 1.1034, 1.1037, 1.0428, 1.1557, 1.2028, 1.1599, 1.1166,
+            1, 1.0196, 1.0688, 1.107, 1.0983, 1.1979, 1.2126, 1.2552, 1.2871, 1.3286, 1.4603,
+        },
+        } };
+        w.k = k;
+        return w;
+    }();
+    return c;
+}
+const Drum::WireContact& popcornContact()
+{
+    // the Popcorn Snare's loose wires (sp_wires.py popcorn table): as the Snare's, the head halfway to its wires-off model
+    static const Drum::WireContact c = [] {
+        Drum::WireContact w;
+        w.v0 = kSpWireDefault;
+        w.hnorm = 0.6635249674941177;
+        for (int i = 0; i < 7; ++i) w.vels.push_back(1 - i / 6.0);
+        for (int i = 0; i <= 10; ++i) w.Ls.push_back(i / 10.0);
+        const std::array<std::vector<double>, kNumArts> k { {
+        // head: velocity 1 .. 0 (rows), L 0 .. 1 (columns)
+        {
+            1, 1.1067, 1.26, 1.4603, 1.6542, 1.9698, 2.1548, 2.2169, 2.3346, 2.489, 2.9856,
+            1, 1.1164, 1.3292, 1.5674, 1.7989, 2.0092, 2.1947, 2.337, 2.5113, 2.7683, 3.0566,
+            1, 1.0995, 1.2632, 1.4442, 1.7791, 1.9292, 2.0423, 2.0283, 2.187, 2.2725, 2.7648,
+            1, 1.1334, 1.3467, 1.6514, 2.0368, 2.4359, 2.6569, 2.9285, 3.3141, 3.4492, 3.9271,
+            1, 1.0763, 1.213, 1.3605, 1.5574, 1.7695, 1.9583, 1.8275, 1.8782, 2.0368, 2.3679,
+            1, 1.069, 1.1315, 1.2205, 1.3963, 1.6234, 1.9887, 2.2432, 2.4116, 2.5464, 2.9575,
+            1, 1.0354, 1.0295, 0.98965, 1.0301, 1.0883, 1.231, 1.3176, 1.4219, 1.5674, 1.7874,
+        },
+        // rim: velocity 1 .. 0 (rows), L 0 .. 1 (columns)
+        {
+            1, 1.104, 1.266, 1.4875, 1.5968, 1.8491, 1.9868, 2.1098, 2.3085, 2.4954, 2.7651,
+            1, 1.0904, 1.2117, 1.3545, 1.4703, 1.7035, 1.8516, 1.9153, 1.9963, 2.2111, 2.4626,
+            1, 1.0964, 1.2939, 1.5206, 1.777, 2.2669, 2.4869, 2.3802, 2.6318, 2.9866, 3.4446,
+            1, 1.0706, 1.2158, 1.3402, 1.3984, 1.5102, 1.6788, 1.6407, 1.6054, 1.7643, 1.7557,
+            1, 1.0399, 1.1285, 1.1823, 1.1192, 1.1919, 1.2776, 1.2691, 1.1761, 1.1813, 1.2393,
+            1, 1.0492, 1.1664, 1.3502, 1.4915, 1.552, 1.7662, 1.9086, 1.9177, 2.0285, 2.3853,
+            1, 1.0771, 1.1639, 1.1971, 1.392, 1.4604, 1.7839, 2.0143, 2.3705, 2.3671, 2.8391,
+        },
+        // side: velocity 1 .. 0 (rows), L 0 .. 1 (columns)
+        {
+            1, 1.0266, 1.0714, 1.0959, 1.211, 1.1553, 1.2755, 1.295, 1.2686, 1.3695, 1.3278,
+            1, 1.0207, 1.0214, 1.1067, 1.1944, 1.1671, 1.3215, 1.3325, 1.3447, 1.4877, 1.4226,
+            1, 1.0045, 1.0318, 1.0472, 1.0702, 1.0346, 1.2518, 1.2588, 1.2961, 1.4712, 1.2632,
+            1, 1.0004, 1.0341, 1.0587, 1.0706, 1.1897, 1.2386, 1.3401, 1.2217, 1.3346, 1.438,
+            1, 1.0251, 1.0858, 1.0928, 1.1432, 1.2556, 1.3564, 1.5441, 1.6834, 1.5721, 1.582,
+            1, 0.99798, 1.0024, 1.039, 1.0809, 1.1258, 1.1102, 1.115, 1.25, 1.2988, 1.1288,
+            1, 1.0332, 1.0587, 1.1828, 1.2557, 1.2534, 1.202, 1.3214, 1.4255, 1.4978, 1.5742,
         },
         } };
         w.k = k;
@@ -279,13 +373,14 @@ void TympanisProcessor::makeSlotSettings(size_t d)
         if (hasTomWoodHoops(slots[d]))
             drumSettings.add(std::make_unique<SettingBool>(juce::ParameterID { pid(d, "hoops"), 1 }, name + " Wood Hoops", false,
                 juce::AudioParameterBoolAttributes().withStringFromValueFunction([](bool on, int) { return juce::String(on ? "Purpleheart" : "Die-cast"); })));
-        // Snare Wire Tension (Kris, 2026-11-26): 0 tight .. 1 loose; the wires-on model only. The Snare (Kris, 2026-12-22) and the
-        // copper snare (2026-12-23): their default (kSnareWireDefault, kCopperWireDefault: the model as fitted), a short travel
-        // tighter; the others 0 (as recorded)
+        // Snare Wire Tension (Kris, 2026-11-26): 0 tight .. 1 loose; the wires-on model only. The Snare (Kris, 2026-12-22), the
+        // copper snare, the piccolo and the Popcorn Snare (2026-12-23): their default (kSnareWireDefault, kCopperWireDefault,
+        // kSpWireDefault: the model as fitted), a short travel tighter
         if (slots[d].engineOff >= 0)
             drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "wire_tension"), 1 }, name + " Snare Wire Tension",
                 juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), typeKey(slots[d]) == "snare1" ? (float) kSnareWireDefault
-                                                                     : typeKey(slots[d]) == "snarecu" ? (float) kCopperWireDefault : 0.0f));
+                                                                     : typeKey(slots[d]) == "snarecu" ? (float) kCopperWireDefault
+                                                                     : (typeKey(slots[d]) == "snarepic" || typeKey(slots[d]) == "snare4") ? (float) kSpWireDefault : 0.0f));
         // Tune: -4 .. +4 semitones; the roto-toms an octave, -6 .. +6 (Kris, 2026-12-11)
         const float tr = tuneRangeSt(slots[d]);
         drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "tune"), 1 }, name + " Tune",
@@ -495,8 +590,7 @@ void TympanisProcessor::configureKit(Kit& kk)
             // Wire Tension's loose end: each snare the same share of the way toward its own
             // wires-off sound as the Snare at kWireLooseDb (about 62 %; Kris, 2026-11-30: "same
             // thing" for the piccolo and the Popcorn Snare)
-            if (typeKey(info) == "snare4") kk.drum(info.engine).setWireLooseDb(kWireLoosePopcornDb);
-            if (typeKey(info) == "snarepic") kk.drum(info.engine).setWireLooseDb(kWireLoosePiccoloDb);
+            // (the piccolo and the Popcorn Snare: their loose end 16.5 / 18 dB until 2026-12-23, now the Snare's way below)
         }
     // stray long rings evened out (Kris, 2026-11-30; the models as recorded, the plugin's playing):
     for (const auto& info : activeDrums())
@@ -626,6 +720,22 @@ void TympanisProcessor::configureKit(Kit& kk)
             dr.setWireContact(&snareContact());
             dr.setNoiseShare(kSnareShareRho0, kSnareShareRho1, kSnareShareTau, kSnareShareRhoB);
             dr.setWireSustain(1.0);   // the wires as fitted (Kris, 2026-12-22: the 1.15 stretch was the "reverb tail")
+        }
+        // the piccolo and the Popcorn Snare: the Snare's way (Kris, 2026-12-23), toward their own wires-off models
+        if (info.engineOff >= 0 && (typeKey(info) == "snarepic" || typeKey(info) == "snare4"))
+        {
+            Drum& dr = kk.drum(info.engine);
+            std::vector<double> t(kSnareTightT0.size()), s(kSnareTightT0.size());
+            for (size_t i = 0; i < t.size(); ++i)
+            {
+                t[i] = std::round(kSnareTightT0[i] / kSnareTightT0.back() * kSpWireDefault * 1000.0) / 1000.0;
+                s[i] = 0.5 * (double) i / (double) (t.size() - 1);
+            }
+            dr.setWireRange(&kitData->drums[(size_t) kk.modelOf(info.engineOff)], t, s);
+            dr.setWireRangeLooseDb(kSnareRangeLooseDb);
+            dr.setWireRangeKept(kSnareRangeKept);
+            dr.setWireContact(typeKey(info) == "snarepic" ? &piccoloContact() : &popcornContact());
+            dr.setWireSustain(1.0);
         }
         if (info.engineOff >= 0 && typeKey(info) == "snarecu")
         {
