@@ -4,11 +4,13 @@ each mode as one tone. even(m, a): every close group's tones pulled toward its c
 frequency) by a (0 = as recorded, the beats (1 - a) times as fast; 1 = one frequency, no beating). Each tone keeps its
 level, phase, decay, glide and image, so the hit starts exactly as recorded and keeps its envelope's shape (the fits
 use close tones for that too), only without the beating. Groups: tones within 3 % of a neighbour, split at
-their widest gaps until none spans more than 60 cents. bottom=True also merges the second fundamental group (about
+their widest gaps until none spans more than 60 cents (200 above 1.4x the fundamental: an even head's (1,1) region
+is one or two tones, Kris, 2026-12-23: "wider pulls"). a < 0 pushes them apart (a = -1: twice the spread, the beats
+twice as fast). bottom=True also merges the second fundamental group (about
 1.03-1.07x, likely the bottom head) into the fundamental: the two heads matched."""
 import json, copy, numpy as np
 
-SPAN, NEAR = 60.0, 1.03
+SPAN, SPAN_HI, HI_FROM, NEAR = 60.0, 200.0, 1.4, 1.03
 
 
 def groups(F, E, fmain, floor=1e-4, bottom=False):
@@ -18,8 +20,8 @@ def groups(F, E, fmain, floor=1e-4, bottom=False):
         (cl[-1].append(k) if F[k] / F[cl[-1][-1]] < NEAR else cl.append([k]))
     out = []
     def split(c):
-        f = F[c]
-        if len(c) < 2 or 1200 * np.log2(f.max() / f.min()) <= SPAN: out.append(c); return
+        f = F[c]; lim = SPAN_HI if np.exp(np.mean(np.log(f))) >= HI_FROM * fmain else SPAN
+        if len(c) < 2 or 1200 * np.log2(f.max() / f.min()) <= lim: out.append(c); return
         g = int(np.argmax(np.diff(np.log(f)))); split(c[:g + 1]); split(c[g + 1:])
     for c in cl: split(sorted(c, key=lambda k: F[k]))
     if bottom:

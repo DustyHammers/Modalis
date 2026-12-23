@@ -104,6 +104,10 @@ def calibrate():
 
 
 LOOSE_FLOOR, TIGHT_TOP = 0.7, 1.0
+# Kris, 2026-12-23: "use 1 full turn as the unit ... the strength would stay the same, for instance 1/8 equals 1 full
+# turn. No drummer is turning a lug 1/8 of a turn." build() takes turns in that unit: one turn = what was an eighth
+# (half of the calibrated quarter turn, about 10 % of that lug's tension)
+TURN_Q = 0.5
 
 
 def lug_tension(turns):
@@ -111,7 +115,7 @@ def lug_tension(turns):
     goes below 30 % of its tension (a full turn down: -58 %, not -82 %) and tightening flattening likewise"""
     global QT
     if QT is None: QT = calibrate()
-    t = QT * np.asarray(turns, float)
+    t = QT * np.asarray(turns, float)       # quarter-turn units (the calibration's)
     return np.where(t < 0, LOOSE_FLOOR * np.tanh(t / LOOSE_FLOOR), TIGHT_TOP * np.tanh(t / TIGHT_TOP))
 
 
@@ -149,6 +153,7 @@ def build(m, turns, strike_angle, strike_r, lug_offset=0.0, keep=0.03, fund_upto
     om = np.array([2 * np.pi * ff[f] for f, _ in mem.vec])
     vfam = np.array([f for f, _ in mem.vec])
     N = len(turns); ang = lug_offset + 2 * np.pi * np.arange(N) / N
+    turns = list(np.asarray(turns, float) * TURN_Q)   # Kris's turns -> the calibration's quarter turns
     eps = lug_tension(turns)
     w, X = mem.solve(om, mem.field(eps, ang, N))
     comp = np.zeros((len(fams), len(w)))            # each new mode's make-up: its share of each family
