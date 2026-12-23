@@ -151,6 +151,11 @@ Tried and not taken (scripts kept): `shortfix.py`, `shortalign.py`, `transient_j
 
 6d. The Snare's hard rim shots (Kris, 2026-12-22, after testing in the plugin: "a very distinct high pitch tone at very high velocities", "most noticeable in rimshot"; version highvel A): the rim shot's tones at 1063-1073 Hz (slots 199, 200, 203-205) removed in every layer, in `SNRE_990_Main_on` and its Wire Tension target. Rim layer 2 held them strong (amplitudes 0.13-0.28) and ringing (7.9-10 /s), so between layers 1 and 2 (velocity about 110-124, the plugin blending the layers) they stood 20-40 dB over their neighbours in the tail; the recording's tone there sits 8-16 dB over them. Through the plugin the tone is now 27-37 dB lower. The wires-off model's rim shot keeps its weaker tones there.
 
+6e. The noise layer held to one image (Kris, 2026-12-22, on headphones: on the Snare "a particular tone or tones far left at some middle/middle high velocity ... almost like reverb quality"; renders `Snare_*_midvel_now` / `_noisefix`, approved): `noise_image.py` (LMAX 0) on `KICK_980_Kick1`, `KICK_981_Kick2`, `SNRE_990_Main_on`, `SNRE_991_Main_off`, `TOM_735_Gong22_stereo` and the Wire Tension target.
+   - Each layer's noise band: L and R one decay rate (their geometric mean), and the L/R level difference the drum's balance, the band's power kept.
+   - Each channel's noise had been fitted on its own: decay rates up to 3x apart on the Snare (41x on the gong drum, 26x on Kick 2) and levels up to 18 dB off the balance. The Snare head's 160-250 Hz bands rang 2-3x longer in L, so its tail there sat 14-16 dB left at velocity 90-110, over the tones in those bands.
+   - Now every band's tail (0.15-1 s) stays within about +-4 dB at every velocity (the gong drum's 250 Hz up to -6).
+
 7. The Snare's Wire Tension target (Kris, 2026-12-22): `onto_on.py SNRE_990_Main_on SNRE_991_Main_off SNRE_992_Main_wire_target`. The wires-off recordings are fitted onto the wires-on model's slots, per articulation block and layer.
    - Decays: from the wires-off model's tone within 1.5 %, clipped to a third of the wires-on decay up to the wires-on decay; an unmatched slot takes the matched neighbours' median ratio, at most 1.
    - Starts: by least squares on the wires-off recording's L and R through the wires-on images, 3 ms to 0.8 s.
