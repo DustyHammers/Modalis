@@ -733,23 +733,62 @@ void kitSlotChecks()
             w.set((kc + "_snares").toRawUTF8(), wires ? 1.0f : 0.0f);
             return wireTail(w.play({ { 10, w.p->getRowNote(hr), 127 } }, (int64_t) (0.35 * 44100), 256));
         };
+        // the Snare's way (Kris, 2026-12-23): tight (0) .. the fit (0.15, the default): longer; the fit .. loose (1): longer
+        // still (the wires come up against the head and ring longer); smooth
         const double offT = tailAt(0.0f, false);
         juce::String line;
         std::vector<double> tl;
         for (int i = 0; i <= 20; ++i)
         {
-            const float t = i == 5 ? 0.237f : (float) i / 20.0f;   // (0.25 replaced by the fit's place)
+            const float t = i == 3 ? 0.15f : (float) i / 20.0f;   // (0.15 is the default)
             tl.push_back(tailAt(t, true) - offT);
-            if (i % 4 == 0 || i == 5) line << juce::String(t, 3) << " " << juce::String(tl.back(), 1) << "  ";
+            if (i % 4 == 0 || i == 3) line << juce::String(t, 3) << " " << juce::String(tl.back(), 1) << "  ";
         }
         bool shape = true, smooth = true;
-        for (int i = 1; i <= 5; ++i) shape = shape && tl[(size_t) i] > tl[(size_t) i - 1] - 0.3;     // tight .. the fit: longer
-        for (int i = 6; i <= 20; ++i) shape = shape && tl[(size_t) i] < tl[(size_t) i - 1] + 0.3;    // the fit .. loose: shorter
-        for (size_t i = 1; i < tl.size(); ++i) smooth = smooth && std::abs(tl[i] - tl[i - 1]) < 2.5;
-        std::printf("        copper snare's wire tail (2-12 kHz, 150-300 ms) over its wires-off model, dB, by Wire Tension: %s\n", line.trim().toRawUTF8());
-        check(shape && smooth && tl[5] - tl[0] > 2 && tl[20] < 3 && tl[20] > -1,
-              "the copper snare's Wire Tension: its wire tail longest at the fit (0.237), shorter at 0 (tighter), falling to within 3 dB of its "
-              "wires-off model at 1, no step over 2.5 dB between neighbouring 0.05 settings");
+        for (int i = 1; i <= 3; ++i) shape = shape && tl[(size_t) i] > tl[(size_t) i - 1] - 0.3;     // tight .. the fit: longer
+        // the tight side is a short travel (0 .. 0.15 holds the old range's tight half): its 0.05 steps up to 4 dB
+        double worstT = 0, worstL = 0;
+        for (size_t i = 1; i < tl.size(); ++i) (i <= 3 ? worstT : worstL) = std::max(i <= 3 ? worstT : worstL, std::abs(tl[i] - tl[i - 1]));
+        smooth = worstT < 4 && worstL < 2.5;
+        std::printf("        copper snare's wire tail (2-12 kHz, 150-300 ms) over its wires-off model, dB, by Wire Tension: %s (largest step tight %.1f, loose %.1f)\n",
+                    line.trim().toRawUTF8(), worstT, worstL);
+        check(shape && smooth && tl[3] - tl[0] > 2 && tl[20] - tl[3] > 3 && tl[12] > tl[3] - 0.5,
+              "the copper snare's Wire Tension (the Snare's way): its wire tail longer from 0 (tight) to the default (0.15, as fitted) and "
+              "longer still loose (1: 3 dB or more over the default's), no step over 2.5 dB between neighbouring 0.05 settings past the "
+              "default, 4 dB on the short tight side");
+        {
+            // and its default 0.15 (the model as fitted); loose, the head's low ring toward the wires-off model's
+            Host w(44100, 256);
+            const int dc = w.p->addDrum("snarecu");
+            const juce::String kc(w.p->drumInfo(dc).key);
+            auto* wt = w.p->parameter(kc + "_wire_tension");
+            const bool def = wt != nullptr && std::abs(wt->convertFrom0to1(wt->getDefaultValue()) - 0.15f) < 1e-6f;
+            int hr = -1;
+            for (size_t rr = 0; rr < w.p->rows().size(); ++rr)
+                if (w.p->rows()[rr].drum == dc && w.p->rows()[rr].art == tympanis::Art::Head) hr = (int) rr;
+            auto low = [&](float t) {
+                Host h(44100, 256);
+                const int d2 = h.p->addDrum("snarecu");
+                const juce::String k2(h.p->drumInfo(d2).key);
+                h.set("snare_buzz", 0.0f);
+                h.set((k2 + "_hit_variation").toRawUTF8(), 0.0f);
+                h.set((k2 + "_wire_tension").toRawUTF8(), t);
+                const auto y = h.play({ { 10, h.p->getRowNote(hr), 127 } }, (int64_t) (1.25 * 44100), 256);
+                double e = 0;
+                const size_t s0 = (size_t) (0.6 * 44100), n = (size_t) (0.6 * 44100);
+                for (double fq = 150; fq < 400; fq += 44100.0 / (double) n)
+                {
+                    const double om = 2 * juce::MathConstants<double>::pi * fq / 44100, c = 2 * std::cos(om);
+                    double q1 = 0, q2 = 0;
+                    for (size_t i = 0; i < n && s0 + i < y.size(); ++i) { const double q0 = y[s0 + i] + c * q1 - q2; q2 = q1; q1 = q0; }
+                    e += q1 * q1 + q2 * q2 - c * q1 * q2;
+                }
+                return 10 * std::log10(e + 1e-30);
+            };
+            const double up = low(1.0f) - low(0.15f);
+            check(def && up > 3, "the copper snare's Wire Tension: default 0.15; fully loose its head's low ring (150-400 Hz, 0.6-1.2 s) "
+                                 + juce::String(up, 1) + " dB up toward its wires-off model's (3 or more)");
+        }
     }
     // the copper snare's rim shots (Kris, 2026-12-13, cap C): its stray 865 / 994 Hz rings capped, so the hardest
     // rim shot's tail 1.5-2.4 s after the hit at least 60 dB under its first 50 ms, wires on and off (before: about 47)

@@ -91,6 +91,59 @@ const Drum::WireContact& snareContact()
     }();
     return c;
 }
+// The copper snare's Wire Tension in the Snare's way (Kris, 2026-12-23: the loose side as the Snare's variant K, the head all
+// the way to the copper's wires-off model, "head A"; tools/fit/new_drums/copper_wires.py, the reference): the default
+// kCopperWireDefault plays the wires-on model as fitted (no wire sustain stretch); tight side (0 .. the default) the copper's
+// own range toward tight 1 (sweep B's t -> s table's tight half, 0 .. 0.237, squeezed into it); loose side the wires hitting
+// the head (Drum::setWireContact), toward the wires-off model (the two share their slots).
+constexpr double kCopperWireDefault = 0.15;
+const Drum::WireContact& copperContact()
+{
+    static const Drum::WireContact c = [] {
+        Drum::WireContact w;
+        w.v0 = kCopperWireDefault;
+        w.hnorm = 0.8397281879044546;   // copper_wires.py: the head's low tones' peak at full velocity
+        w.headU = 1.0;                       // the head all the way to the wires-off model (its wires barely damp it)
+        for (int i = 0; i < 7; ++i) w.vels.push_back(1 - i / 6.0);
+        for (int i = 0; i <= 10; ++i) w.Ls.push_back(i / 10.0);
+        // k (copper_wires.py table): the wires' energy over the tones' at the reference's (the default's + 6 dB x L)
+        const std::array<std::vector<double>, kNumArts> k { {
+        // head: velocity 1 .. 0 (rows), L 0 .. 1 (columns)
+        {
+            1, 1.0449, 1.0746, 1.1211, 1.24, 1.4212, 1.7582, 2.1287, 2.5278, 2.5812, 2.3748,
+            1, 1.042, 1.0701, 1.0982, 1.1734, 1.371, 1.5629, 1.9255, 2.1983, 2.3522, 2.1141,
+            1, 1.0411, 1.0474, 1.111, 1.1226, 1.2976, 1.595, 1.8271, 2.1328, 2.2662, 2.1184,
+            1, 1.0257, 1.0352, 1.0142, 1.1044, 1.3768, 1.6397, 1.9662, 2.522, 2.6283, 2.2088,
+            1, 1.0288, 1.0102, 1.0117, 1.0811, 1.2577, 1.3487, 1.7955, 2.2249, 2.2211, 1.8474,
+            1, 1.0248, 1.0341, 1.0004, 1.083, 1.1651, 1.3265, 1.8264, 2.1945, 2.061, 1.8426,
+            1, 1.0654, 1.1252, 1.0633, 1.0892, 1.2023, 1.3785, 1.6658, 1.9353, 2.2812, 1.937,
+        },
+        // rim: velocity 1 .. 0 (rows), L 0 .. 1 (columns)
+        {
+            1, 1.0543, 1.1089, 1.1952, 1.3898, 1.5111, 1.624, 2.0067, 2.2536, 2.1669, 2.4019,
+            1, 1.056, 1.1279, 1.1909, 1.2869, 1.4729, 1.5947, 1.7793, 2.1351, 2.0489, 2.0363,
+            1, 1.0497, 1.0922, 1.1283, 1.2167, 1.3662, 1.5017, 1.7541, 1.8921, 1.887, 1.8407,
+            1, 1.0498, 1.0648, 1.1301, 1.1888, 1.3373, 1.425, 1.5483, 1.7504, 1.6689, 1.5965,
+            1, 1.0468, 1.1532, 1.2253, 1.3472, 1.472, 1.4616, 1.5292, 1.7984, 1.8778, 1.8863,
+            1, 1.0501, 1.1491, 1.3112, 1.44, 1.598, 1.7261, 1.7903, 2.0678, 2.1822, 2.2756,
+            1, 1.058, 1.1558, 1.252, 1.4336, 1.519, 1.7949, 1.9986, 2.1942, 2.3316, 2.6664,
+        },
+        // side: velocity 1 .. 0 (rows), L 0 .. 1 (columns)
+        {
+            1, 1.0288, 1.0828, 1.0557, 1.2035, 1.1736, 1.1984, 1.1241, 1.1011, 1.0001, 0.95355,
+            1, 1.0325, 1.0657, 1.0861, 1.1762, 1.1576, 1.2331, 1.285, 1.2721, 1.1853, 1.2835,
+            1, 1.0136, 1.0158, 0.93975, 1.0023, 1.1003, 1.1388, 1.2449, 1.5684, 1.5694, 1.4814,
+            1, 0.98516, 0.89511, 0.86117, 0.89889, 0.87257, 0.96176, 1.1752, 1.27, 1.2884, 1.2473,
+            1, 0.97878, 0.97794, 0.85701, 0.75255, 0.74316, 0.84201, 1.0007, 1.2036, 1.2292, 1.2229,
+            1, 0.9516, 0.73936, 0.62031, 0.48298, 0.51139, 0.46564, 0.52881, 0.74521, 0.83147, 0.92571,
+            1, 1.0194, 1.0129, 0.89712, 0.66564, 0.51923, 0.4339, 0.43475, 0.57251, 0.75971, 1.4843,
+        },
+        } };
+        w.k = k;
+        return w;
+    }();
+    return c;
+}
 double lugShare(const char* key)
 {
     const juce::String k(key);
@@ -226,11 +279,13 @@ void TympanisProcessor::makeSlotSettings(size_t d)
         if (hasTomWoodHoops(slots[d]))
             drumSettings.add(std::make_unique<SettingBool>(juce::ParameterID { pid(d, "hoops"), 1 }, name + " Wood Hoops", false,
                 juce::AudioParameterBoolAttributes().withStringFromValueFunction([](bool on, int) { return juce::String(on ? "Purpleheart" : "Die-cast"); })));
-        // Snare Wire Tension (Kris, 2026-11-26): 0 tight .. 1 loose; the wires-on model only. The Snare (Kris, 2026-12-22): its
-        // default kSnareWireDefault (the model as fitted), a short travel tighter; the others 0 (as recorded)
+        // Snare Wire Tension (Kris, 2026-11-26): 0 tight .. 1 loose; the wires-on model only. The Snare (Kris, 2026-12-22) and the
+        // copper snare (2026-12-23): their default (kSnareWireDefault, kCopperWireDefault: the model as fitted), a short travel
+        // tighter; the others 0 (as recorded)
         if (slots[d].engineOff >= 0)
             drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "wire_tension"), 1 }, name + " Snare Wire Tension",
-                juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), typeKey(slots[d]) == "snare1" ? (float) kSnareWireDefault : 0.0f));
+                juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), typeKey(slots[d]) == "snare1" ? (float) kSnareWireDefault
+                                                                     : typeKey(slots[d]) == "snarecu" ? (float) kCopperWireDefault : 0.0f));
         // Tune: -4 .. +4 semitones; the roto-toms an octave, -6 .. +6 (Kris, 2026-12-11)
         const float tr = tuneRangeSt(slots[d]);
         drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "tune"), 1 }, name + " Tune",
@@ -570,9 +625,19 @@ void TympanisProcessor::configureKit(Kit& kk)
         }
         if (info.engineOff >= 0 && typeKey(info) == "snarecu")
         {
-            std::vector<double> s(kCopperRangeT.size());
-            for (size_t i = 0; i < s.size(); ++i) s[i] = (double) i / (double) (s.size() - 1);
-            kk.drum(info.engine).setWireRange(&kitData->drums[(size_t) kk.modelOf(info.engineOff)], kCopperRangeT, s);
+            // the Snare's way (Kris, 2026-12-23): the tight half of its range (s 0 .. 0.5, t 0 .. 0.237) squeezed into
+            // 0 .. kCopperWireDefault; past it the loose wires (copperContact); the wires as fitted (no sustain stretch)
+            const size_t nt = (kCopperRangeT.size() + 1) / 2;
+            std::vector<double> t(nt), s(nt);
+            for (size_t i = 0; i < nt; ++i)
+            {
+                t[i] = std::round(kCopperRangeT[i] / kCopperRangeT[nt - 1] * kCopperWireDefault * 1000.0) / 1000.0;
+                s[i] = 0.5 * (double) i / (double) (nt - 1);
+            }
+            Drum& dr = kk.drum(info.engine);
+            dr.setWireRange(&kitData->drums[(size_t) kk.modelOf(info.engineOff)], t, s);
+            dr.setWireContact(&copperContact());
+            dr.setWireSustain(1.0);
             // CALFTONE with the wires on (Kris, 2026-12-13, "split 3"): the drum's own noise darkened by the
             // softer contact, the wires half way to the head's top end
             kk.drum(info.engine).setCalfWireSplit(true, kCopperCalfLocal);
