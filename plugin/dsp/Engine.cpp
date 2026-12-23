@@ -722,7 +722,8 @@ void Drum::strike(double vel, Art art)
     const double hv = hitVar_;
     const double sdR = hitSpreadR(hv, sizeIn_);
     const double wander = hv <= 0.25 ? lugWander_ * (hv / 0.25) : lugWander_ + (0.6 - lugWander_) * ((hv - 0.25) / 0.75);
-    if (variation_)
+    // the bass drums vary not at all from hit to hit (Kris, 2026-12-22): no strength, brightness or angle jitter
+    if (variation_ && ! isKick_)
     {
         vel = clampd(vel + 0.02 * vrng_.normal(), 0.0, 1.0);
         tilt = 0.4 * vrng_.normal();                     // dB per octave above 2x the main mode
@@ -902,7 +903,7 @@ void Drum::strike(double vel, Art art)
     // new hit's mode amplitudes; with uneven lug tension the split pairs share them by strike angle
     if (lug_ > 0 && S > 0)
     {
-        const double dth = variation_ ? wander * vrng_.normal() : 0.0;
+        const double dth = (variation_ && ! isKick_) ? wander * vrng_.normal() : 0.0;
         const double th = d_->lug.theta + dth;
         if (! isKick_) lastAngle_ = dth;                             // heard: where it landed
         for (size_t s = 0; s < S; ++s)
