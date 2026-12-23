@@ -99,6 +99,35 @@ ROTO_LUGS = {'TOM_950': 5, 'TOM_951': 6, 'TOM_952': 6}
 # The copper snare: 10 lugs, as drawn (first, so its models don't take the other snares' 8)
 COPPER_LUGS = {'SNRE_960': 10}
 E.ModalDrum.LUGS = {**COPPER_LUGS, **{k: LUG_COUNTS.get(k, v) for k, v in E.ModalDrum.LUGS.items()}, **ROTO_LUGS}
+# Lug Detune on the redone toms (Kris, 2026-12-23, option 1): the prototype seeds each head's random tension per lug, and
+# where the stick lands against the lugs, from the model's file name, so the new models drew new patterns (the 13"'s
+# strongest pair 335 cents apart at full, main's 92; the 15"'s 8). Each takes the pattern and the strike angle of main's
+# tom of its size (the old SP model's, same lug count), so it splits as main's did. The slots are still the new model's
+# own (its modes, labelled from its own frequencies; the m of those above 3.6x drawn from the new seed, as the prototype does). The 15" (no old model) takes its own seed 'TOM_974_Tom15in#735': the first whose splits at full
+# fall in main's 13"-16" range (m = 1 and 2: 55-95 cents, m = 3: 40-100; it gives 95, 82, 76). Applied to the
+# prototype's class, so the port check uses the same.
+LUG_PATTERN_FROM = {'TOM_970': 'TOM_729_SPtom1_DRY7S', 'TOM_971': 'TOM_730_SPtom2_DRY7S', 'TOM_972': 'TOM_731_SPtom3_DRY7S',
+                    'TOM_973': 'TOM_732_SPtom4_DRY7S', 'TOM_975': 'TOM_733_SPtom5_DRY7S', 'TOM_976': 'TOM_734_SPtom6_DRY7S',
+                    'TOM_974': 'TOM_974_Tom15in#735'}
+_lug_setup_proto = E.ModalDrum._lug_setup
+
+
+def _lug_setup_from(self):
+    src = next((v for k, v in LUG_PATTERN_FROM.items() if os.path.basename(self.path).startswith(k)), None)
+    if src is None:
+        return _lug_setup_proto(self)
+    path = self.path
+    try:
+        self.path = os.path.join(os.path.dirname(path), src + '.json')   # the seed (and the lug count) from src's name
+        _lug_setup_proto(self)
+    finally:
+        self.path = path
+    if os.path.exists(os.path.join(os.path.dirname(path), src + '.json')):
+        # the strike angle as main's tom drew it (after its own dense-mode draws, so taken from the old model itself)
+        self.lug_theta = E.ModalDrum(os.path.join(os.path.dirname(path), src + '.json'), restrike_damp=True, variation=False).lug_theta
+
+
+E.ModalDrum._lug_setup = _lug_setup_from
 GRID_STEP = 0.01          # radius grid r = i / 100, i = 0 .. 95 (0 = centre, 0.95 = max strike_pos)
 GRID_N = 96
 SR = E.SR
