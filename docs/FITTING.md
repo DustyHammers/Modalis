@@ -149,6 +149,8 @@ Tried and not taken (scripts kept): `shortfix.py`, `shortalign.py`, `transient_j
    - Strong modes moved: Kick 1 23 of 75, Kick 2 7 of 57, the Snare 54 of 191 wires on and 44 of 187 off, the gong drum 14 of 74.
    - The tones' level and band balances change by at most about 1.5 dB.
 
+6d. The Snare's hard rim shots (Kris, 2026-12-22, after testing in the plugin: "a very distinct high pitch tone at very high velocities", "most noticeable in rimshot"; version highvel A): the rim shot's tones at 1063-1073 Hz (slots 199, 200, 203-205) removed in every layer, in `SNRE_990_Main_on` and its Wire Tension target. Rim layer 2 held them strong (amplitudes 0.13-0.28) and ringing (7.9-10 /s), so between layers 1 and 2 (velocity about 110-124, the plugin blending the layers) they stood 20-40 dB over their neighbours in the tail; the recording's tone there sits 8-16 dB over them. Through the plugin the tone is now 27-37 dB lower. The wires-off model's rim shot keeps its weaker tones there.
+
 7. The Snare's Wire Tension target (Kris, 2026-12-22): `onto_on.py SNRE_990_Main_on SNRE_991_Main_off SNRE_992_Main_wire_target`. The wires-off recordings are fitted onto the wires-on model's slots, per articulation block and layer.
    - Decays: from the wires-off model's tone within 1.5 %, clipped to a third of the wires-on decay up to the wires-on decay; an unmatched slot takes the matched neighbours' median ratio, at most 1.
    - Starts: by least squares on the wires-off recording's L and R through the wires-on images, 3 ms to 0.8 s.
