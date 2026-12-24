@@ -26,7 +26,7 @@ While the kit is being developed (Kris, 2026-11-26), CI is lean: the multi-core 
 
 The test tools (`dhpool_selftest`, the host test, the snapshot tool, the cymbals' identity driver) are still built every time, so a broken one shows up as a build error; only the ThreadSanitizer build and Cymbalis's UI checks wait for full tests.
 
-**A build only (Kris, 2026-12-24, when GitHub's Mac runners are slow):** Actions → "Build macOS (VST3 + AU)" → Run workflow → pick the branch → tick "build only": the plugins built, signed, packaged and uploaded, with no checks (no processor checks, cymbals' identity check, benchmark, pluginval, auval, and no Linux job). For a quick build to test by ear; a pull request's own run still checks everything.
+**A build only (Kris, 2026-12-24, when GitHub's Mac runners are slow):** Actions → "Build macOS (VST3 + AU)" → Run workflow → pick the branch → tick "build only": the plugins built, signed, packaged and uploaded, with no checks (no processor checks, cymbals' identity check, benchmark, pluginval, auval, and no Linux job). For a quick build to test by ear; a pull request's own run still checks everything. The same manual run can pick the Mac runner: "macos-15-intel" builds the same universal plugins on GitHub's Intel Macs, another pool, for when the Apple silicon Macs are short ("not acquired by Runner", 2026-12-24).
 
 **Running the full tests:** Actions → "Build macOS (VST3 + AU)" → Run workflow → pick the branch → tick "full tests" → Run workflow. Run them when a change touches threads, the pool or the processor's threading.
 
