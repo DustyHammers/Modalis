@@ -15,6 +15,10 @@ on:
         description: "Full tests: pool self-test, paced bench at 1-3 threads, same bits at 1-3 threads, ThreadSanitizer, editor drawing times, Cymbalis's UI checks at the pin"
         type: boolean
         default: false
+      build_only:
+        description: "Build only: the plugins built, signed and uploaded, no checks (no processor checks, cymbal identity, bench, pluginval, auval, Linux engine job)"
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -103,6 +107,7 @@ jobs:
       # MIDI channel, notes, the editor's page, drum and size), the tail falls silent, velocity sensitivity, the
       # editor's hits and MIDI learn, the editor opens (tools/modalis_hosttest).
       - name: Processor checks
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.build_only) }}
         run: |
           HOSTTEST=$(find build/ModalisHostTest_artefacts -type f -perm -u+x -name 'ModalisHostTest' | head -1)
           echo "HOSTTEST=$HOSTTEST" >> "$GITHUB_ENV"
@@ -113,6 +118,7 @@ jobs:
       # built in Modalis's tree and against Cymbalis's own root build without its plugin, both reading the
       # presets Modalis packed (build/presets). Both architectures: arm64 natively, x86_64 under Rosetta.
       - name: Cymbals bit for bit as Cymbalis builds them
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.build_only) }}
         run: |
           set -o pipefail
           cmake -S tools/cymbal_identity -B build-cymref -G Ninja \
@@ -138,6 +144,7 @@ jobs:
       # 1, 2 and 3 threads (the drums through the pool, the processor's test-only setting): block
       # times, pool runs per block, the caller's wait, wake-ups, the workers' CPU. 4 s per paced case.
       - name: CPU benchmark (one thread; with full tests, per block at 1-3 threads)
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.build_only) }}
         env:
           FULL_TESTS: ${{ github.event_name == 'workflow_dispatch' && inputs.full_tests }}
         run: |
@@ -231,6 +238,7 @@ jobs:
           done
 
       - name: Validate VST3 (pluginval)
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.build_only) }}
         run: |
           curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
           unzip -q pluginval.zip
@@ -242,6 +250,7 @@ jobs:
             --validate "$VST3"
 
       - name: Validate AU (auval, native + Rosetta)
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.build_only) }}
         run: |
           mkdir -p ~/Library/Audio/Plug-Ins/Components
           cp -R "$AU" ~/Library/Audio/Plug-Ins/Components/
@@ -278,6 +287,7 @@ jobs:
   # no audio is written or kept).
   engine:
     runs-on: ubuntu-24.04
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.build_only) }}
     timeout-minutes: 45
     steps:
       - name: Checkout
