@@ -82,6 +82,9 @@ RESERVED = []
 # slots (tools/fit/new_drums/onto_on.py), baked into the wires-on drum's file as "wire_target" (KitData.cpp: DrumData::
 # wireTarget); not a drum of its own
 WIRE_TARGET = {'snare1': 'SNRE_992_Main_wire_target'}
+# Its long rings capped at the wires-off drum's (Kris, 2026-12-23, Wire Tension V3; tools/fit/new_drums/target_cap.py): the
+# head goes all the way to the target as the wires loosen, and its 1069 Hz rang 1.9 s, a bell. The model file stays as it is.
+WIRE_TARGET_CAP = {'snare1': 'SNRE_991_Main_off'}
 # Snares with no sympathetic head bank and wire buzz: the Popcorn Snare's wires-off model only
 # plays when hit, so the kit's buzz stays as it was (Kris, 2026-11-26).
 NO_SYM = {'snare4_off'}
@@ -182,8 +185,8 @@ def right_layer(l):
     return {k: o[k] for k in ('amp', 'phase', 'noise_peak', 'noise_decay', 'tr_modes', 'tr_pulses', 'tr_burst')}
 
 
-def bake_drum(key, model):
-    path = os.path.join(ROOT, 'resources', 'models', model + '.json')
+def bake_drum(key, model, path=None):
+    path = path or os.path.join(ROOT, 'resources', 'models', model + '.json')
     d = E.ModalDrum(path, restrike_damp=True, variation=False)
     m = d.m
     arts = m.get('articulations') or {'head': {'layers': m['layers']}}
@@ -309,7 +312,15 @@ def main():
     for key, model in KIT + RESERVED:
         files[f'{key}.bake.json'] = bake_drum(key, model)
         if key in WIRE_TARGET:
-            files[f'{key}.bake.json']['wire_target'] = bake_drum(key, WIRE_TARGET[key])
+            tpath = None
+            if key in WIRE_TARGET_CAP:
+                # the capped target, written under its own file name (the engine's per-model seeds go by the name)
+                import tempfile
+                sys.path.insert(0, os.path.join(ROOT, 'tools', 'fit', 'new_drums')); import target_cap  # noqa: E402
+                rd = lambda m: json.load(open(os.path.join(ROOT, 'resources', 'models', m + '.json')))
+                tdir = tempfile.mkdtemp(); tpath = os.path.join(tdir, WIRE_TARGET[key] + '.json')
+                json.dump(target_cap.cap_target(rd(WIRE_TARGET[key]), rd(WIRE_TARGET_CAP[key])), open(tpath, 'w'))
+            files[f'{key}.bake.json']['wire_target'] = bake_drum(key, WIRE_TARGET[key], tpath)
     bad = []
     os.makedirs(a.out, exist_ok=True)
     for name, obj in files.items():

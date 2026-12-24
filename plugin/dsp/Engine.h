@@ -295,6 +295,11 @@ public:
     //    layer's (no band outlasting the rest: the tail's "swoosh");
     //  - the target's noise fills in x w (1 - clip(smooth3ms(x k 10^(-xdb L / 20)), 0, 1)).
     // At or below v0 it plays as before. A stereo drum only (the head's motion is the shared bank's).
+    // V3 (the Snare, Kris 2026-12-23; snare_wires.py's Snare3): split on, the wires' noise parted at the head's range, each
+    // band's weight w 1 below splitLo, 0 above splitHi (log between, at its centre): the low part does not follow the contact,
+    // it fades as the wires loosen (x (1 - L)) and the target's noise comes in there (x L); the high part, the rattle,
+    // follows the contact as above (k from the rattle's own energy). And the level: each hit x lvl, from a table over
+    // articulation, velocity and knob (the knob, not L: the tight side too), keeping its loudness at the default's.
     struct WireContact
     {
         double v0 = 0.15, hnorm = 1, pre = 0.0372, fw = 120, gap = 0.85, slack = 0.5, fc = 3000, ramp = 0.35;
@@ -302,6 +307,10 @@ public:
         std::vector<double> vels;                          // the table's velocities, descending (1 .. 0)
         std::vector<double> Ls;                            // its L, ascending (0 .. 1)
         std::array<std::vector<double>, kNumArts> k;       // per articulation: k[vel * Ls.size() + L]
+        bool split = false;
+        double splitLo = 1000, splitHi = 3000;
+        std::vector<double> lvlKnobs;                      // the level table's knob points, ascending (empty: no level table)
+        std::array<std::vector<double>, kNumArts> lvl;     // per articulation: lvl[vel * lvlKnobs.size() + knob]
     };
     static constexpr int kWires = 8;
     static constexpr double kWireEnvT = 0.010, kWireGainT = 0.008;   // the loose wires' contact level and gain smoothing (s)
@@ -483,6 +492,10 @@ private:
     // the loose wires (setWireContact)
     const WireContact* wc_ = nullptr;
     double wcL_ = 0, wcW_ = 0, wcK_ = 1, wcPre_ = 0, wcFw_ = 0;
+    double wcTrim_ = 1;                                // V3: this hit's level gain (the contact reads the head's motion before it)
+    bool split_ = false;                               // V3: the wires' noise split this hit (WireContact::split, loose)
+    std::vector<double> spGa_, spGb_, spFa_, spFb_;     // per band: its wires x (G spGa + spGb), the target's x (F spFa + spFb)
+    double wireLevel(Art art, double vel) const;       // V3's level table at the knob
     struct WireSim
     {
         double y[kWires] {}, v[kWires] {};

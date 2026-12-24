@@ -163,7 +163,7 @@ Tried and not taken (scripts kept): `shortfix.py`, `shortalign.py`, `transient_j
    - Each channel's noise had been fitted on its own: decay rates up to 3x apart on the Snare (41x on the gong drum, 26x on Kick 2) and levels up to 18 dB off the balance. The Snare head's 160-250 Hz bands rang 2-3x longer in L, so its tail there sat 14-16 dB left at velocity 90-110, over the tones in those bands.
    - Now every band's tail (0.15-1 s) stays within about +-4 dB at every velocity (the gong drum's 250 Hz up to -6).
 
-7. The Snare's Wire Tension target (Kris, 2026-12-22): `onto_on.py SNRE_990_Main_on SNRE_991_Main_off SNRE_992_Main_wire_target`. The wires-off recordings are fitted onto the wires-on model's slots, per articulation block and layer.
+7. The Snare's Wire Tension target (Kris, 2026-12-22): `onto_on.py SNRE_990_Main_on SNRE_991_Main_off SNRE_992_Main_wire_target`. The wires-off recordings are fitted onto the wires-on model's slots, per articulation block and layer. Since V3 (Kris, 2026-12-23) its long rings are capped at the wires-off drum's when it is baked (`target_cap.py`); the model file is unchanged.
    - Decays: from the wires-off model's tone within 1.5 %, clipped to a third of the wires-on decay up to the wires-on decay; an unmatched slot takes the matched neighbours' median ratio, at most 1.
    - Starts: by least squares on the wires-off recording's L and R through the wires-on images, 3 ms to 0.8 s.
    - Noise: the wires-off model's.

@@ -215,7 +215,7 @@ void Drum::reset()
     magDirty_ = polesDirty_ = true;
     std::fill(env_.begin(), env_.end(), 0.0);
     std::fill(env2_.begin(), env2_.end(), 0.0);
-    wSim_ = WireSim {}; wFit_ = WireSim {}; hPrev_ = 0; eS_ = 0; gS_ = 0; wcL_ = wcW_ = 0; shT_ = 0;
+    wSim_ = WireSim {}; wFit_ = WireSim {}; hPrev_ = 0; eS_ = 0; gS_ = 0; wcL_ = wcW_ = 0; shT_ = 0; wcTrim_ = 1; split_ = false;
     noiseActive_ = false;
     noise_.reset();
     burstNoise_.reset();
@@ -501,6 +501,25 @@ double Drum::wireLoose() const
     const double t = std::round(clampd(wireT_, 0, 1) * 1000.0) / 1000.0;
     return t > wc_->v0 ? (t - wc_->v0) / (1 - wc_->v0) : 0.0;
 }
+double Drum::wireLevel(Art art, double vel) const
+{
+    // V3's level table (WireContact::lvl), bilinear in velocity and knob (in log), as snare_wires.py's lvl_lookup
+    if (wc_ == nullptr || wc_->lvlKnobs.size() < 2) return 1.0;
+    const auto& tab = wc_->lvl[(size_t) art];
+    const size_t nv = wc_->vels.size(), nk = wc_->lvlKnobs.size();
+    if (nv < 2 || tab.size() != nv * nk) return 1.0;
+    const double t = std::round(clampd(wireT_, 0, 1) * 1000.0) / 1000.0;
+    double vi = 0;
+    for (size_t i = 1; i < nv; ++i)
+        if (vel >= wc_->vels[i] || i == nv - 1) { vi = (double) (i - 1) + clampd((wc_->vels[i - 1] - vel) / (wc_->vels[i - 1] - wc_->vels[i]), 0, 1); break; }
+    double ki = 0;
+    for (size_t i = 1; i < nk; ++i)
+        if (t <= wc_->lvlKnobs[i] || i == nk - 1) { ki = (double) (i - 1) + clampd((t - wc_->lvlKnobs[i - 1]) / (wc_->lvlKnobs[i] - wc_->lvlKnobs[i - 1]), 0, 1); break; }
+    const size_t i0 = std::min((size_t) vi, nv - 2), j0 = std::min((size_t) ki, nk - 2);
+    const double fv = vi - (double) i0, fk = ki - (double) j0;
+    const auto lk = [&](size_t i, size_t j) { return std::log(std::max(tab[i * nk + j], 1e-12)); };
+    return std::exp((1 - fv) * ((1 - fk) * lk(i0, j0) + fk * lk(i0, j0 + 1)) + fv * ((1 - fk) * lk(i0 + 1, j0) + fk * lk(i0 + 1, j0 + 1)));
+}
 double Drum::contactK(Art art, double vel, double L) const
 {
     // the table's k, bilinear in velocity and L (in log)
@@ -543,7 +562,7 @@ double Drum::wireStep(WireSim& w, double h, double hv, double pre, double fw)
 void Drum::contactGains(int n)
 {
     if ((int) gBuf_.size() < n) { gBuf_.resize((size_t) n); fBuf_.resize((size_t) n); }
-    const double L = wcL_, w = wcW_, k = wcK_, kf = wcK_ * std::pow(10.0, -wc_->xdb * L / 20), inv = 1 / std::max(wc_->hnorm, 1e-12);
+    const double L = wcL_, w = wcW_, k = wcK_, kf = wcK_ * std::pow(10.0, -wc_->xdb * L / 20), inv = 1 / std::max(wc_->hnorm * wcTrim_, 1e-12);
     for (int i = 0; i < n; ++i)
     {
         const double h = hBuf_[(size_t) i] * inv, hv = (h - hPrev_) * sr_;
@@ -822,7 +841,9 @@ void Drum::strike(double vel, Art art)
     const bool woodRim = wood_ && art == Art::Rim;
     const bool woodHead = wood_ && art == Art::Head;
     const WoodTone& wt = *wt_;
-    const double gain = artTrim_[(size_t) art] * std::pow(10.0, -velRange_ * std::pow(1 - vel, 1.3) / 20.0)
+    // V3's level (WireContact::lvl): the hit at the default's loudness wherever the knob is
+    const double lvlTrim = ranged ? wireLevel(art, vel) : 1.0;
+    const double gain = lvlTrim * artTrim_[(size_t) art] * std::pow(10.0, -velRange_ * std::pow(1 - vel, 1.3) / 20.0)
                         * (wood ? std::pow(10.0, woodHoopsTrimDb() / 20.0) : 1.0)
                         * (woodRim ? std::pow(10.0, woodRimTrimDb() / 20.0) : 1.0)
                         // strike position: the whole hit edgeRimDb quieter at the rim, by the edge tones' weight (prototype/engine.py
@@ -1104,6 +1125,20 @@ void Drum::strike(double vel, Art art)
         wcK_ = wl > 0 ? contactK(art, vel, wl) : 1.0;
         wcPre_ = wc_->pre * (1 - wl / wc_->gap);
         wcFw_ = wc_->fw * (1 - wc_->slack * wl);
+        wcTrim_ = lvlTrim;
+        split_ = wc_->split && wl > 0;
+        if (split_)
+        {
+            const size_t nb = env_.size();
+            spGa_.resize(nb); spGb_.resize(nb); spFa_.resize(nb); spFb_.resize(nb);
+            const double lr = std::log(wc_->splitHi / wc_->splitLo);
+            for (size_t j = 0; j < nb; ++j)
+            {
+                const double w = clampd(std::log(wc_->splitHi / bandfc_[j]) / lr, 0.0, 1.0);
+                spGa_[j] = 1 - w; spGb_[j] = w * (1 - wl);   // the wires: the rattle follows the contact, the low part fades
+                spFa_[j] = 1 - w; spFb_[j] = w * wl;         // the target's noise: the fill, and the low part coming in
+            }
+        }
         lowIdx_.clear();
         for (size_t k = 0; k < K; ++k)
             if (F_[k] < 3.6 * d_->fMain) lowIdx_.push_back((int) k);
@@ -1620,6 +1655,9 @@ void Drum::renderNoise(double* out, int n)
     shT_ += n;
     if (noiseless_)
         for (size_t j = 0; j < nb; ++j) { effEnv_[j] *= std::pow(effR_[j], n); if (two) eff2_[j] *= std::pow(effR2_[j], n); }
+    else if (two && split_ && spGa_.size() == nb)
+        noise_.processDecay2s(out, n, effEnv_.data(), effR_.data(), extG_, eff2_.data(), effR2_.data(), extF_,
+                              spGa_.data(), spGb_.data(), spFa_.data(), spFb_.data(), mA, mB);
     else if (two)
         noise_.processDecay2(out, n, effEnv_.data(), effR_.data(), extG_, eff2_.data(), effR2_.data(), extF_, mA, mB);
     else

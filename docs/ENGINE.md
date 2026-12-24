@@ -225,7 +225,26 @@ The sympathetic ring and the snare buzz (the kit's) are as before; Shell Resonan
 - **Wire noise** (Kris, 2026-11-30, render 93 b): loosening backs the wires off the head, so the drum moves toward its wires-off sound as it opens up: the noise `kWireLooseDb` x t^1.5 dB down and its decay rates x (1 - 0.4 t), from the next hit. `kWireLooseDb` is 5.5 on the Snare, 16.5 on the piccolo and 18 on the Popcorn Snare (`setWireLooseDb`): each goes the same share of the way toward its own wires-off sound (fully loose, wire noise against tone at 3-12 / 150-500 Hz: the Snare -5 dB tight to -21, wires off -31; the piccolo -3 to -26, off -39; the Popcorn Snare -15 to -31, off -41, from render 93 b's sequence). Before: x (1 - 0.25 t) and x (1 - 0.6 t), the wires barely softer and 2.5 times as long when loose, a steady sizzle where Kris expected the drum to approach its snares-off sound (and the Popcorn Snare's wires got no softer at all).
 - **At 0 (the default) the output is bit-identical**: every factor is exactly 1.
 
-### The Snare's Wire Tension (Kris, 2026-12-22, sweep S32; the loose side reworked 2026-12-23, variant K)
+### The Snare's Wire Tension (Kris, 2026-12-22, sweep S32; the loose side reworked 2026-12-23, variant K, then V3)
+
+**V3 (Kris, 2026-12-23), on top of K below.** Loosening, K's head never sounded like the wires-off head ("snares-on head
+with loose floppy wires"): the wires came up 10-15 dB against the head's 5-10, their noise between 300 Hz and 1.5 kHz ended
+up about 10 dB over the head's own tones (wires off the head is 8 dB over), and the loose end peaked 3-5 dB louder (soft
+hits up to 10 dB) and clipped. The reference is `snare_wires.py`'s `Snare3` (sweeps and tables as before).
+- **The head all the way to the target** (`headU` 1). The target's long rings are capped at the wires-off drum's when it
+  is baked (`tools/fit/new_drums/target_cap.py`, `bake_kit.py` `WIRE_TARGET_CAP`; the model file unchanged): each slot's
+  decay rate at least the median of `SNRE_991_Main_off`'s tones within a sixth of an octave (wider where none). Its
+  1069 Hz rang 1.9 s against 0.5 s, a bell once the wires' noise no longer covered it.
+- **The wires' noise split at the head's range** (`WireContact::split`, 1 to 3 kHz, each band's weight by its centre, log):
+  below, the wires' noise doesn't follow the contact; it fades as they loosen (x (1 - L)) and the target's noise comes in
+  (x L). Above, the rattle follows the contact as in K, at the default's balance against the head (`xdb` 0); its k table
+  sets the rattle's own energy. `NoiseBank::processDecay2s` takes each band's two lines.
+- **The level:** each hit x a gain from the processor's table (`WireContact::lvl`, articulation x velocity x knob, the
+  tight side too; `Drum::wireLevel`, bilinear in log), keeping its K-weighted energy over 0.4 s (both channels) at the
+  default's. The contact reads the head's motion before that gain. Through the plugin: within 0.6 dB of the default at
+  every velocity, tight to loose (one hit 1.2 dB); the plugin within 1-2 dB of the reference per band and window.
+
+K, as it was before V3:
 
 The Snare (`snare1`) has its own Wire Tension; the Popcorn Snare and the piccolo keep the one above. The copper's range is
 in "The copper snare". The Python reference is `tools/fit/new_drums/snare_wires.py`; its sweeps were what Kris heard.

@@ -240,6 +240,20 @@ public:
         if (mixA) run<true>(out, n, lv, nullptr, mixA, mixB);
         else run<false>(out, n, lv, nullptr, nullptr, nullptr);
     }
+    // As processDecay2, each band's gains through its own line (the Snare's wires split at the head's range, V3):
+    // out[i] += sum_j y_j * gain_j * (envA_j * (ga[i] cA_j + dA_j) + envB_j * (gb[i] cB_j + dB_j))
+    void processDecay2s(double* out, int n, double* envA, const double* rA, const double* ga, double* envB, const double* rB,
+                        const double* gb, const double* cA, const double* dA, const double* cB, const double* dB,
+                        const double* mixA = nullptr, const double* mixB = nullptr)
+    {
+        const auto lv = [&](int i, int j) {
+            const double a = envA[j], b = envB[j];
+            envA[j] = a * rA[j]; envB[j] = b * rB[j];
+            return a * (ga[i] * cA[j] + dA[j]) + b * (gb[i] * cB[j] + dB[j]);
+        };
+        if (mixA) run<true>(out, n, lv, nullptr, mixA, mixB);
+        else run<false>(out, n, lv, nullptr, nullptr, nullptr);
+    }
     // Per-sample, per-band levels: env[i * stride + j] (sample-major: the bands of one sample
     // side by side, stride >= the number of bands).
     void processEnv(double* out, int n, const double* env, int stride, const double* mixA = nullptr, const double* mixB = nullptr)

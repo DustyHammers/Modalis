@@ -1,5 +1,16 @@
-"""The Snare's Wire Tension (Kris, 2026-12-22, sweep S32; loose side reworked 2026-12-23, variant K): the Python reference
-for the plugin (Drum::setWireContact).
+"""The Snare's Wire Tension (Kris, 2026-12-22, sweep S32; loose side reworked 2026-12-23, variant K, then V3 the same day):
+the Python reference for the plugin (Drum::setWireContact).
+
+V3 (Kris, 2026-12-23: loosening, the head never sounded like the wires-off head, "snares-on head with loose floppy wires",
+and the loose end got louder and clipped; class Snare3, the Snare's reference now; K stays below for the copper, the
+piccolo and the Popcorn Snare, copper_wires.py and sp_wires.py):
+ - the head goes all the way to the target (HU3 1), the target's long rings capped at the wires-off drum's (target_cap.py:
+   its 1069 Hz rang 1.9 s, a bell as the wires loosened);
+ - the wires' noise split at the head's range (each band's weight w 1 below SPLIT[0], 0 above SPLIT[1], log between): the
+   low part does not come up, it fades as the wires loosen (x (1 - L)) and the wires-off drum's own noise comes in there
+   (x L); the high part, the rattle, as K with XDB3 0 dB (it does not rise against the head; k from its own energy);
+ - the level (LVL): each hit x a gain from a table over articulation, velocity and knob that keeps its loudness (K-weighted
+   energy over 0.4 s, both channels) at the default's, tight to loose.
 
 The knob: 0 (tight) .. V0 (0.15, the default) .. 1 (loose). At V0 the Snare plays its wires-on model as fitted
 (SNRE_990_Main_on: no wire sustain stretch), with its R channel's noise partly L's (the recording's L/R likeness).
@@ -27,9 +38,9 @@ The knob: 0 (tight) .. V0 (0.15, the default) .. 1 (loose). At V0 the Snare play
      wires-off recordings fitted onto the wires-on model's slots (onto_on.py: SNRE_992_Main_wire_target).
  - R channel noise: R's white noise per band = sqrt(rho) L's + sqrt(1 - rho) its own, rho = RHO + (RHO0 - RHO)
    exp(-t / TAU) from each hit; the burst noise L's (RHOB 1).
-Usage:
-  snare_wires.py table ON TARGET OUT.json            the k table (and its C++ rows)
-  snare_wires.py sweep ON TARGET ART LAYER OUT_BASE  a knob sweep, one hit every 2 s (0, 0.06, 0.15, ... 1, wires off)"""
+Usage (V3):
+  snare_wires.py table ON TARGET OFF OUT.json                    the k and level tables
+  snare_wires.py sweep ON TARGET OFF ART LAYER OUT_BASE [TABLE]  a knob sweep, one hit every 2 s (0, 0.06, 0.15, ... 1, wires off)"""
 import sys, os, json, copy, numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'prototype')); import engine as E
@@ -155,28 +166,97 @@ def ktab_lookup(tab, art, vel, L):
     i0, j0 = min(int(vi), 5), min(int(li), 9); fv, fl = vi - i0, li - j0
     lk = np.log(K); return float(np.exp((1 - fv) * ((1 - fl) * lk[i0, j0] + fl * lk[i0, j0 + 1]) + fv * ((1 - fl) * lk[i0 + 1, j0] + fl * lk[i0 + 1, j0 + 1])))
 
+# ---- V3 (Kris, 2026-12-23)
+HU3, XDB3, SPLIT = 1.0, 0.0, (1000.0, 3000.0)
+KNOBS = [0.0, 0.025, 0.05, 0.075, 0.1, 0.125, 0.15] + [V0 + (1 - V0) * L for L in LS[1:]]   # the level table's knob points
+from scipy.signal import bilinear_zpk, zpk2sos
+def _kweight():
+    """ITU-R BS.1770's K weighting at SR: its high shelf and high pass (their 48 kHz biquads' analog designs)"""
+    import scipy.signal as sg
+    f0, G, Q = 1681.974450955533, 3.999843853973347, 0.7071752369554196
+    K = np.tan(np.pi * f0 / SR); Vh = 10 ** (G / 20); Vb = Vh ** 0.4996667741545416
+    a0 = 1 + K / Q + K * K
+    b1 = [(Vh + Vb * K / Q + K * K) / a0, 2 * (K * K - Vh) / a0, (Vh - Vb * K / Q + K * K) / a0]; a1 = [1, 2 * (K * K - 1) / a0, (1 - K / Q + K * K) / a0]
+    f0, Q = 38.13547087602444, 0.5003270373238773; K = np.tan(np.pi * f0 / SR)
+    a2 = [1, 2 * (K * K - 1) / (1 + K / Q + K * K), (1 - K / Q + K * K) / (1 + K / Q + K * K)]; b2 = [1, -2, 1]
+    return np.array([b1 + a1, b2 + a2])
+KW = _kweight()
+def loudness(x):
+    """K-weighted energy over the hit's first 0.4 s, both channels"""
+    n = int(0.4 * SR); return float(sum(np.sum(sosfilt(KW, c[:n]) ** 2) for c in x))
+def wlow(lo, hi):
+    fc = np.sqrt(lo * hi); return float(np.clip(np.log(SPLIT[1] / fc) / np.log(SPLIT[1] / SPLIT[0]), 0, 1))
+def scaled(m, f):
+    """the model's noise bands x f(their low weight)"""
+    m = copy.deepcopy(m)
+    for A in m['articulations'].values():
+        for l in A['layers']:
+            for b in l['noise'] + l.get('noise_r', []): b['peak_rms'] *= f(wlow(b['lo'], b['hi']))
+    return m
+class Snare3(Snare):
+    def __init__(s, on_p, tg_p, off_p):
+        import target_cap
+        super().__init__(on_p, tg_p)
+        s.off = json.load(open(off_p)); s.tg = target_cap.cap_target(s.tg, s.off)
+        s._r0hi, s._l0 = {}, {}
+    def r0hi(s, vel, art):
+        """the default's rattle over its tones (200 Hz-12 kHz, 30-300 ms)"""
+        if (vel, art) not in s._r0hi:
+            T = render(s.on, vel, art, noise=False, n=0.4); N = render(scaled(s.on, lambda w: 1 - w), vel, art, click=False, amps=False, n=0.4)
+            s._r0hi[(vel, art)] = bb_energy((N[0] + N[1]) / 2) / bb_energy((T[0] + T[1]) / 2)
+        return s._r0hi[(vel, art)]
+    def raw(s, knob, vel, art, n=2.0, k=None):
+        """a hit before its level gain; and the k it used"""
+        if knob <= V0:
+            sv = float(np.interp(FIT_T * knob / V0, TAB, np.linspace(0, 0.5, len(TAB)))); return render(tight_model(s.on, s.tg, sv), vel, art, n=n), 1.0
+        L = (knob - V0) / (1 - V0); m = head_model(s.on, s.tg, HU3 * L, L)
+        T = render(m, vel, art, noise=False, n=n); NShi = render(scaled(m, lambda w: 1 - w), vel, art, click=False, amps=False, n=n)
+        NSlo = render(scaled(m, lambda w: w), vel, art, click=False, amps=False, n=n)
+        # the contact: as K (the head's motion from this head, the wires' preload and springs loosened)
+        h = s.h(m, vel, art, int(n * SR) / SR); b, Eb = wires(h, PRE_FIT * (1 - L / GAP), FW * (1 - SLACK * L)); _, Ef = wires(h, PRE_FIT, FW)
+        w = smooth(L); x = np.clip(Eb / Ef, 0, 30) ** w; g = sosfilt(SMG, x, zi=sosfilt_zi(SMG))[0]
+        if k is None:
+            k = float(np.sqrt(s.r0hi(vel, art) * 10 ** (XDB3 * L / 10) * bb_energy((T[0] + T[1]) / 2) / bb_energy((NShi[0] + NShi[1]) / 2 * g)))
+        fill = w * (1 - np.clip(sosfilt(SM3, x * k * 10 ** (-XDB3 * L / 20)), 0, 1))
+        NO = render(s.tg, vel, art, click=False, amps=False, n=n); NOlo = render(scaled(s.tg, lambda w_: w_), vel, art, click=False, amps=False, n=n)
+        return tuple(T[c] + NShi[c] * k * g + NSlo[c] * (1 - L) + NOlo[c] * L + (NO[c] - NOlo[c]) * fill for c in (0, 1)), k
+    def hit(s, knob, vel, art, n=2.0, tab=None):
+        k = lvl = None
+        if tab and knob > V0: k = ktab_lookup(tab['k'], art, vel, (knob - V0) / (1 - V0))
+        if tab: lvl = lvl_lookup(tab['lvl'], art, vel, knob)
+        x, k = s.raw(knob, vel, art, n=n, k=k)
+        if lvl is None:
+            if (vel, art) not in s._l0: s._l0[(vel, art)] = loudness(render(s.on, vel, art, n=0.5))
+            lvl = float(np.sqrt(s._l0[(vel, art)] / loudness(x)))
+        return x[0] * lvl, x[1] * lvl
+def lvl_lookup(tab, art, vel, knob):
+    """the level table's gain, bilinear in velocity and knob (in log), as the plugin's"""
+    K = np.log(np.array(tab[art])); vi = np.interp(vel, VELS[::-1], np.arange(7)[::-1]); ki = np.interp(knob, KNOBS, np.arange(len(KNOBS)))
+    i0, j0 = min(int(vi), 5), min(int(ki), len(KNOBS) - 2); fv, fk = vi - i0, ki - j0
+    return float(np.exp((1 - fv) * ((1 - fk) * K[i0, j0] + fk * K[i0, j0 + 1]) + fv * ((1 - fk) * K[i0 + 1, j0] + fk * K[i0 + 1, j0 + 1])))
+
 if __name__ == '__main__':
     cmd = sys.argv[1]
     if cmd == 'table':
-        S = Snare(sys.argv[2], sys.argv[3]); out = {'hnorm': S.hnorm, 'vels': VELS, 'Ls': LS}
-        for art in ARTS:
-            rows = []
+        S = Snare3(sys.argv[2], sys.argv[3], sys.argv[4]); arts = sys.argv[6].split(',') if len(sys.argv) > 6 else ARTS
+        out = {'hnorm': S.hnorm, 'vels': VELS, 'Ls': LS, 'knobs': KNOBS, 'k': {}, 'lvl': {}}
+        for art in arts:
+            K_, G_ = [], []
             for vel in VELS:
-                row = [1.0]
-                for L in LS[1:]:
-                    m = head_model(S.on, S.tg, HU * L, L)
-                    NS = render(m, vel, art, click=False, amps=False, n=0.65); T = render(m, vel, art, noise=False, n=0.65)
-                    row.append(S.gains(L, vel, art, 0.65, NS=NS, T=T)[2])
-                rows.append(row); print(art, '%.3f' % vel, ' '.join('%.4g' % x for x in row), flush=True)
-            out[art] = rows
-        json.dump(out, open(sys.argv[4], 'w'), indent=1)
+                l0 = loudness(render(S.on, vel, art, n=0.5)); krow, grow = [1.0], []
+                for knob in KNOBS:
+                    x, k = S.raw(knob, vel, art, n=0.65)
+                    if knob > V0: krow.append(k)
+                    grow.append(1.0 if knob == V0 else float(np.sqrt(l0 / loudness(x))))
+                K_.append(krow); G_.append(grow)
+                print(art, '%.3f' % vel, 'k', ' '.join('%.4g' % v for v in krow), '| lvl dB', ' '.join('%+.1f' % (20 * np.log10(v)) for v in grow), flush=True)
+            out['k'][art] = K_; out['lvl'][art] = G_
+        json.dump(out, open(sys.argv[5], 'w'), indent=1)
     elif cmd == 'sweep':
-        S = Snare(sys.argv[2], sys.argv[3]); art, lay, base = sys.argv[4], int(sys.argv[5]), sys.argv[6]
-        tab = json.load(open(sys.argv[7])) if len(sys.argv) > 7 else None
+        S = Snare3(sys.argv[2], sys.argv[3], sys.argv[4]); art, lay, base = sys.argv[5], int(sys.argv[6]), sys.argv[7]
+        tab = json.load(open(sys.argv[8])) if len(sys.argv) > 8 else None
         import soundfile as sf, subprocess
         vel = 1 - (lay - 1) / 6; steps = [0.0, 0.06, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
-        off = json.load(open(os.path.join(ROOT, 'resources/models/SNRE_991_Main_off.json')))
-        H = [S.hit(v, vel, art, ktab=tab) for v in steps] + [render(off, vel, art)]
-        y = np.c_[np.concatenate([q[0] for q in H]), np.concatenate([q[1] for q in H])]; y *= 10 ** (-1 / 20) / np.abs(y).max()
-        sf.write(base + '.wav', y, SR, subtype='PCM_16'); subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', base + '.wav', '-b:a', '320k', base + '.mp3'], check=True)
-        print('steps', steps, '+ wires off')
+        H = [S.hit(v, vel, art, tab=tab) for v in steps] + [render(S.off, vel, art)]
+        y = np.c_[np.concatenate([q[0] for q in H]), np.concatenate([q[1] for q in H])]
+        np.save(base + '.npy', y); print('steps', steps, '+ wires off; peak %.2f' % np.abs(y).max())
