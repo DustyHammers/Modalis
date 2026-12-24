@@ -48,7 +48,7 @@ inline double kickStrikeScale(double dropIn, double headDiameterIn = 22.0)
     return (up - dropIn) / up;
 }
 
-constexpr std::array<EngineDrum, 25> kEngineDrums { {
+constexpr std::array<EngineDrum, 27> kEngineDrums { {
     { "kick1", 22 }, { "kick2", 22 }, { "snare1", 14 }, { "snare2", 14 }, { "snare4", 10 }, { "snare4_off", 10 },
     { "tom1", 10 }, { "tom2", 12 }, { "tom3", 13 }, { "tom4", 14 }, { "tom5", 16 }, { "tom6", 18 },
     { "gong", 22 }, { "octo1", 6 }, { "octo2", 6 }, { "octo3", 6 }, { "octo4", 6 },
@@ -56,6 +56,7 @@ constexpr std::array<EngineDrum, 25> kEngineDrums { {
     { "roto8", 8 }, { "roto10", 10 }, { "roto12", 12 },
     { "snarecu", 14 }, { "snarecu_off", 14 },
     { "tom15", 15 },   // the redone toms' new 15" rack tom (2026-12-20); + ADD's type comes with its drawing
+    { "kick3", 24 }, { "kick4", 24 },   // the refit stereo kicks, 24" x 16" (Kris, 2026-12-24): kit-builder types
 } };
 
 // Where a drum or kit cymbal stands in the kit (the kit builder's edit mode; Kris, 2026-12-10): its
@@ -171,10 +172,14 @@ inline double depthUpIn(const DrumInfo& d) { return d.depthUpOverride >= 0 ? d.d
 // model (an engine drum index): the 8" rack tom, Tom 1's 10" model at 8" (8" x 7", 4 lugs, its depth
 // down to 5"; the prototype, render Tom8_*), and the recorded 12", 13" and 14" toms in a floor tom's
 // place (Toms 2-4's models as they are; placed and drawn as the floor toms, only shallower).
-constexpr std::array<DrumInfo, 10> kExtraDrumTypes { {
+constexpr std::array<DrumInfo, 12> kExtraDrumTypes { {
     { "tom8", "Tom 8\"", 8, true, 7, true, 6, -1, nullptr, 8.0, 4, 2.0, 0.0 },
     // the 15" x 14" rack tom (Kris, 2026-12-20): its own model, one of the redone stereo toms (engine drum 24), 8 lugs
     { "tom15", "Tom 15\"", 15, true, 14, true, 24, -1, nullptr, 0.0, 8, -1, -1 },
+    // the refit stereo kicks (Kris, 2026-12-24): 24" x 16" drums, Kick 3 and Kick 4, as recorded (no 18" switch: the
+    // bass drums' 22" / 18" Size is the 22" kicks' only); engine drums 25 and 26
+    { "kick3", "Kick 3", 24, false, 16, false, 25, -1 },
+    { "kick4", "Kick 4", 24, false, 16, false, 26, -1 },
     { "floor12", "Floor Tom 12\"", 12, true, 9, true, 7, -1, nullptr, 0.0, 0, 4.0, 0.0 },
     { "floor13", "Floor Tom 13\"", 13, true, 10, true, 8, -1, nullptr, 0.0, 0, 4.0, 0.0 },
     { "floor14", "Floor Tom 14\"", 14, true, 11, true, 9, -1, nullptr, 0.0, 0, 4.0, 0.0 },

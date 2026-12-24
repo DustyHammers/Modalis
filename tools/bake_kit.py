@@ -36,8 +36,9 @@ KIT = [
     # stereo ladder recordings, the way the toms were; stereo drums (docs/ENGINE.md, "Stereo drums"). The Snare's head,
     # rim shot and cross stick each in their own block of slots. The SP models they replace (KICK_705, KICK_707,
     # SNRE_720, SNRE_722, TOM_735_SPgongtom1) are kept unbaked: tools/snares_off.py still derives from SNRE_720 / 722
-    ('kick1',   'KICK_980_Kick1'),
-    ('kick2',   'KICK_981_Kick2'),
+    # Kick 1 and Kick 2: main's ddrum SP kicks in faux stereo (Kris, 2026-12-24; tools/fit/kicks/faux_kicks.py)
+    ('kick1',   'KICK_705_SPkick2_DRY7S'),
+    ('kick2',   'KICK_707_SPkick2_DRY7S'),
     ('snare1',  'SNRE_990_Main_on'),
     ('snare2',  'SNRE_991_Main_off'),
     ('snare4',  'SNRE_725_SPsnare4_shared'),
@@ -69,12 +70,16 @@ KIT = [
     # the new 15" rack tom (Kris, 2026-12-20: 15 x 14, 8 lugs), with the redone toms. Last, so every other drum
     # keeps its index
     ('tom15',   'TOM_974_Tom15in'),
+    # the refit stereo kicks, 24" x 16" drums (Kris, 2026-12-24): kit-builder types Kick 3 and Kick 4, last so every
+    # other drum keeps its index
+    ('kick3',   'KICK_980_Kick1'),
+    ('kick4',   'KICK_981_Kick2'),
 ]
 # The kit's catalog head diameters where they differ from the prototype's NATIVE_IN, which gives
 # every snare 14" (Kris, 2026-11-24: Snare 4 is a 10" snare). native_in is only the Size
 # parameter's reference: at the catalog size the drum sounds as modelled (sf = 1); its range is
 # 0.5x .. 2x that. Nothing else in the bake depends on it.
-CATALOG_IN = {'snare4': 10.0, 'snare4_off': 10.0, 'roto8': 8.0, 'roto10': 10.0, 'roto12': 12.0}
+CATALOG_IN = {'snare4': 10.0, 'snare4_off': 10.0, 'roto8': 8.0, 'roto10': 10.0, 'roto12': 12.0, 'kick3': 24.0, 'kick4': 24.0}
 # Baked and checked like the kit's drums, but not in the kit (not in kit.bake.json, not packed into
 # the plugin). None now: Snare 3, kept here from 2026-11-26, is back as the piccolo.
 RESERVED = []

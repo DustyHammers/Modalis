@@ -428,6 +428,33 @@ int main (int argc, char** argv)
     // The spec lines (Kris, 2026-12-14: each drum's shell and hoops named) on the DRUM page of every drum
     // type (the default kit's and the added ones), a tom and the Snare with wood hoops; the DRUM list with a
     // roto-tom; + ADD
+    // Kick 3 and Kick 4, the refit 24" x 16" kicks (Kris, 2026-12-24): + ADD's BASS DRUM, their DRUM and TUNING pages,
+    // Kick 3 in Kick 1's place on the KIT page and in the edit mode
+    if (argc > 2 && juce::String (argv[2]) == "kicks")
+    {
+        {
+            auto e = open (Content::kitPage, drumOf ("snare1"));
+            e->content().setEditingForTest (true, false);
+            e->content().openAddMenuForTest();
+            save (*e, dir.getChildFile ("kicks-edit-add.png"));
+        }
+        for (const char* type : { "kick3", "kick4" })
+        {
+            const int d = processor.addDrum (type);
+            { auto e = open (Content::drumPage, d); save (*e, dir.getChildFile (juce::String ("kicks-drum-") + type + ".png")); }
+            { auto e = open (Content::tuningPage, d); save (*e, dir.getChildFile (juce::String ("kicks-tuning-") + type + ".png")); }
+            processor.removeDrum (d);
+        }
+        { auto e = open (Content::tuningPage, drumOf ("kick1")); save (*e, dir.getChildFile ("kicks-tuning-kick1.png")); }
+        processor.replaceDrum (drumOf ("kick1"), "kick3");
+        { auto e = open (Content::kitPage, drumOf ("kick1")); save (*e, dir.getChildFile ("kicks-kit-kick3-for-kick1.png")); }
+        {
+            auto e = open (Content::kitPage, drumOf ("kick1"));
+            e->content().setEditingForTest (true, false);
+            save (*e, dir.getChildFile ("kicks-edit-kick3-for-kick1.png"));
+        }
+        return 0;
+    }
     if (argc > 2 && juce::String (argv[2]) == "spec-lines")
     {
         auto shot = [&] (const juce::String& name, int page, int d) {

@@ -49,7 +49,7 @@ Most scripts add `/home/claude/work` (the folder that held `tools/fit/sp/` and `
 
 | Model | After the first build |
 |---|---|
-| `KICK_705_SPkick2_DRY7S`, `KICK_707_SPkick2_DRY7S` | v2 `fix_models2.py`, `fix_collinear.py` (glide refit, fundamental cluster decay matched). v3 `rebuild_glidew.py <NAME> <f_inf>` (glide on the fundamental only), then `hf_band_match.py <NAME>`. v4 `kick_refit_t0.py <NAME>` (amplitudes from the first sample, the first 10 ms ×12). Then `transient_fit.py`. |
+| `KICK_705_SPkick2_DRY7S`, `KICK_707_SPkick2_DRY7S` | v2 `fix_models2.py`, `fix_collinear.py` (glide refit, fundamental cluster decay matched). v3 `rebuild_glidew.py <NAME> <f_inf>` (glide on the fundamental only), then `hf_band_match.py <NAME>`. v4 `kick_refit_t0.py <NAME>` (amplitudes from the first sample, the first 10 ms ×12). Then `transient_fit.py`. v5 faux stereo (Kris, 2026-12-24; Kick 1 and Kick 2 again): `tools/fit/kicks/faux_kicks.py 38.58 7 <KICK_705>` and `faux_kicks.py 40.57 7 <KICK_707>`, in place: each slot one fixed image drawn from the refit kicks' spread, long rings centred, the R noise and attack copies of L's. |
 | `TOM_729`..`TOM_734` (Toms 1-4, Floor Toms 1-2) | v2 `fix_models2.py`, `fix_collinear.py`. Then `transient_fit.py`. Then `build_tom_rim.py <NAME>` for the rim shot, which has no source: the head at r 0.9, plus Snare 2's rim-only slots and hoop crack scaled to the tom's diameter. |
 | `TOM_735_SPgongtom1_DRY7S` (Gong Drum) | `rebuild_gong2.py` (two-stage glide), then `rebuild_gong4.py` (glide on the fundamental and the 88 Hz partial only). Then `transient_fit.py`. |
 | `TOM_736`, `738`, `739` (Octobans 1, 3, 4) | v2 `fix_models2.py`, `fix_collinear.py`. Then `transient_fit.py`. |

@@ -837,7 +837,9 @@ void TympanisProcessor::configureKit(Kit& kk)
         // 1.808 -> 2.26 s, 1.68 -> 2.10 s. Faux stereo: the copper's R noise partly L's, as the Snare's (kSnareShare*)
         // the piccolo and the Popcorn Snare in faux stereo (Kris, 2026-12-23): their R noise partly L's, as the Snare's;
         // the four octobans too (faux stereo the same day)
-        if (typeKey(info) == "snarepic" || typeKey(info) == "snare4" || typeKey(info).substr(0, 4) == "octo")
+        // Kick 1 and Kick 2, main's SP kicks in faux stereo (Kris, 2026-12-24), the same
+        if (typeKey(info) == "snarepic" || typeKey(info) == "snare4" || typeKey(info).substr(0, 4) == "octo"
+            || typeKey(info) == "kick1" || typeKey(info) == "kick2")
             for (const int e : { info.engine, info.engineOff })
                 if (e >= 0) kk.drum(e).setNoiseShare(kSnareShareRho0, kSnareShareRho1, kSnareShareTau, kSnareShareRhoB);
         if (typeKey(info) == "snarecu")
@@ -1424,14 +1426,14 @@ void TympanisProcessor::applyParameters()
             if (const float v = p.strike->load(); changed(3, v)) each([&](Drum& dr) { dr.setStrikePos(v); });
         // a bass drum's Beater Height: lowered, the beater lands nearer the centre (Kris, 2026-11-29)
         if (p.beater != nullptr)
-            if (const float v = p.beater->load(); changed(9, v)) each([&](Drum& dr) { dr.setKickStrike(kickStrikeScale(-v)); });
+            if (const float v = p.beater->load(); changed(9, v)) each([&](Drum& dr) { dr.setKickStrike(kickStrikeScale(-v, slots[d].sizeIn)); });
         if (p.hitVar != nullptr)
             if (const float v = p.hitVar->load(); changed(10, v)) each([&](Drum& dr) { dr.setHitVariation(v); });
         // the head's size is the recorded one (Size no longer scales it); Size is the shell's depth
         // (the shell's own modes follow it: Kit::setShellDepth)
         if (const float v = p.size->load(); changed(4, v))
         {
-            if (! slots[d].strikePos)
+            if (! slots[d].strikePos && slots[d].sizeIn < 23.0)   // the 22" kicks (Kick 3 and 4, 24", play as recorded)
             {
                 // a bass drum at 18" (Kris, 2026-12-06, render kick18_D): the prototype's diameter scale
                 // (every mode x 22/18, the same ring per cycle: a geometrically similar drum), less air

@@ -383,6 +383,16 @@ Port check (`tools/ref_check.py`) with the stereo toms: the mono mix -123 dB, an
 **The new kicks, gong drum and Snare** (Kris, 2026-12-22; `docs/FITTING.md`, "The new kicks, gong drum and Snare"): `KICK_980_Kick1`, `KICK_981_Kick2`, `TOM_735_Gong22_stereo`, `SNRE_990_Main_on` and `SNRE_991_Main_off` replace the SP models as `kick1`, `kick2`, `gong`, `snare1` and `snare2`. The SP models stay in the repo, unbaked (`tools/snares_off.py` still derives the Popcorn Snare's and the piccolo's wires-off models from `SNRE_720` / `SNRE_722`). Stereo drums with their recorded level steps (30 dB, as the toms). The Snare's three articulations each ring their own block of slots (384), so a head hit costs as before; its bakes are about 3 MB each (the SP Snare's 1.4). Strike position below; Wire Tension next (Kris).
 
 - **The snare buzz with a stereo snare.** What drives a snare's sympathetic head is the kit's mono less the snare's own mono and its twins': now (L + R) / 2 for a stereo drum. It took the left channel, so a stereo snare drove its own wires with (R - L) / 2 (-39 dB; the port check failed). A stereo snare's ring and wires go to both its channels (they went to the left only), and the bass drums' share of the wires' air is their mono too. Mono snares bit for bit.
+- **The bass drums (Kris, 2026-12-24): Kick 1 and Kick 2 the SP kicks again, in faux stereo; the refits Kick 3 and Kick 4.**
+  Kris preferred the SP kicks' sound (`KICK_705`, `KICK_707`), as `main` has them, and the refit kicks are 24" drums. Kick 1
+  and Kick 2 play the SP kicks again, with the 22" / 18" Size switch, made faux stereo in place (`docs/FITTING.md`;
+  `tools/fit/kicks/faux_kicks.py`: each slot one fixed image drawn from the refit kicks' own spread by its frequency over
+  the main note, long rings centred, the R noise and attack copies of L's; the plugin shares their R noise with L, as the
+  octobans'). Each ear plays the mono model's level (within 0.1 dB at every velocity), its balance as before. Above 150 Hz
+  their two ears are 71-96 % alike (Kick 3 and Kick 4, recorded in stereo, 21-61 %). The refits (`KICK_980_Kick1`,
+  `KICK_981_Kick2`) are kit-builder types Kick 3 and Kick 4, 24" x 16", 10 lugs (bake `CATALOG_IN` 24, engine drums 25
+  and 26, last, so every other drum keeps its place), as recorded: no Size switch (the switch is the 22" kicks' only),
+  Beater Height's landing point from a 24" head (`kickStrikeScale`). Bass drums still vary not at all from hit to hit.
 - **The 10" tom's image held steady, and so the 8"'s** (Kris, 2026-12-24: the 8", which plays the 10"'s model, "spread
   out either left or right or both" at lower velocities and moved to the centre at higher ones, panned left). Its model
   gives each tone its own image: on its main tones (about 180-193 Hz) up to 83 degrees apart between the ears (the 12"-18"
