@@ -215,7 +215,7 @@ void Drum::reset()
     magDirty_ = polesDirty_ = true;
     std::fill(env_.begin(), env_.end(), 0.0);
     std::fill(env2_.begin(), env2_.end(), 0.0);
-    wSim_ = WireSim {}; wFit_ = WireSim {}; hPrev_ = 0; eS_ = 0; gS_ = 0; wcL_ = wcW_ = 0; shT_ = 0; wcTrim_ = 1; split_ = false;
+    wSim_ = WireSim {}; wFit_ = WireSim {}; hPrev_ = 0; eS_ = 0; gS_ = 0; wcL_ = wcW_ = 0; shT_ = 0; wcTrim_ = 1; split_ = false; chAge_ = chRate_ = chNow_ = 0;
     noiseActive_ = false;
     noise_.reset();
     burstNoise_.reset();
@@ -1127,6 +1127,18 @@ void Drum::strike(double vel, Art art)
         wcFw_ = wc_->fw * (1 - wc_->slack * wl);
         wcTrim_ = lvlTrim;
         split_ = wc_->split && wl > 0;
+        if (ch_ != nullptr)
+        {
+            // the wires' choke (setWireChoke): from this hit, the window and the extra damping's rate
+            chAge_ = 0;
+            chT0_ = ch_->tLand / (1 - 0.5 * wl) * sr_;
+            chT1_ = chT0_ + ch_->ramp * sr_;
+            const double dep = art == Art::Side ? 0.0 : ch_->depthDb * (1 - wl);
+            chRate_ = dep * std::log(10.0) / 20.0 / (ch_->ramp * sr_);
+            chMask_.assign(K, 0);
+            for (size_t k = 0; k < K; ++k) chMask_[k] = F_[k] < ch_->cut * d_->fMain ? 1 : 0;
+            if (chNow_ != 0) { chNow_ = 0; magDirty_ = polesDirty_ = true; }
+        }
         if (split_)
         {
             const size_t nb = env_.size();
@@ -1332,7 +1344,8 @@ void Drum::computePoles(bool all, double gam)
     const double twoPiOverSr = 2 * kPi / sr_;
     if (magDirty_)
     {
-        for (int k = 0; k < K_; ++k) mag_[(size_t) k] = std::exp(-D_[(size_t) k] * dmul_[(size_t) k] * wireFac_[(size_t) k] * sf_ * depthDecay(F_[(size_t) k]) * tuneDecay_ / sr_);
+        for (int k = 0; k < K_; ++k) mag_[(size_t) k] = std::exp(-D_[(size_t) k] * dmul_[(size_t) k] * wireFac_[(size_t) k] * sf_ * depthDecay(F_[(size_t) k]) * tuneDecay_ / sr_
+                                                         - (chNow_ > 0 && (size_t) k < chMask_.size() && chMask_[(size_t) k] ? chNow_ : 0.0));
         magDirty_ = false;
     }
     // Lug Detune's character: the fundamental's group moved off its overtones (exactly 1 at u = 0)
@@ -1405,6 +1418,7 @@ void Drum::renderBank(double* out, int n)
     for (int k0 = 0; k0 < n; k0 += kBlock)
     {
         const int b = std::min(kBlock, n - k0);
+        chokeStep(b);
         double gam = gam2_ != 0 ? gam_ + gam2_ : gam_;
         gam_ *= std::exp(-b / (tau_ * sr_));
         if (gam2_ != 0) gam2_ *= std::exp(-b / (tau2_ * sr_));
@@ -1511,6 +1525,16 @@ static double ringBlock2(std::complex<double>* z, const std::complex<double>* p,
 
 // renderBank for a stereo drum: the same steps on the one bank, read into L and R (shared_). A slot goes
 // silent when it is below kSilent in its louder channel (so in both).
+void Drum::chokeStep(int b)
+{
+    // the wires' choke (setWireChoke): this sub-block's share of the window, as an extra damping on the choked tones
+    if (ch_ == nullptr || chRate_ <= 0) return;
+    const double a0 = chAge_, a1 = chAge_ + b;
+    const double ov = std::max(0.0, std::min(a1, chT1_) - std::max(a0, chT0_));
+    const double x = ov > 0 ? chRate_ * ov / b : 0.0;
+    if (x != chNow_) { chNow_ = x; magDirty_ = polesDirty_ = true; }
+    chAge_ = a1;
+}
 void Drum::renderBank2(double* outL, double* outR, int n)
 {
     const size_t K = (size_t) K_, S = d_->lug.slots.size();
@@ -1524,6 +1548,7 @@ void Drum::renderBank2(double* outL, double* outR, int n)
     for (int k0 = 0; k0 < n; k0 += kBlock)
     {
         const int b = std::min(kBlock, n - k0);
+        chokeStep(b);
         double gam = gam2_ != 0 ? gam_ + gam2_ : gam_;
         gam_ *= std::exp(-b / (tau_ * sr_));
         if (gam2_ != 0) gam2_ *= std::exp(-b / (tau2_ * sr_));

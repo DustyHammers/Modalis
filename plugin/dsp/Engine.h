@@ -319,6 +319,11 @@ public:
     // outward scatter's edge tones (x the scatter's share of the way to the rim)
     static constexpr double kVarVel = 0.015, kVarTilt = 0.25, kVarCrackDb = 1.0, kVarEdge = 3.0;
     void setWireContact(const WireContact* c) { wc_ = c; if (r_) r_->setWireContact(c); }
+    // The wires choking the head (the copper, Kris 2026-12-23; tools/fit/new_drums/copper_v3.py): after each head or rim
+    // hit the tones below cut x the main note fall depthDb (linear in dB, an extra damping) from tLand over ramp s, as the
+    // wires land back; looser (setWireContact's L) they land at tLand / (1 - 0.5 L) and choke depthDb (1 - L); null: none
+    struct WireChoke { double tLand = 0.045, ramp = 0.030, depthDb = 19.0, cut = 1.24; };
+    void setWireChoke(const WireChoke* c) { ch_ = c; }
     // A stereo drum's R channel noise partly L's (the Snare, Kris 2026-12-22): per band R's white noise is sqrt(rho) L's +
     // sqrt(1 - rho) its own, rho from rho0 at a hit to rho1 (time constant tau s); the stick's burst noise rhoB of L's
     void setNoiseShare(double rho0, double rho1, double tau, double rhoB);
@@ -496,6 +501,10 @@ private:
     bool split_ = false;                               // V3: the wires' noise split this hit (WireContact::split, loose)
     std::vector<double> spGa_, spGb_, spFa_, spFb_;     // per band: its wires x (G spGa + spGb), the target's x (F spFa + spFb)
     double wireLevel(Art art, double vel) const;       // V3's level table at the knob
+    const WireChoke* ch_ = nullptr;                    // the wires' choke (setWireChoke)
+    double chAge_ = 0, chT0_ = 0, chT1_ = 0, chRate_ = 0, chNow_ = 0;   // samples since the hit, the window, nepers per sample
+    std::vector<char> chMask_;                         // the choked tones
+    void chokeStep(int b);
     struct WireSim
     {
         double y[kWires] {}, v[kWires] {};

@@ -194,11 +194,18 @@ def scaled(m, f):
             for b in l['noise'] + l.get('noise_r', []): b['peak_rms'] *= f(wlow(b['lo'], b['hi']))
     return m
 class Snare3(Snare):
-    def __init__(s, on_p, tg_p, off_p):
+    def __init__(s, on_p, tg_p, off_p, cap=True):
         import target_cap
         super().__init__(on_p, tg_p)
-        s.off = json.load(open(off_p)); s.tg = target_cap.cap_target(s.tg, s.off)
+        s.off = json.load(open(off_p))
+        if cap: s.tg = target_cap.cap_target(s.tg, s.off)   # the copper's target is its wires-off model itself: no cap
         s._r0hi, s._l0 = {}, {}
+    def post(s, x, m, vel, art, n, L):
+        """a hit after it is made from model m at L (the copper's choke, copper_wires.py); here as it is"""
+        return x
+    def base(s, vel, art, n):
+        """the default's hit, for the level"""
+        return s.post(render(s.on, vel, art, n=n), s.on, vel, art, n, 0.0)
     def r0hi(s, vel, art):
         """the default's rattle over its tones (200 Hz-12 kHz, 30-300 ms)"""
         if (vel, art) not in s._r0hi:
@@ -208,7 +215,8 @@ class Snare3(Snare):
     def raw(s, knob, vel, art, n=2.0, k=None):
         """a hit before its level gain; and the k it used"""
         if knob <= V0:
-            sv = float(np.interp(FIT_T * knob / V0, TAB, np.linspace(0, 0.5, len(TAB)))); return render(tight_model(s.on, s.tg, sv), vel, art, n=n), 1.0
+            sv = float(np.interp(FIT_T * knob / V0, TAB, np.linspace(0, 0.5, len(TAB)))); mt = tight_model(s.on, s.tg, sv)
+            return s.post(render(mt, vel, art, n=n), mt, vel, art, n, 0.0), 1.0
         L = (knob - V0) / (1 - V0); m = head_model(s.on, s.tg, HU3 * L, L)
         T = render(m, vel, art, noise=False, n=n); NShi = render(scaled(m, lambda w: 1 - w), vel, art, click=False, amps=False, n=n)
         NSlo = render(scaled(m, lambda w: w), vel, art, click=False, amps=False, n=n)
@@ -219,14 +227,14 @@ class Snare3(Snare):
             k = float(np.sqrt(s.r0hi(vel, art) * 10 ** (XDB3 * L / 10) * bb_energy((T[0] + T[1]) / 2) / bb_energy((NShi[0] + NShi[1]) / 2 * g)))
         fill = w * (1 - np.clip(sosfilt(SM3, x * k * 10 ** (-XDB3 * L / 20)), 0, 1))
         NO = render(s.tg, vel, art, click=False, amps=False, n=n); NOlo = render(scaled(s.tg, lambda w_: w_), vel, art, click=False, amps=False, n=n)
-        return tuple(T[c] + NShi[c] * k * g + NSlo[c] * (1 - L) + NOlo[c] * L + (NO[c] - NOlo[c]) * fill for c in (0, 1)), k
+        return s.post(tuple(T[c] + NShi[c] * k * g + NSlo[c] * (1 - L) + NOlo[c] * L + (NO[c] - NOlo[c]) * fill for c in (0, 1)), m, vel, art, n, L), k
     def hit(s, knob, vel, art, n=2.0, tab=None):
         k = lvl = None
         if tab and knob > V0: k = ktab_lookup(tab['k'], art, vel, (knob - V0) / (1 - V0))
         if tab: lvl = lvl_lookup(tab['lvl'], art, vel, knob)
         x, k = s.raw(knob, vel, art, n=n, k=k)
         if lvl is None:
-            if (vel, art) not in s._l0: s._l0[(vel, art)] = loudness(render(s.on, vel, art, n=0.5))
+            if (vel, art) not in s._l0: s._l0[(vel, art)] = loudness(s.base(vel, art, 0.5))
             lvl = float(np.sqrt(s._l0[(vel, art)] / loudness(x)))
         return x[0] * lvl, x[1] * lvl
 def lvl_lookup(tab, art, vel, knob):
@@ -243,7 +251,7 @@ if __name__ == '__main__':
         for art in arts:
             K_, G_ = [], []
             for vel in VELS:
-                l0 = loudness(render(S.on, vel, art, n=0.5)); krow, grow = [1.0], []
+                l0 = loudness(S.base(vel, art, 0.5)); krow, grow = [1.0], []
                 for knob in KNOBS:
                     x, k = S.raw(knob, vel, art, n=0.65)
                     if knob > V0: krow.append(k)
