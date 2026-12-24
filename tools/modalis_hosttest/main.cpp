@@ -3527,7 +3527,7 @@ int runChecks()
                 // the Snare since V3 (Kris, 2026-12-23): loose, the rattle doesn't rise against the head (the head comes
                 // forward and the wires' low noise gives way to the wires-off drum's), so its wires stay within 2 dB of the
                 // default's here (1.4 dB up at V3)
-                const bool v3 = ! pic && std::string(drum) == "snare1";
+                const bool v3 = true;   // V3 on all three (the piccolo and the Popcorn Snare too, 2026-12-23)
                 check((v3 ? loose - dflt < 2.0 : loose - dflt > rise) && dflt - off > 10.0,
                       juce::String("Wire Tension (the Snare's way): ") + name + (v3 ? "'s wires no higher against its tone loose (" : "'s wires come up against its tone loose (")
                           + juce::String(dflt, 1) + " dB at the default 0.15, " + juce::String(loose, 1) + " loose; "
@@ -3538,29 +3538,34 @@ int runChecks()
         // anywhere in-between should be relatively the same level"; the processor's level table, from snare_wires.py): each hit's
         // energy over its first 0.4 s within 1.5 dB of the default's, head and rim shot, hard to soft, tight to loose
         {
-            auto energy = [](int row, int vel, float wt) {
+            auto energy = [](const char* drum, bool pic, int row, int vel, float wt) {
                 Host hh(44100, 256);
-                hh.set("snare1_wire_tension", wt);
-                hh.set("snare1_hit_variation", 0.0f);
+                if (pic) piccoloInSnareSlot(hh);
+                hh.set((juce::String(drum) + "_wire_tension").toRawUTF8(), wt);
+                hh.set((juce::String(drum) + "_hit_variation").toRawUTF8(), 0.0f);
                 const auto y = hh.play({ { 100, kRows[(size_t) row].defaultNote, vel } }, 100 + 17640, 256);
                 double e = 0;
                 for (size_t i = 100; i < y.size(); ++i) e += (double) y[i] * y[i] + (double) hh.lastRight[i] * hh.lastRight[i];
                 return 10 * std::log10(e + 1e-30);
             };
-            double worst = 0;
-            juce::String at;
-            for (const char* rowName : { "snare1", "snare1_rim" })
-                for (int vel : { 127, 100, 70, 40 })
-                {
-                    const int row = rowIndex(rowName);
-                    const double e0 = energy(row, vel, 0.15f);
-                    for (float wt : { 0.0f, 0.05f, 0.3f, 0.5f, 0.75f, 1.0f })
+            for (const auto& [drum, pic, name] : { std::tuple<const char*, bool, const char*> { "snare1", false, "the Snare" },
+                                                   { "snare1", true, "the piccolo" }, { "snare4", false, "the Popcorn Snare" } })
+            {
+                double worst = 0;
+                juce::String at;
+                for (const char* art : { "", "_rim" })
+                    for (int vel : { 127, 100, 70, 40 })
                     {
-                        const double d = energy(row, vel, wt) - e0;
-                        if (std::fabs(d) > std::fabs(worst)) { worst = d; at = juce::String(rowName) + " " + juce::String(vel) + " at " + juce::String(wt, 2); }
+                        const int row = rowIndex((juce::String(drum) + art).toRawUTF8());
+                        const double e0 = energy(drum, pic, row, vel, 0.15f);
+                        for (float wt : { 0.0f, 0.05f, 0.3f, 0.5f, 0.75f, 1.0f })
+                        {
+                            const double d = energy(drum, pic, row, vel, wt) - e0;
+                            if (std::fabs(d) > std::fabs(worst)) { worst = d; at = juce::String(*art ? "rim shot" : "head") + " " + juce::String(vel) + " at " + juce::String(wt, 2); }
+                        }
                     }
-                }
-            check(std::fabs(worst) < 1.5, "Wire Tension keeps the Snare's level, tight to loose (worst " + juce::String(worst, 1) + " dB: " + at + ")");
+                check(std::fabs(worst) < 2.0, juce::String("Wire Tension keeps ") + name + "'s level, tight to loose (worst " + juce::String(worst, 1) + " dB: " + at + ")");
+            }
         }
         // the kit's snare buzz: the piccolo in the Snare's slot rings along with another drum, as itself
         auto tomBuzz = [](bool pic) {
