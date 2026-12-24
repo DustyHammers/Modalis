@@ -10,7 +10,8 @@ piccolo and the Popcorn Snare, copper_wires.py and sp_wires.py):
    low part does not come up, it fades as the wires loosen (x (1 - L)) and the wires-off drum's own noise comes in there
    (x L); the high part, the rattle, as K with XDB3 0 dB (it does not rise against the head; k from its own energy);
  - the level (LVL): each hit x a gain from a table over articulation, velocity and knob that keeps its loudness (K-weighted
-   energy over 0.4 s, both channels) at the default's, tight to loose.
+   energy over 0.4 s, both channels) at the default's, tight to loose; the gain is on everything but the stick's transient
+   (its click, pulses and burst: the rim shot's crack stays as it is, level_gain).
 
 The knob: 0 (tight) .. V0 (0.15, the default) .. 1 (loose). At V0 the Snare plays its wires-on model as fitted
 (SNRE_990_Main_on: no wire sustain stretch), with its R channel's noise partly L's (the recording's L/R likeness).
@@ -216,7 +217,7 @@ class Snare3(Snare):
         """a hit before its level gain; and the k it used"""
         if knob <= V0:
             sv = float(np.interp(FIT_T * knob / V0, TAB, np.linspace(0, 0.5, len(TAB)))); mt = tight_model(s.on, s.tg, sv)
-            return s.post(render(mt, vel, art, n=n), mt, vel, art, n, 0.0), 1.0
+            return s.post(render(mt, vel, art, n=n), mt, vel, art, n, 0.0), 1.0, render(mt, vel, art, noise=False, amps=False, n=n)
         L = (knob - V0) / (1 - V0); m = head_model(s.on, s.tg, HU3 * L, L)
         T = render(m, vel, art, noise=False, n=n); NShi = render(scaled(m, lambda w: 1 - w), vel, art, click=False, amps=False, n=n)
         NSlo = render(scaled(m, lambda w: w), vel, art, click=False, amps=False, n=n)
@@ -227,16 +228,27 @@ class Snare3(Snare):
             k = float(np.sqrt(s.r0hi(vel, art) * 10 ** (XDB3 * L / 10) * bb_energy((T[0] + T[1]) / 2) / bb_energy((NShi[0] + NShi[1]) / 2 * g)))
         fill = w * (1 - np.clip(sosfilt(SM3, x * k * 10 ** (-XDB3 * L / 20)), 0, 1))
         NO = render(s.tg, vel, art, click=False, amps=False, n=n); NOlo = render(scaled(s.tg, lambda w_: w_), vel, art, click=False, amps=False, n=n)
-        return s.post(tuple(T[c] + NShi[c] * k * g + NSlo[c] * (1 - L) + NOlo[c] * L + (NO[c] - NOlo[c]) * fill for c in (0, 1)), m, vel, art, n, L), k
+        C = render(m, vel, art, noise=False, amps=False, n=n)   # the stick's transient (click, pulses, burst): no level gain
+        return s.post(tuple(T[c] + NShi[c] * k * g + NSlo[c] * (1 - L) + NOlo[c] * L + (NO[c] - NOlo[c]) * fill for c in (0, 1)), m, vel, art, n, L), k, C
     def hit(s, knob, vel, art, n=2.0, tab=None):
         k = lvl = None
         if tab and knob > V0: k = ktab_lookup(tab['k'], art, vel, (knob - V0) / (1 - V0))
         if tab: lvl = lvl_lookup(tab['lvl'], art, vel, knob)
-        x, k = s.raw(knob, vel, art, n=n, k=k)
+        x, k, C = s.raw(knob, vel, art, n=n, k=k)
         if lvl is None:
             if (vel, art) not in s._l0: s._l0[(vel, art)] = loudness(s.base(vel, art, 0.5))
-            lvl = float(np.sqrt(s._l0[(vel, art)] / loudness(x)))
-        return x[0] * lvl, x[1] * lvl
+            lvl = level_gain(x, C, s._l0[(vel, art)])
+        return tuple(C[c] + (x[c] - C[c]) * lvl for c in (0, 1))
+def level_gain(x, C, l0):
+    """the gain on everything but the stick's transient C (Kris, 2026-12-23: the rim shot's crack lost loose, as the level
+    table turned the whole hit down) that brings the hit's loudness to l0: the K-weighted energy over 0.4 s is quadratic in it"""
+    n = int(0.4 * SR); a = b = c = 0.0
+    for ch in (0, 1):
+        kc = sosfilt(KW, C[ch][:n]); kd = sosfilt(KW, x[ch][:n] - C[ch][:n])
+        a += float(np.sum(kc * kc)); b += float(np.sum(kc * kd)); c += float(np.sum(kd * kd))
+    disc = b * b - c * (a - l0)
+    g = (-b + np.sqrt(disc)) / c if disc > 0 else 0.05
+    return float(np.clip(g, 0.05, 20.0))
 def lvl_lookup(tab, art, vel, knob):
     """the level table's gain, bilinear in velocity and knob (in log), as the plugin's"""
     K = np.log(np.array(tab[art])); vi = np.interp(vel, VELS[::-1], np.arange(7)[::-1]); ki = np.interp(knob, KNOBS, np.arange(len(KNOBS)))
@@ -253,9 +265,9 @@ if __name__ == '__main__':
             for vel in VELS:
                 l0 = loudness(S.base(vel, art, 0.5)); krow, grow = [1.0], []
                 for knob in KNOBS:
-                    x, k = S.raw(knob, vel, art, n=0.65)
+                    x, k, C = S.raw(knob, vel, art, n=0.65)
                     if knob > V0: krow.append(k)
-                    grow.append(1.0 if knob == V0 else float(np.sqrt(l0 / loudness(x))))
+                    grow.append(1.0 if knob == V0 else level_gain(x, C, l0))
                 K_.append(krow); G_.append(grow)
                 print(art, '%.3f' % vel, 'k', ' '.join('%.4g' % v for v in krow), '| lvl dB', ' '.join('%+.1f' % (20 * np.log10(v)) for v in grow), flush=True)
             out['k'][art] = K_; out['lvl'][art] = G_

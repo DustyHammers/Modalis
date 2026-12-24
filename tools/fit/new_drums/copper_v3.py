@@ -35,9 +35,9 @@ if __name__ == '__main__':
             for vel in W.VELS:
                 l0 = W.loudness(S.base(vel, art, 0.5)); krow, grow = [1.0], []
                 for knob in W.KNOBS:
-                    x, k = S.raw(knob, vel, art, n=0.65)
+                    x, k, C = S.raw(knob, vel, art, n=0.65)
                     if knob > W.V0: krow.append(k)
-                    grow.append(1.0 if knob == W.V0 else float(np.sqrt(l0 / W.loudness(x))))
+                    grow.append(1.0 if knob == W.V0 else W.level_gain(x, C, l0))
                 K_.append(krow); G_.append(grow)
                 print(art, '%.3f' % vel, 'k', ' '.join('%.4g' % v for v in krow), '| lvl dB', ' '.join('%+.1f' % (20 * np.log10(v)) for v in grow), flush=True)
             out['k'][art] = K_; out['lvl'][art] = G_

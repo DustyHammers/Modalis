@@ -247,7 +247,9 @@ hits up to 10 dB) and clipped. The reference is `snare_wires.py`'s `Snare3` (swe
   sets the rattle's own energy. `NoiseBank::processDecay2s` takes each band's two lines.
 - **The level:** each hit x a gain from the processor's table (`WireContact::lvl`, articulation x velocity x knob, the
   tight side too; `Drum::wireLevel`, bilinear in log), keeping its K-weighted energy over 0.4 s (both channels) at the
-  default's. The contact reads the head's motion before that gain. Through the plugin: within 0.6 dB of the default at
+  default's. The gain is on everything but the stick's transient (the click block: its modes, pulses, knock and burst at
+  `gainC`): before, it turned the whole hit down, and the Snare's hardest rim shot lost 7.7 dB of its crack fully loose
+  (Kris, 2026-12-23). Now the crack above 2 kHz and the body stay within 1 dB of the default's on all four snares. The contact reads the head's motion before that gain. Through the plugin: within 0.6 dB of the default at
   every velocity, tight to loose (one hit 1.2 dB); the plugin within 1-2 dB of the reference per band and window.
 
 K, as it was before V3:

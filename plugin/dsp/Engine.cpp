@@ -843,7 +843,7 @@ void Drum::strike(double vel, Art art)
     const WoodTone& wt = *wt_;
     // V3's level (WireContact::lvl): the hit at the default's loudness wherever the knob is
     const double lvlTrim = ranged ? wireLevel(art, vel) : 1.0;
-    const double gain = lvlTrim * artTrim_[(size_t) art] * std::pow(10.0, -velRange_ * std::pow(1 - vel, 1.3) / 20.0)
+    const double gainC = artTrim_[(size_t) art] * std::pow(10.0, -velRange_ * std::pow(1 - vel, 1.3) / 20.0)
                         * (wood ? std::pow(10.0, woodHoopsTrimDb() / 20.0) : 1.0)
                         * (woodRim ? std::pow(10.0, woodRimTrimDb() / 20.0) : 1.0)
                         // strike position: the whole hit edgeRimDb quieter at the rim, by the edge tones' weight (prototype/engine.py
@@ -851,6 +851,7 @@ void Drum::strike(double vel, Art art)
                         * ((d_->edgeRimDb != 0 && art == Art::Head && ! isKick_ && ! A.edge.empty() && ! B.edge.empty())
                                ? std::pow(10.0, d_->edgeRimDb * clampd((pos - (d_->r0 + kEdgeDead)) / (0.95 - (d_->r0 + kEdgeDead)), 0.0, 1.0) / 20.0)
                                : 1.0);
+    const double gain = lvlTrim * gainC;   // the stick's transient keeps gainC (the click block)
 
     std::vector<double>& sg = scratchB_;
     if (art != Art::Side) strikeGain(pos, art, sg);
@@ -1157,13 +1158,14 @@ void Drum::strike(double vel, Art art)
     }
 
     // ---- modelled contact transient: damped modes + contact pulses (both layers, crossfaded) + one noise burst
+    // (at gainC: V3's level gain leaves the stick's transient as it is, Kris 2026-12-23: the rim shot's crack was lost loose)
     if (clickMix_ > 0)
     {
         const std::pair<double, const Layer*> ws[2] = { { 1 - fr, &A }, { fr, &B } };
         for (const auto& [w, ly] : ws)
         {
             if (w < 1e-6) continue;
-            const double g = gain * clickMix_ * w;
+            const double g = gainC * clickMix_ * w;
             if (! ly->trModes.empty())
             {
                 Transient& tr = newTransient();
@@ -1241,7 +1243,7 @@ void Drum::strike(double vel, Art art)
             bu.pos = 0;
             for (size_t j = 0; j < A.trBurst.size(); ++j)
             {
-                bu.pk[j] = gain * clickMix_ * std::exp((1 - fr) * std::log(A.trBurst[j][0] + 1e-12) + fr * std::log(B.trBurst[j][0] + 1e-12))
+                bu.pk[j] = gainC * clickMix_ * std::exp((1 - fr) * std::log(A.trBurst[j][0] + 1e-12) + fr * std::log(B.trBurst[j][0] + 1e-12))
                            * (driven ? Fmag(std::sqrt(kit_->burstBands[j][0] * kit_->burstBands[j][1])) / mu : 1.0)
                            * rimF(std::sqrt(kit_->burstBands[j][0] * kit_->burstBands[j][1]))
                            * varAtk(std::sqrt(kit_->burstBands[j][0] * kit_->burstBands[j][1]));
