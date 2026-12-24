@@ -911,7 +911,7 @@ void Drum::strike(double vel, Art art)
             if (driven)
             {
                 const double f = ((1 - fr) * A.freq[k] + fr * B.freq[k]) * tune_;
-                const double dk = (1 - fr) * A.decay[k] + fr * B.decay[k] + kPi * calfT_.loss * f;
+                const double dk = (1 - fr) * A.decay[k] + fr * B.decay[k] + calfLoss(f);
                 const C pz = modePole(f, dk), Arec = cpol(amp[k], ph[k]);
                 const C An = Arec * drive(pz);
                 oneShotMode(shared_ ? Arec * cL_[k] : Arec, pz, true);
@@ -984,7 +984,7 @@ void Drum::strike(double vel, Art art)
         else if (woodHead && F_[k] > 1200) D_[k] *= wt.headD;
         // CALFTONE: the head's internal loss (not a rim shot's hoop partials)
         if (calfOn && ! (art == Art::Rim && woodKind_[k] != 0))
-            D_[k] += kPi * calfT_.loss * F_[k] * tune_;
+            D_[k] += calfLoss(F_[k] * tune_);
     }
     if (edgeW > 0 && ! noBank_)
     {
@@ -1108,7 +1108,7 @@ void Drum::strike(double vel, Art art)
             snEff = P > 0 ? std::sqrt((Pof * sOff * sOff + Pex * sW * sW) / P) : sn;
         }
         env_[j] += gain * (stay_ ? wiresGain_ : 1.0) * pk * noiseMix_ * lL * snEff * (art == Art::Rim ? rimRing_ : 1.0);   // the wires follow the harder-driven head
-        nd_[j] = nd * lD / wireSus_;
+        nd_[j] = nd * lD / wireSus_ + (calfHead && wc_ == nullptr && calfT_.lossHi > 0 ? calfLoss(bandfc_[j]) : 0.0);   // the head's noise rings as its tones
         if (wl > 0 && ! stay_ && j < offA->noisePeak.size())
         {
             // the loose wires: the target's band, the fill where the wires stop touching (setWireContact)

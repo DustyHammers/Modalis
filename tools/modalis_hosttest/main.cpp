@@ -850,7 +850,9 @@ void kitSlotChecks()
         const double d8 = bandE(cf, 0, 0.06, 5660, 11310) - bandE(st, 0, 0.06, 5660, 11310);
         const double dl = bandE(cf, 0, 0.06, 150, 1000) - bandE(st, 0, 0.06, 150, 1000);
         std::printf("        copper snare, wires on, CALFTONE minus Standard (attack): 4 kHz %.1f dB, 8 kHz %.1f dB, 150-1000 Hz %.1f dB\n", d4, d8, dl);
-        check(d4 < -6 && d8 < -6 && dl > -4 && dl < 0.5, "the copper snare's CALFTONE with its wires on: the attack darker at 4-8 kHz (6 dB or more), the body within 4 dB");
+        // since version C (Kris, 2026-12-24) Calftone keeps the attack's top end on every drum; the copper's wires on (split 3)
+        // follow it: the attack at 4-8 kHz within 8 dB of Standard's, the body within 4 dB
+        check(d4 > -8 && d4 < 1 && d8 > -8 && d8 < 1 && dl > -4 && dl < 0.5, "the copper snare's CALFTONE with its wires on: the attack's top end kept (4-8 kHz within 8 dB), the body within 4 dB");
     }
     // the copper's rim shot with its wires on (Kris, 2026-12-15, render F; Drum::setRimContact): the stick on the steel
     // hoop, its first 6 ms' top (8-16 kHz) against its crack (125-1000 Hz), mean energy per bin, at least 3 dB under the
@@ -3781,9 +3783,30 @@ int runChecks()
             // not its contact)
             const bool sn = juce::String(row).startsWith("snare");
             const auto s0 = play(row, 100, false, false, 22050, sn), s1 = play(row, 100, true, false, 22050, sn);
-            const double dd = hiShare(s1, 3000) - hiShare(s0, 3000);
-            okDark = okDark && dd < -8.0;
-            darker << row << " " << juce::String(dd, 1) << "  ";
+            // version C (Kris, 2026-12-24): the attack's top end kept (3-12 kHz, the first 20 ms, within 10 dB of Standard's)
+            // and the ring's overtones down (2-12 kHz, 100-490 ms, 12 dB or more): the warmth in the head's loss (Hann
+            // window, every bin: the low end can't leak in; unwindowed, it filled the quiet top of the ring)
+            const auto bandE = [](const std::vector<float>& y, double t0, double t1, double flo, double fhi) {
+                const size_t a0 = (size_t) (t0 * 44100), n = (size_t) ((t1 - t0) * 44100);
+                double e = 0;
+                for (double fq = flo; fq < fhi; fq += 44100.0 / (double) n)
+                {
+                    const double w = 2 * juce::MathConstants<double>::pi * fq / 44100, c = 2 * std::cos(w);
+                    double q1 = 0, q2 = 0;
+                    for (size_t i = 0; i < n && a0 + i < y.size(); ++i)
+                    {
+                        const double h = 0.5 - 0.5 * std::cos(2 * juce::MathConstants<double>::pi * (double) i / (double) n);
+                        const double q0 = h * y[a0 + i] + c * q1 - q2; q2 = q1; q1 = q0;
+                    }
+                    e += q1 * q1 + q2 * q2 - c * q1 * q2;
+                }
+                return 10 * std::log10(e + 1e-30);
+            };
+            const double t0 = 100.0 / 44100;
+            const double att = bandE(s1, t0, t0 + 0.02, 3000, 12000) - bandE(s0, t0, t0 + 0.02, 3000, 12000);
+            const double ring = bandE(s1, t0 + 0.1, t0 + 0.49, 2000, 12000) - bandE(s0, t0 + 0.1, t0 + 0.49, 2000, 12000);
+            okDark = okDark && att > -10.0 && att < 1.0 && ring < -12.0;
+            darker << row << " " << juce::String(att, 1) << " / " << juce::String(ring, 1) << "  ";
             for (const int v : { 20, 40 })
             {
                 const auto q0 = play(row, v, false, false), q1 = play(row, v, true, false);
@@ -3794,7 +3817,7 @@ int runChecks()
                 steps << row << " v" << v << " " << juce::String(a1 - a0, 1) << "  ";
             }
         }
-        check(okDark, "Calftone: the attack above 3 kHz at least 8 dB darker (the snares with their wires off) (" + darker.trim() + " dB)");
+        check(okDark, "Calftone: the attack's top end kept, the ring's overtones down (the snares with their wires off; attack 3-12 kHz / ring 2-12 kHz: " + darker.trim() + " dB)");
         check(okStep, "Calftone: a soft hit's start no sharper than Standard's or below -60 dBFS (largest step in the first 0.5 ms against Standard's: " + steps.trim() + " dB)");
         // the Standard plays as before: a drum with Calftone set back plays the same samples
         {

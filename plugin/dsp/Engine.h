@@ -138,13 +138,14 @@ public:
     //
     // CALFTONE (setCalf), a calf-style synthetic head against today's (clear on the toms, kicks, gong
     // drum and octobans, coated on the snares):
-    //  - a soft, fibrous surface layer: the striker meets it with Hertz contact (p 1.5) of a layer of
+    //  - a fibrous surface layer: the striker meets it with Hertz contact (p 1.5) of a layer of
     //    Young's modulus padE on the stick's tip (radius kStickTip; the plastic beater's face
-    //    kBeaterFace), lambda kPadLambda;
+    //    kBeaterFace), lambda kPadLambda (firm since 2026-12-24: the top end of the attack a few dB down);
     //  - a heavier head (massRatio x today's, retuned to the same pitch at massRatio x the tension):
     //    the same impulse moves it massRatio times less (every partial / massRatio), and it stretches
     //    less (the pitch bend's glide / massRatio^2);
-    //  - more internal loss: each head partial's decay rate + pi x loss x f;
+    //  - more internal loss: each head partial's decay rate + pi x loss x f + lossHi (f / 1 kHz)^lossExp (calfLoss),
+    //    the toms' and bass drums' head noise bands too (not a snare's wires);
     //  - a rim shot: the stick's contact is the hoop's, so only the heavier head and its loss (the
     //    hoop's rim-only partials, crack and knock as they are); a cross stick: none.
     // The felt beater (setFeltBeater): a fleece ball (mass kFeltMass) with a stiffening felt law
@@ -154,9 +155,14 @@ public:
     struct HeadTone
     {
         double massRatio, padE, loss;
+        double lossHi, lossExp;   // a loss rising with frequency: + lossHi (f / 1 kHz)^lossExp per second
     };
-    static constexpr HeadTone kCalfHead { 1.12, 200e6, 0.0003 };   // Kris, 2026-12-05: renders calfB (the firmer layer), ring 4
+    // Kris, 2026-12-05: renders calfB (the firmer layer), ring 4; 2026-12-24, version C (renders Calftone_*): the layer 15 x
+    // firmer (200 MPa -> 3 GPa: the stick's attack keeps its top end, as on a coated head) and the warmth in the head's loss,
+    // rising with frequency (+ 12 (f / 1 kHz)^1.5 per second), so the high tones ring briefly instead of not at all
+    static constexpr HeadTone kCalfHead { 1.12, 3e9, 0.0003, 12.0, 1.5 };
     void setCalf(bool on, const HeadTone& t);
+    double calfLoss(double f) const { return kPi * calfT_.loss * f + calfT_.lossHi * std::pow(std::max(f, 0.0) / 1000.0, calfT_.lossExp); }
     // CALFTONE on a snare's wires-on model paired with its wires-off one (setWireRange; plugin only;
     // Kris, 2026-12-13, the copper snare, "split 3"): each noise band split into the wires-off model's
     // band (the drum's own contact and head noise: driven by the softer contact's force at the band and
