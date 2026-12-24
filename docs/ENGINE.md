@@ -227,6 +227,12 @@ The sympathetic ring and the snare buzz (the kit's) are as before; Shell Resonan
 
 ### The Snare's Wire Tension (Kris, 2026-12-22, sweep S32; the loose side reworked 2026-12-23, variant K, then V3)
 
+**The other snares loosen as the Snare does (Kris, 2026-12-23):** the copper's, the piccolo's and the Popcorn Snare's loose
+wires (their V3 k tables) are scaled per L so that, through the plugin, their wires against the head (3-12 kHz 50-500 ms
+against 150 Hz-1 kHz 0-500 ms, hardest head) follow the Snare's change from the default: +3.4 dB at 0.5, +5.5 fully loose
+(the copper was flat, the Popcorn Snare about half; `tools/fit/new_drums/wires_match_snare.json`, the dB added per L).
+Measured after: all four within 0.7 dB of each other at every step.
+
 **V3 (Kris, 2026-12-23), on top of K below.** Loosening, K's head never sounded like the wires-off head ("snares-on head
 with loose floppy wires"): the wires came up 10-15 dB against the head's 5-10, their noise between 300 Hz and 1.5 kHz ended
 up about 10 dB over the head's own tones (wires off the head is 8 dB over), and the loose end peaked 3-5 dB louder (soft
