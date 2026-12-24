@@ -156,11 +156,18 @@ public:
     {
         double massRatio, padE, loss;
         double lossHi, lossExp;   // a loss rising with frequency: + lossHi (f / 1 kHz)^lossExp per second
+        double wiresHi, wiresExp; // the wires' noise with the wires on: + wiresHi (f / 4 kHz)^wiresExp per second
     };
     // Kris, 2026-12-05: renders calfB (the firmer layer), ring 4; 2026-12-24, version C (renders Calftone_*): the layer 15 x
     // firmer (200 MPa -> 3 GPa: the stick's attack keeps its top end, as on a coated head) and the warmth in the head's loss,
     // rising with frequency (+ 12 (f / 1 kHz)^1.5 per second), so the high tones ring briefly instead of not at all
-    static constexpr HeadTone kCalfHead { 1.12, 3e9, 0.0003, 12.0, 1.5 };
+    static constexpr HeadTone kCalfHead { 1.12, 3e9, 0.0003, 12.0, 1.5, 0.0, 1.5 };
+    // The snares (2026-12-24, ladders Snare_calftone_* and Copper_*_standard_then_calf): C's loss rises more steeply and
+    // starts lower (+ 4 (f / 1 kHz)^2: 1 kHz +4, 2 kHz +16, 3 kHz +36 per second), so the body rings and the overtones go;
+    // with the wires on, their noise from about 4 kHz shortens too (+ 3 (f / 4 kHz)^1.5, version X). The copper's own ring
+    // is short (its overtones 30 dB down in 0.1-0.27 s, the Snare's 0.15-0.4 s): its head loss is 0.6 (f / 1 kHz)^2.
+    static constexpr HeadTone kCalfSnare { 1.12, 3e9, 0.0003, 4.0, 2.0, 3.0, 1.5 };
+    static constexpr HeadTone kCalfCopper { 1.12, 3e9, 0.0003, 0.6, 2.0, 3.0, 1.5 };
     void setCalf(bool on, const HeadTone& t);
     double calfLoss(double f) const { return kPi * calfT_.loss * f + calfT_.lossHi * std::pow(std::max(f, 0.0) / 1000.0, calfT_.lossExp); }
     // CALFTONE on a snare's wires-on model paired with its wires-off one (setWireRange; plugin only;

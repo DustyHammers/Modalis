@@ -1506,7 +1506,14 @@ void TympanisProcessor::applyParameters()
             }
         // Heads: CALFTONE on every model of the drum, modelled physically (Drum::setCalf), from the next hit
         if (p.heads != nullptr)
-            if (const float v = p.heads->load(); changed(11, v)) each([&](Drum& dr) { dr.setCalf(v > 0.5f, Drum::kCalfHead); });
+            if (const float v = p.heads->load(); changed(11, v))
+            {
+                // the snares their own loss (kCalfSnare; the copper's kCalfCopper), the toms and bass drums version C
+                const Drum::HeadTone& t = typeKey(slots[d]) == "snarecu"            ? Drum::kCalfCopper
+                                          : drumKind(slots[d]) == KitKind::snare ? Drum::kCalfSnare
+                                                                                 : Drum::kCalfHead;
+                each([&](Drum& dr) { dr.setCalf(v > 0.5f, t); });
+            }
         // a bass drum's Beater: FELT, the fleece ball's contact modelled (Drum::setFeltBeater), from the next hit
         if (p.beaterType != nullptr)
             if (const float v = p.beaterType->load(); changed(12, v)) each([&](Drum& dr) { dr.setFeltBeater(v > 0.5f); });

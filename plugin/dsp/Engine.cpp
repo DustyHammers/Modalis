@@ -1125,7 +1125,11 @@ void Drum::strike(double vel, Art art)
             woodND = share * wt.noiseD + (1 - share);
         }
         env_[j] += gain * woodN * (stay_ ? wiresGain_ : 1.0) * pk * noiseMix_ * lL * snEff * (art == Art::Rim ? rimRing_ : 1.0);   // the wires follow the harder-driven head
-        nd_[j] = nd * woodND * lD / wireSus_ + (calfHead && wc_ == nullptr && calfT_.lossHi > 0 ? calfLoss(bandfc_[j]) : 0.0);   // the head's noise rings as its tones
+        // CALFTONE: the head's noise rings as its tones; with the wires on, the wires' noise by the head's wires law
+        // (HeadTone::wiresHi, wiresExp; 0 on the toms and bass drums, which have no wires)
+        const bool wiresOn = wc_ != nullptr || calfSplit_;
+        nd_[j] = nd * woodND * lD / wireSus_
+                 + (calfHead && calfT_.lossHi > 0 ? (wiresOn ? calfT_.wiresHi * std::pow(bandfc_[j] / 4000.0, calfT_.wiresExp) : calfLoss(bandfc_[j])) : 0.0);
         if (wl > 0 && ! stay_ && j < offA->noisePeak.size())
         {
             // the loose wires: the target's band, the fill where the wires stop touching (setWireContact)

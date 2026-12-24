@@ -854,6 +854,62 @@ void kitSlotChecks()
         // follow it: the attack at 4-8 kHz within 8 dB of Standard's, the body within 4 dB
         check(d4 > -8 && d4 < 1 && d8 > -8 && d8 < 1 && dl > -4 && dl < 0.5, "the copper snare's CALFTONE with its wires on: the attack's top end kept (4-8 kHz within 8 dB), the body within 4 dB");
     }
+    // CALFTONE on the snares (Kris, 2026-12-24: C's loss "too dead just thuds damped, needs to ring more in the right
+    // overtones"; Drum::kCalfSnare, kCalfCopper): velocity 110, Hit Variation 0, the ring 100-490 ms against Standard's
+    // (Hann window): the body (150-1500 Hz) within 3.5 dB, the overtones (2-12 kHz) 4 dB or more down, wires on and off;
+    // the copper, whose own ring is short, keeps more of its overtones than the Snare (wires off, 4 dB or more)
+    {
+        const auto bandW = [](const std::vector<float>& y, double t0, double t1, double flo, double fhi) {
+            const size_t a0 = (size_t) (t0 * 44100), n = (size_t) ((t1 - t0) * 44100);
+            const double bin = 44100.0 / (double) n;
+            double e = 0;
+            for (double fq = std::ceil(flo / bin) * bin; fq < fhi; fq += bin)
+            {
+                const double w = 2 * juce::MathConstants<double>::pi * fq / 44100, c = 2 * std::cos(w);
+                double q1 = 0, q2 = 0;
+                for (size_t i = 0; i < n && a0 + i < y.size(); ++i)
+                {
+                    const double h = 0.5 - 0.5 * std::cos(2 * juce::MathConstants<double>::pi * (double) i / (double) n);
+                    const double q0 = h * y[a0 + i] + c * q1 - q2; q2 = q1; q1 = q0;
+                }
+                e += q1 * q1 + q2 * q2 - c * q1 * q2;
+            }
+            return 10 * std::log10(e + 1e-30);
+        };
+        const auto hit = [](bool copper, bool wires, bool calf) {
+            Host w(44100, 256);
+            juce::String k = "snare1";
+            int row = rowIndex("snare1");
+            if (copper)
+            {
+                const int dc = w.p->addDrum("snarecu");
+                k = juce::String(w.p->drumInfo(dc).key);
+                for (size_t r2 = 0; r2 < w.p->rows().size(); ++r2)
+                    if (w.p->rows()[r2].drum == dc && w.p->rows()[r2].art == tympanis::Art::Head) row = (int) r2;
+            }
+            w.set("snare_buzz", 0.0f);
+            w.set((k + "_hit_variation").toRawUTF8(), 0.0f);
+            w.set((k + "_snares").toRawUTF8(), wires ? 1.0f : 0.0f);
+            w.set((k + "_heads").toRawUTF8(), calf ? 1.0f : 0.0f);
+            return w.play({ { 0, copper ? w.p->getRowNote(row) : kRows[(size_t) row].defaultNote, 110 } }, (int64_t) (0.5 * 44100), 256);
+        };
+        juce::String vals;
+        bool ok = true;
+        double topOff[2] = { 0, 0 };
+        for (const bool copper : { false, true })
+            for (const bool wires : { true, false })
+            {
+                const auto st = hit(copper, wires, false), cf = hit(copper, wires, true);
+                const double body = bandW(cf, 0.1, 0.49, 150, 1500) - bandW(st, 0.1, 0.49, 150, 1500);
+                const double top = bandW(cf, 0.1, 0.49, 2000, 12000) - bandW(st, 0.1, 0.49, 2000, 12000);
+                ok = ok && body > -3.5 && body < 0.5 && top < -4.0;
+                if (! wires) topOff[copper ? 1 : 0] = top;
+                vals << (copper ? "copper" : "Snare") << (wires ? " wires on " : " wires off ") << juce::String(body, 1) << " / " << juce::String(top, 1) << "  ";
+            }
+        ok = ok && topOff[1] > topOff[0] + 4.0;
+        check(ok, "CALFTONE on the snares: the body rings (150-1500 Hz within 3.5 dB), the overtones down (2-12 kHz 4 dB or more), "
+                  "the copper's less than the Snare's (ring 100-490 ms against Standard, body / overtones: " + vals.trim() + " dB)");
+    }
     // the copper's rim shot with its wires on (Kris, 2026-12-15, render F; Drum::setRimContact): the stick on the steel
     // hoop, its first 6 ms' top (8-16 kHz) against its crack (125-1000 Hz), mean energy per bin, at least 3 dB under the
     // wires-off rim shot's (as before: about 6 dB hardest, 4.5 dB soft; before the change the two were within 1 dB)
