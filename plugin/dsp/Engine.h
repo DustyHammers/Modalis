@@ -185,16 +185,24 @@ public:
     // The head: its partials from 1.2 kHz headD times as fast to die, and headHiDb from 3 kHz
     // (from 0 at 1.5 kHz). The cross stick is as above (render 79 D).
     // knockF: the knock's modes (kWoodKnockF) times this (a stiffer hoop rings higher).
+    // The rim shot's crack and noise: pulseA, the contact pulses' level; burstHiA, the stick's burst from 1.5 kHz;
+    // noiseA and noiseD, the hoop's share of its noise from 1.2 kHz (what the rim shot has beyond the head hit at the
+    // same layer: the wires and the head's own noise play in both) noiseA as loud and noiseD times as fast to die.
     struct WoodTone
     {
         double hoopA, hoopD, bodyA, clickA, clickF, clickD, bright, contact, knock, headD, headHiDb, knockF;
+        double pulseA, burstHiA, noiseA, noiseD;
     };
-    static constexpr WoodTone kWoodTone { 0.30, 2.0, 1.12, 0.40, 0.70, 2.0, 0.50, 1.8, 1.0, 1.40, -1.5, 1.0 };
+    // The Snare's maple (2026-12-24, rim-shot ladders Snare_rimshot_ladders_*, the middle version): the refitted Snare's
+    // hoop rings 18-30 dB under its loudest tone (the SP Snare's 6 dB), so its noise and crack carry the metal: the
+    // crack's pulses at half their level and 1.5 x wider (contact 1.8 -> 2.7), the burst from 1.5 kHz at half, the hoop's
+    // noise 0.55 x and dying 1.4 x as fast, the knock 1.5 x
+    static constexpr WoodTone kWoodTone { 0.30, 2.0, 1.12, 0.40, 0.70, 2.0, 0.50, 2.7, 1.5, 1.40, -1.5, 1.0, 0.5, 0.5, 0.55, 1.4 };
     // The toms' purpleheart hoops (Kris, 2026-12-05, render tom_hoops_B_purpleheart chosen over the
     // Snare's maple tone and a heavier, darker one): a denser, much harder wood than maple, the hoop
     // 1.35 x as thick: more of the hoop's ring kept and dying a little slower, a shorter, brighter
     // contact (clickF, contact), a stronger knock 12 % higher; the head as the Snare's.
-    static constexpr WoodTone kWoodTonePurple { 0.42, 1.6, 1.15, 0.55, 0.85, 1.6, 0.70, 1.4, 1.3, 1.40, -1.5, 1.12 };
+    static constexpr WoodTone kWoodTonePurple { 0.42, 1.6, 1.15, 0.55, 0.85, 1.6, 0.70, 1.4, 1.3, 1.40, -1.5, 1.12, 1.0, 1.0, 1.0, 1.0 };
     // t: the rim shot's and head's wood tone
     void setWoodHoops(bool on, const WoodTone& t);
     // The level match per engine drum: the Snare's wires-on model -3.0 dB, its wires-off model

@@ -3904,7 +3904,8 @@ int runChecks()
                 lvlHead += (rms(h1) - rms(h0)) / 3;
                 hiHead += ((bandDb(h1, 1500, 3000) - rms(h1)) - (bandDb(h0, 1500, 3000) - rms(h0))) / 3;
             }
-            held(std::abs(lvlRim) < 1.5 && ringRim < -1.5, "Wood Hoops: the Snare's rim shot without the metal ring (1.5-3 kHz "
+            // a check again since 2026-12-24 (kWoodTone's crack and noise for the refitted Snare: -7.8 dB at 0.3 dB)
+            check(std::abs(lvlRim) < 1.5 && ringRim < -1.5, "Wood Hoops: the Snare's rim shot without the metal ring (1.5-3 kHz "
                                                                 + juce::String(ringRim, 1) + " dB) at its die-cast loudness ("
                                                                 + juce::String(lvlRim, 2) + " dB)");
             held(std::abs(lvlHead) < 0.5 && hiHead < -0.1, "Wood Hoops: the Snare's head a little darker (1.5-3 kHz "

@@ -1107,8 +1107,25 @@ void Drum::strike(double vel, Art art)
             }
             snEff = P > 0 ? std::sqrt((Pof * sOff * sOff + Pex * sW * sW) / P) : sn;
         }
-        env_[j] += gain * (stay_ ? wiresGain_ : 1.0) * pk * noiseMix_ * lL * snEff * (art == Art::Rim ? rimRing_ : 1.0);   // the wires follow the harder-driven head
-        nd_[j] = nd * lD / wireSus_ + (calfHead && wc_ == nullptr && calfT_.lossHi > 0 ? calfLoss(bandfc_[j]) : 0.0);   // the head's noise rings as its tones
+        // a wood rim shot's noise from 1.2 kHz: the hoop's share of it (WoodTone::noiseA, noiseD; the Snare's maple)
+        double woodN = 1.0, woodND = 1.0;
+        if (woodRim && (wt.noiseA != 1.0 || wt.noiseD != 1.0) && bandfc_[j] >= 1200)
+        {
+            // the hoop's share of the band: the rim shot's noise over the head hit's at the same layer (the wires and the
+            // head's own noise play in both)
+            double share = 1.0;
+            const auto& HL = d_->arts[(size_t) Art::Head];
+            if (HL.size() == L.size() && j < HL[(size_t) i].noisePeak.size())
+            {
+                const double ph = std::exp((1 - fr) * std::log(HL[(size_t) i].noisePeak[j] + 1e-12) + fr * std::log(HL[(size_t) i2].noisePeak[j] + 1e-12));
+                const double pr = std::exp((1 - fr) * std::log(A.noisePeak[j] + 1e-12) + fr * std::log(B.noisePeak[j] + 1e-12));
+                share = pr > 0 ? clampd(1 - (ph * ph) / (pr * pr), 0.0, 1.0) : 0.0;
+            }
+            woodN = std::sqrt(share * wt.noiseA * wt.noiseA + (1 - share));
+            woodND = share * wt.noiseD + (1 - share);
+        }
+        env_[j] += gain * woodN * (stay_ ? wiresGain_ : 1.0) * pk * noiseMix_ * lL * snEff * (art == Art::Rim ? rimRing_ : 1.0);   // the wires follow the harder-driven head
+        nd_[j] = nd * woodND * lD / wireSus_ + (calfHead && wc_ == nullptr && calfT_.lossHi > 0 ? calfLoss(bandfc_[j]) : 0.0);   // the head's noise rings as its tones
         if (wl > 0 && ! stay_ && j < offA->noisePeak.size())
         {
             // the loose wires: the target's band, the fill where the wires stop touching (setWireContact)
@@ -1228,7 +1245,7 @@ void Drum::strike(double vel, Art art)
                 const double ct = wood ? kWoodContact : (woodRim ? wt.contact : 1.0);
                 pu.tc = (wood || woodRim) ? p[0] * ct : p[0];
                 pu.fp = (wood || woodRim) ? p[1] / ct : p[1];
-                pu.a = g * p[2] * rimF(pu.fp) * crack(pu.fp) * varAtk(pu.fp);
+                pu.a = g * p[2] * rimF(pu.fp) * crack(pu.fp) * varAtk(pu.fp) * (woodRim ? wt.pulseA : 1.0);
                 if (driven)
                 {
                     // the head's contact pulse, convolved with the softer contact's force (one-shot)
@@ -1254,7 +1271,8 @@ void Drum::strike(double vel, Art art)
                 bu.pk[j] = gainC * hg * clickMix_ * std::exp((1 - fr) * std::log(A.trBurst[j][0] + 1e-12) + fr * std::log(B.trBurst[j][0] + 1e-12))
                            * (driven ? Fmag(std::sqrt(kit_->burstBands[j][0] * kit_->burstBands[j][1])) / mu : 1.0)
                            * rimF(std::sqrt(kit_->burstBands[j][0] * kit_->burstBands[j][1]))
-                           * varAtk(std::sqrt(kit_->burstBands[j][0] * kit_->burstBands[j][1]));
+                           * varAtk(std::sqrt(kit_->burstBands[j][0] * kit_->burstBands[j][1]))
+                           * (woodRim && std::sqrt(kit_->burstBands[j][0] * kit_->burstBands[j][1]) >= 1500 ? wt.burstHiA : 1.0);
                 bu.tp[j] = (1 - fr) * A.trBurst[j][1] + fr * B.trBurst[j][1];
                 bu.dd[j] = ((1 - fr) * A.trBurst[j][2] + fr * B.trBurst[j][2]) * (wood ? kWoodClickDecay : (woodRim ? wt.clickD : 1.0));
                 bu.decaying[j] = false;

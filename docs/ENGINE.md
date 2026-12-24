@@ -179,6 +179,15 @@ With `Drum::setLayerBlend(true)` (plugin only; the plugin sets it on every drum,
 - **The head**: its partials from 1.2 kHz die 1.4 x as fast, and from 1.5 kHz they come down to -1.5 dB at 3 kHz and above. Subtle (the head's top end is mostly the wires, which the hoop does not change): under 0.5 dB in band energy with the wires on, up to about 0.75 dB above 3 kHz with them off.
 - The piccolo keeps die-cast hoops; the Popcorn Snare has no Wood Hoops. Tried: A (gentler) and C (stronger), renders 84 and 86.
 
+**The refitted Snare** (Kris, 2026-12-24: the rim shots "all sound the same", not like the SP Snare's on wood; rim-shot ladders `Snare_rimshot_ladders_*`, the middle version chosen, "better I think"). The code above was unchanged; the drum was not. The SP Snare's hoop ping was strong (1.5-2.1 kHz, its strongest 6 dB under the rim shot's loudest tone; its hoop slots about a third of the rim shot's tonal energy), so taking it down was plain. The refitted Snare's hoop tones are 18-30 dB under its loudest (about 5 % of the energy): its rim shot's top is the wires' noise and the crack. So the Snare's maple (`kWoodTone`) also takes down what carries the metal now (`WoodTone::pulseA`, `burstHiA`, `noiseA`, `noiseD`; the purpleheart's at 1, as before):
+
+- the crack's contact pulses at half their level (`pulseA` 0.5) and 1.5 x wider (`contact` 1.8 -> 2.7);
+- the stick's burst from 1.5 kHz at half (`burstHiA` 0.5);
+- the hoop's share of the rim shot's noise from 1.2 kHz, 0.55 x as loud and dying 1.4 x as fast (`noiseA`, `noiseD`). The share is what the rim shot's band has beyond the head hit's at the same layer (the wires and the head's own noise play in both): 1 - (head / rim)^2, from 0 to 1, per band;
+- the wood knock 1.5 x (`knock` 1 -> 1.5).
+
+Wood against die-cast, the rim shot's ring: 6 / 5 dB down at 1.5-3 / 3-6 kHz with the wires on, 7 / 11 with them off. Tried and dropped: the hoop's noise share at 0.3 x and dying 2 x as fast ("makes the head sound filtered"); without it ("not much difference at all"). The cross stick and the head on wood as before; the toms' purpleheart as before.
+
 ## Rim shots: a louder ring (plugin)
 
 (Kris, 2026-12-05: "rimshots are the loudest most powerful articulation on these kind of drum when hit right"; renders `rims_*`, A chosen.) Every rim shot, die-cast or wood, on the 8 drums with one (the Snare, the Popcorn Snare, Toms 1-4, Floor Toms 1-2) drives the drum harder: its partials, all but the hoop's own (the rim-only partials from 1.2 kHz, `makeWoodKinds`), start `Drum::kRimRing` 1.125 x as loud (+1 dB), and a wires-on snare's noise with them (the wires follow the head); the crack (click modes, contact pulses, burst) as recorded, so the attack comes up only about 0.5 dB; the decay rates unchanged (a harder hit, not a longer-ringing head: B, the ring 12.5 % longer, was rendered and not taken). Tom 2's rim shot trim -6.0 dB (was -5.5) for the -3 dBFS headroom. Plugin only (`Drum::setRimRing`, set by the processor): the engine as ported, `modalis_render` and the port check play the rim shots as recorded.
@@ -321,7 +330,7 @@ in "The copper snare". The Python reference is `tools/fit/new_drums/snare_wires.
   within 1 dB in every window (0–30, 30–150, 150–600, 600–1500 ms), both for the wires (2–12 kHz) and for the head (below
   2 kHz). The head normalisation (`hnorm`) is the model's as it is now (0.6032; 0.6009 before the image and noise refits).
 - **Held:** the four Snare checks below (loose rings longer, backs the wires off, the Wood Hoops pair). They still test
-  the old Wire Tension.
+  the old Wire Tension. (The Wood Hoops rim shot check counts again since 2026-12-24: "The refitted Snare".)
 
 ## CPU
 
@@ -409,7 +418,7 @@ Port check (`tools/ref_check.py`) with the stereo toms: the mono mix -123 dB, an
 - **Strike position on the gong drum** (Kris, 2026-12-22, version D; the 18" floor tom as the reference; `docs/FITTING.md`). The toms' edge tones, in 55 new slots (183). Their levels are matched to the 18" tom's change toward the rim, then halved: Kris asked for "much less dramatic". The whole hit also gets quieter toward the rim: the model's `edge['rim_db']` (-5) scales the hit's gain, 10^(rim_db w / 20), by the same weight w as the edge tones (`prototype/engine.py` `edge_rim_db`, bake `edge_rim_db`, `DrumData::edgeRimDb`; 0 on every other drum, so they play as before). Against the default hit at layer 2, at 0.95: 1-3 kHz +0.8 dB, 3-10 kHz +1.2 dB, overall -6.4 dB (it was about +10 dB brighter at the toms' setting). The port check plays the gong at 0.8.
 - **Strike position on the Snare** (Kris, 2026-12-22; `docs/FITTING.md`): the toms' edge tones, in 57 new slots per model (441), each in its head tone's image. Wires off S 3.5; wires on S 7, its levels taken from the wires-off head (from its own, the wires' buzz made them shrill). Head hits at the default position, rim shots and cross sticks as before (-150 dB). C++ against Python at 0.35 / 0.6 / 0.95: -117 to -122 dB.
 - **The Snare's wood cross stick** re-matched to its die-cast loudness at velocity 100 (`woodHoopsTrimDb`: -13.26, wires off -15.91; the fitted clicks carry more click modes, and the wood knock follows their sum).
-- **Held** (Kris, 2026-12-22; `held` in the host test, reported and not counted): the Snare's Wire Tension checks (loose barely changes the new pair: its wires-on tones are less damped against its wires-off ones than the SP pair's, and its wires-off model has far less top end) and Wood Hoops checks (the rim shot's ring and the head's 1.5-3 kHz barely change), until both are reworked for the new models.
+- **Held** (Kris, 2026-12-22; `held` in the host test, reported and not counted): the Snare's Wire Tension checks (loose barely changes the new pair: its wires-on tones are less damped against its wires-off ones than the SP pair's, and its wires-off model has far less top end) and Wood Hoops checks (the rim shot's ring and the head's 1.5-3 kHz barely change), until both are reworked for the new models. Since 2026-12-24 the rim shot's is counted again (the refitted Snare's wood tone, "The refitted Snare": its ring 1.5-3 kHz -7.8 dB at its die-cast loudness, +0.3 dB); the head's (-0.01 dB) stays held.
 
 ## The roto-toms (Kris, 2026-12-11)
 
