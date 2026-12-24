@@ -832,7 +832,8 @@ void Drum::strike(double vel, Art art)
     const double rs = ranged ? rangeS() : 0.5;
     // the loose wires (setWireContact): past the default the head comes toward the target, u = L
     const double wl = ranged ? wireLoose() : 0.0;
-    const double hu = wl > 0 ? wc_->headU * wl : 0.0;
+    // (the main Snare's wires-on model in Wire Tension's crossfade keeps its own tones: setWiresStay)
+    const double hu = wl > 0 && wc_ != nullptr && ! stay_ ? wc_->headU * wl : 0.0;
     const auto ampA = [&](size_t k) { return hu > 0 ? (1 - hu) * A.amp[k] + hu * offA->amp[k] : A.amp[k]; };
     const auto ampB = [&](size_t k) { return hu > 0 ? (1 - hu) * B.amp[k] + hu * offB->amp[k] : B.amp[k]; };
     // a cross stick on the wood hoops: its level matched to the die-cast one (setWoodHoops)
@@ -842,8 +843,9 @@ void Drum::strike(double vel, Art art)
     const bool woodHead = wood_ && art == Art::Head;
     const WoodTone& wt = *wt_;
     // V3's level (WireContact::lvl): the hit at the default's loudness wherever the knob is
-    const double lvlTrim = ranged ? wireLevel(art, vel) : 1.0;
-    const double gainC = artTrim_[(size_t) art] * std::pow(10.0, -velRange_ * std::pow(1 - vel, 1.3) / 20.0)
+    const double lvlTrim = ranged && ! stay_ ? wireLevel(art, vel) : 1.0;
+    const double hg = stay_ ? headGain_ : 1.0;   // setWiresStay: the head's share
+    const double gainC = hitGain_ * artTrim_[(size_t) art] * std::pow(10.0, -velRange_ * std::pow(1 - vel, 1.3) / 20.0)
                         * (wood ? std::pow(10.0, woodHoopsTrimDb() / 20.0) : 1.0)
                         * (woodRim ? std::pow(10.0, woodRimTrimDb() / 20.0) : 1.0)
                         // strike position: the whole hit edgeRimDb quieter at the rim, by the edge tones' weight (prototype/engine.py
@@ -896,7 +898,7 @@ void Drum::strike(double vel, Art art)
         if (rimTau > 0) a *= rimF((1 - fr) * A.freq[k] + fr * B.freq[k]);
         if (tilt != 0)
             a *= std::pow(10.0, tilt * std::log2(std::max(A.freq[k] / (2 * d_->fMain), 1.0)) / 20.0);
-        amp[k] = gain * a * sg[k];
+        amp[k] = gain * hg * a * sg[k];
         if (woodRim)
             amp[k] *= woodKind_[k] == 1 ? wt.hoopA : (woodKind_[k] == 2 ? wt.bodyA : 1.0);
         else if (woodHead && A.freq[k] > 1500)
@@ -991,9 +993,9 @@ void Drum::strike(double vel, Art art)
         {
             if (A.edge[k] == 0 && B.edge[k] == 0) continue;
             if (layerBlend_)
-                z_[k] += gain * edgeW * ((1 - fr) * cpol(A.edge[k], A.phase[k]) + fr * cpol(B.edge[k], B.phase[k]));
+                z_[k] += gain * hg * edgeW * ((1 - fr) * cpol(A.edge[k], A.phase[k]) + fr * cpol(B.edge[k], B.phase[k]));
             else if (A.edge[k] > 0 && B.edge[k] > 0)
-                z_[k] += cpol(gain * edgeW * std::exp((1 - fr) * std::log(A.edge[k] + 1e-12) + fr * std::log(B.edge[k] + 1e-12)), nearPh[k]);
+                z_[k] += cpol(gain * hg * edgeW * std::exp((1 - fr) * std::log(A.edge[k] + 1e-12) + fr * std::log(B.edge[k] + 1e-12)), nearPh[k]);
         }
     }
     // ring caps (addRingCap): the stray long rings of this articulation shortened
@@ -1105,9 +1107,9 @@ void Drum::strike(double vel, Art art)
             }
             snEff = P > 0 ? std::sqrt((Pof * sOff * sOff + Pex * sW * sW) / P) : sn;
         }
-        env_[j] += gain * pk * noiseMix_ * lL * snEff * (art == Art::Rim ? rimRing_ : 1.0);   // the wires follow the harder-driven head
+        env_[j] += gain * (stay_ ? wiresGain_ : 1.0) * pk * noiseMix_ * lL * snEff * (art == Art::Rim ? rimRing_ : 1.0);   // the wires follow the harder-driven head
         nd_[j] = nd * lD / wireSus_;
-        if (wl > 0 && j < offA->noisePeak.size())
+        if (wl > 0 && ! stay_ && j < offA->noisePeak.size())
         {
             // the loose wires: the target's band, the fill where the wires stop touching (setWireContact)
             const double pt = std::exp((1 - fr) * std::log(offA->noisePeak[j] + 1e-12) + fr * std::log(offB->noisePeak[j] + 1e-12));
@@ -1126,7 +1128,7 @@ void Drum::strike(double vel, Art art)
         wcK_ = wl > 0 ? contactK(art, vel, wl) : 1.0;
         wcPre_ = wc_->pre * (1 - wl / wc_->gap);
         wcFw_ = wc_->fw * (1 - wc_->slack * wl);
-        wcTrim_ = lvlTrim;
+        wcTrim_ = lvlTrim * hg;   // the contact reads the head as struck
         split_ = wc_->split && wl > 0;
         if (ch_ != nullptr)
         {
@@ -1148,6 +1150,12 @@ void Drum::strike(double vel, Art art)
             for (size_t j = 0; j < nb; ++j)
             {
                 const double w = clampd(std::log(wc_->splitHi / bandfc_[j]) / lr, 0.0, 1.0);
+                if (stay_)
+                {
+                    spGa_[j] = 1 - w; spGb_[j] = w * (1 - wl);   // the wires: the rattle follows the contact, the low part fades
+                    spFa_[j] = spFb_[j] = 0;                     // no target: the wires-off model plays the head
+                    continue;
+                }
                 spGa_[j] = 1 - w; spGb_[j] = w * (1 - wl);   // the wires: the rattle follows the contact, the low part fades
                 spFa_[j] = 1 - w; spFb_[j] = w * wl;         // the target's noise: the fill, and the low part coming in
             }
@@ -1165,7 +1173,7 @@ void Drum::strike(double vel, Art art)
         for (const auto& [w, ly] : ws)
         {
             if (w < 1e-6) continue;
-            const double g = gainC * clickMix_ * w;
+            const double g = gainC * hg * clickMix_ * w;
             if (! ly->trModes.empty())
             {
                 Transient& tr = newTransient();
@@ -1243,7 +1251,7 @@ void Drum::strike(double vel, Art art)
             bu.pos = 0;
             for (size_t j = 0; j < A.trBurst.size(); ++j)
             {
-                bu.pk[j] = gainC * clickMix_ * std::exp((1 - fr) * std::log(A.trBurst[j][0] + 1e-12) + fr * std::log(B.trBurst[j][0] + 1e-12))
+                bu.pk[j] = gainC * hg * clickMix_ * std::exp((1 - fr) * std::log(A.trBurst[j][0] + 1e-12) + fr * std::log(B.trBurst[j][0] + 1e-12))
                            * (driven ? Fmag(std::sqrt(kit_->burstBands[j][0] * kit_->burstBands[j][1])) / mu : 1.0)
                            * rimF(std::sqrt(kit_->burstBands[j][0] * kit_->burstBands[j][1]))
                            * varAtk(std::sqrt(kit_->burstBands[j][0] * kit_->burstBands[j][1]));

@@ -319,7 +319,7 @@ def main():
                 sys.path.insert(0, os.path.join(ROOT, 'tools', 'fit', 'new_drums')); import target_cap  # noqa: E402
                 rd = lambda m: json.load(open(os.path.join(ROOT, 'resources', 'models', m + '.json')))
                 tdir = tempfile.mkdtemp(); tpath = os.path.join(tdir, WIRE_TARGET[key] + '.json')
-                json.dump(target_cap.cap_target(rd(WIRE_TARGET[key]), rd(WIRE_TARGET_CAP[key])), open(tpath, 'w'))
+                json.dump(target_cap.fix_rim_top(target_cap.cap_target(rd(WIRE_TARGET[key]), rd(WIRE_TARGET_CAP[key]))), open(tpath, 'w'))
             files[f'{key}.bake.json']['wire_target'] = bake_drum(key, WIRE_TARGET[key], tpath)
     bad = []
     os.makedirs(a.out, exist_ok=True)

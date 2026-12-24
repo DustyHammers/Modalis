@@ -25,3 +25,15 @@ def cap_target(tg, off):
                 d[k] = max(d[k], float(np.median(do[m])))
             l['decay'] = d.tolist()
     return t
+
+
+def fix_rim_top(tg):
+    """The target's top rim layer as its third (Kris, 2026-12-24: fully loose at velocity 127 the rim shot "not rimshots"):
+    its tones came out 6.6 dB over the wires-on model's top rim layer and 10 dB over the wires-off model's, its other
+    layers in line with the wires-off model's; the wires-off model's own top rim layer is its third for the same reason
+    (docs/FITTING.md). Tones and noise from layer 3; returns a copy."""
+    t = copy.deepcopy(tg)
+    L = t['articulations']['rim']['layers']
+    for k in ('amp', 'decay', 'phase', 'noise', 'noise_r'):
+        if k in L[2]: L[0][k] = copy.deepcopy(L[2][k])
+    return t

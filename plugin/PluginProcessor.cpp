@@ -44,6 +44,58 @@ const std::vector<double> kCopperRangeT { 0.000, 0.042, 0.078, 0.110, 0.137, 0.1
 constexpr double kSnareWireDefault = 0.15, kSnareRangeLooseDb = 7.0, kSnareRangeKept = 0.3;
 constexpr double kSnareShareRho0 = 0.9, kSnareShareRho1 = 0.03, kSnareShareTau = 0.01, kSnareShareRhoB = 1.0;
 const std::vector<double> kSnareTightT0 { 0.000, 0.057, 0.108, 0.153, 0.193, 0.229, 0.259, 0.284, 0.305, 0.322, 0.335, 0.343, 0.348 };
+// The main Snare's Wire Tension crossfade (Kris, 2026-12-24): its levels, measured through the plugin
+// (K-weighted, 0.4 s, as V3's level table) on a grid of velocity (kXfV) and knob (kXfK), per articulation
+// (head, rim, side). kXfBoostDb: the loose wires' boost fully loose, so they are as loud as the head there (it
+// grows with L from none at the default); kXfHoldDb: the whole hit's gain so it is as loud as the default.
+constexpr std::array<double, 7> kXfV { 19 / 127.0, 38 / 127.0, 57 / 127.0, 76 / 127.0, 95 / 127.0, 114 / 127.0, 1.0 };
+constexpr std::array<double, 7> kXfK { 0.15, 0.25, 0.35, 0.5, 0.65, 0.8, 1.0 };
+constexpr double kXfBoostDb[3][7] = {
+    { 1.51, 5.57, 7.53, 8.29, 6.18, 2.88, 3.91 },
+    { 10.07, 10.50, 9.72, 7.30, 6.91, 5.36, 7.48 },
+    { 11.50, 12.68, 9.97, 11.96, 9.76, 8.67, 6.44 } };
+constexpr double kXfHoldDb[3][7][7] = {
+    { { 0.00, -2.42, -4.38, -6.76, -8.18, -9.05, -10.34 },
+      { 0.00, -2.02, -3.73, -5.52, -6.77, -7.63, -8.55 },
+      { 0.00, -2.02, -3.65, -5.27, -6.45, -7.21, -8.21 },
+      { 0.00, -1.72, -3.03, -4.60, -5.48, -6.18, -7.03 },
+      { 0.00, -1.05, -1.89, -2.99, -3.72, -4.50, -5.16 },
+      { 0.00, -0.24, -0.54, -0.96, -1.41, -2.13, -3.01 },
+      { 0.00, -1.52, -2.48, -4.16, -4.90, -5.71, -6.41 } },
+    { { 0.00, -1.01, -2.15, -3.04, -3.92, -4.17, -4.48 },
+      { 0.00, -1.27, -2.12, -3.40, -3.58, -4.35, -4.82 },
+      { 0.00, -0.73, -1.78, -2.74, -3.60, -3.94, -4.53 },
+      { 0.00, -0.89, -1.60, -2.36, -2.80, -3.02, -3.43 },
+      { 0.00, -0.93, -1.72, -2.72, -3.17, -3.16, -3.32 },
+      { 0.00, -1.06, -1.25, -1.98, -2.58, -2.66, -2.60 },
+      { 0.00, -1.20, -1.93, -3.12, -3.68, -4.15, -4.64 } },
+    { { 0.00, -0.51, -1.71, -2.95, -3.43, -3.27, -2.79 },
+      { 0.00, -0.44, -1.19, -2.47, -3.15, -2.16, -3.88 },
+      { 0.00, -0.25, -1.47, -1.64, -2.80, -2.54, -2.10 },
+      { 0.00, -0.97, -1.40, -2.34, -2.75, -3.35, -2.21 },
+      { 0.00, 0.05, -0.32, -0.92, -0.89, -0.97, -0.62 },
+      { 0.00, 0.26, -0.88, -1.30, -1.67, -1.73, -1.41 },
+      { 0.00, -0.67, -1.27, -1.81, -1.98, -2.23, -1.77 } } };
+static double xfFind(const std::array<double, 7>& g, double x, int& i)
+{
+    x = juce::jlimit(g.front(), g.back(), x);
+    i = 0;
+    while (i < 5 && x > g[(size_t) i + 1]) ++i;
+    return (x - g[(size_t) i]) / (g[(size_t) i + 1] - g[(size_t) i]);
+}
+static double xfBoostDb(int art, double v)
+{
+    int i; const double f = xfFind(kXfV, v, i);
+    return (1 - f) * kXfBoostDb[art][i] + f * kXfBoostDb[art][i + 1];
+}
+static double xfHoldDb(int art, double v, double knob)
+{
+    int i, j; const double f = xfFind(kXfV, v, i), g = xfFind(kXfK, knob, j);
+    const auto& h = kXfHoldDb[art];
+    return (1 - f) * ((1 - g) * h[i][j] + g * h[i][j + 1]) + f * ((1 - g) * h[i + 1][j] + g * h[i + 1][j + 1]);
+}
+// the main Snare (its wires-on model with a Wire Tension target, and its wires-off model): Wire Tension's crossfade
+template <class Info> static bool snareXfade(const Info& info) { return info.engineOff >= 0 && typeKey(info) == "snare1"; }
 const Drum::WireContact& snareContact()
 {
     static const Drum::WireContact c = [] {
@@ -69,8 +121,8 @@ const Drum::WireContact& snareContact()
         },
         // rim: velocity 1 .. 0 (rows), L 0 .. 1 (columns)
         {
-            1, 1.1498, 1.3376, 1.4836, 1.7256, 1.9031, 2.3589, 2.7492, 3.307, 3.8094, 4.0191,
-            1, 0.9634, 0.9437, 0.93573, 0.9396, 0.95341, 0.968, 1.0141, 1.0291, 1.2378, 1.1564,
+            1, 0.90171, 0.86637, 0.84805, 0.85732, 0.86499, 0.93349, 1.0105, 1.1077, 1.1893, 1.2427,
+            1, 0.96343, 0.94387, 0.93579, 0.9393, 0.95322, 0.96811, 1.0157, 1.0267, 1.2298, 1.1577,
             1, 0.94679, 0.91968, 0.84191, 0.86528, 0.87446, 0.89066, 0.90831, 1.0162, 1.1038, 1.1211,
             1, 0.9558, 0.93406, 0.93066, 0.86781, 0.84789, 0.83043, 0.85102, 0.85847, 0.90248, 0.9106,
             1, 0.95507, 0.94244, 0.86227, 0.926, 0.88833, 0.90166, 1.0196, 1.0774, 1.1256, 1.2304,
@@ -104,13 +156,13 @@ const Drum::WireContact& snareContact()
         },
         // rim: velocity 1 .. 0 (rows), knob 0, 0.025, 0.05, 0.075, 0.1, 0.125, 0.15, 0.235, 0.32, 0.405, 0.49, 0.575, 0.66, 0.745, 0.83, 0.915, 1 (columns)
         {
-            1.1285, 1.1182, 1.1056, 1.0902, 1.0717, 1.0467, 1, 0.91799, 0.80414, 0.69825, 0.60281, 0.52502, 0.45456, 0.3986, 0.34987, 0.31038, 0.28028,
-            1.1306, 1.1164, 1.1004, 1.0823, 1.0625, 1.0381, 1, 1.0301, 1.031, 1.0276, 1.019, 1.0056, 0.98864, 0.96338, 0.93768, 0.88968, 0.87008,
-            1.1219, 1.1089, 1.0939, 1.0768, 1.0578, 1.0345, 1, 1.0116, 1.0001, 0.98615, 0.95922, 0.92819, 0.89202, 0.85253, 0.8061, 0.7599, 0.71733,
-            1.1258, 1.1116, 1.0955, 1.0771, 1.0569, 1.0327, 1, 1.0134, 1.0033, 0.98534, 0.96427, 0.93459, 0.90022, 0.86121, 0.82108, 0.77877, 0.73812,
-            1.1853, 1.1639, 1.1395, 1.1119, 1.0821, 1.0472, 1, 1.0336, 1.0294, 1.0209, 0.99459, 0.96818, 0.93182, 0.88515, 0.83764, 0.78951, 0.73852,
-            1.1558, 1.1382, 1.1179, 1.0948, 1.0695, 1.0394, 1, 1.0159, 1.0083, 0.99453, 0.97657, 0.95754, 0.93584, 0.90752, 0.87866, 0.84442, 0.80954,
-            1.1324, 1.1179, 1.1012, 1.082, 1.0608, 1.035, 1, 1.0093, 0.98611, 0.95216, 0.90918, 0.85995, 0.81173, 0.76006, 0.70975, 0.66278, 0.61814,
+            1.1285, 1.1182, 1.1056, 1.0902, 1.0718, 1.0467, 1, 1.0539, 1.049, 1.0079, 0.94395, 0.87122, 0.79796, 0.72952, 0.66737, 0.61162, 0.56166,
+            1.1306, 1.1164, 1.1004, 1.0823, 1.0625, 1.0381, 1, 1.0491, 1.068, 1.0809, 1.0872, 1.087, 1.0806, 1.0667, 1.0466, 1.0195, 0.98656,
+            1.122, 1.1089, 1.0939, 1.0768, 1.0578, 1.0345, 1, 1.0274, 1.0282, 1.022, 1.0031, 0.97754, 0.94539, 0.90814, 0.86671, 0.82287, 0.7773,
+            1.1258, 1.1117, 1.0955, 1.0771, 1.0569, 1.0327, 1, 1.0303, 1.0339, 1.0259, 1.01, 0.9831, 0.94911, 0.9098, 0.86759, 0.82377, 0.77959,
+            1.1853, 1.1639, 1.1395, 1.1119, 1.0822, 1.0472, 1, 1.0479, 1.0558, 1.0545, 1.0386, 1.0161, 0.98356, 0.9431, 0.89776, 0.84874, 0.79757,
+            1.1558, 1.1382, 1.1179, 1.0948, 1.0695, 1.0394, 1, 1.033, 1.0395, 1.0375, 1.0285, 1.0134, 0.99215, 0.96484, 0.93338, 0.89811, 0.85985,
+            1.1324, 1.1179, 1.1013, 1.0821, 1.0608, 1.035, 1, 1.0249, 1.0137, 0.98749, 0.94963, 0.90439, 0.85578, 0.80483, 0.75426, 0.70511, 0.65791,
         },
         // side: velocity 1 .. 0 (rows), knob 0, 0.025, 0.05, 0.075, 0.1, 0.125, 0.15, 0.235, 0.32, 0.405, 0.49, 0.575, 0.66, 0.745, 0.83, 0.915, 1 (columns)
         {
@@ -874,8 +926,11 @@ void TympanisProcessor::configureKit(Kit& kk)
             dr.setWireRangeLooseDb(kSnareRangeLooseDb);
             dr.setWireRangeKept(kSnareRangeKept);
             dr.setWireContact(&snareContact());
-            dr.setNoiseShare(kSnareShareRho0, kSnareShareRho1, kSnareShareTau, kSnareShareRhoB);
             dr.setWireSustain(1.0);   // the wires as fitted (Kris, 2026-12-22: the 1.15 stretch was the "reverb tail")
+            // the rim shot's crack (Kris, 2026-12-24, against his recordings: the crack came 1 ms late, buried in the body):
+            // no harder-driven ring on its rim shots (it drove the wires' noise up too) and no noise shared between the ears
+            // (setNoiseShare, from S32), so the crack leads the body again as in the recordings and the engine alone
+            dr.setRimRing(1.0);
         }
         // the piccolo and the Popcorn Snare: the Snare's way (Kris, 2026-12-23), toward their own wires-off models
         if (info.engineOff >= 0 && (typeKey(info) == "snarepic" || typeKey(info) == "snare4"))
@@ -1917,6 +1972,34 @@ void TympanisProcessor::renderDrums(juce::AudioBuffer<float>& buffer, juce::Midi
                 const bool off = dp.snares != nullptr && dp.snares->load() < 0.5f;
                 const int e = off ? info.engineOff : info.engine;
                 if (e < 0) break;                                             // no such model: nothing to play
+                // the main Snare's Wire Tension past the default (Kris, 2026-12-24: "morphing the main snare model wires on
+                // to wires off, for both head and rim"): the hit plays on both models, the wires-on one x cos (pi L / 2)
+                // and the wires-off one x sin (pi L / 2), L = (knob - default) / (1 - default); fully loose the wires-off Snare
+                if (! off && snareXfade(info) && dp.wire != nullptr && dp.wire->load() > (float) kSnareWireDefault)
+                {
+                    const double L = juce::jlimit(0.0, 1.0, ((double) dp.wire->load() - kSnareWireDefault) / (1.0 - kSnareWireDefault));
+                    const double gOn = std::cos(0.5 * juce::MathConstants<double>::pi * L), gOff = std::sin(0.5 * juce::MathConstants<double>::pi * L);
+                    // the levels (kXfHoldDb, kXfBoostDb): as loud as the default, the loose wires as loud as the head fully loose
+                    const int ai = (int) rowsNow[r].art;
+                    const double hold = juce::Decibels::decibelsToGain(xfHoldDb(ai, v, dp.wire->load()), -200.0);
+                    const double wb = juce::Decibels::decibelsToGain(xfBoostDb(ai, v) * L, -200.0);
+                    for (const auto& [eng, g] : { std::pair<int, double> { info.engine, gOn }, { info.engineOff, gOff } })
+                    {
+                        if (dp.strike != nullptr && vt.strikeOn.load(std::memory_order_relaxed))
+                            kit->drum(eng).setStrikePos(juce::jlimit(0.0f, VelocityMap::kStrikeMax,
+                                                                    dp.strike->load() + vt.strike[(size_t) vin].load(std::memory_order_relaxed)));
+                        else if (dp.strike != nullptr)
+                            kit->drum(eng).setStrikePos(dp.strike->load());
+                        // the wires-on model: its head x cos, its wires as the knob has them (the loose rattle stays, Kris
+                        // 2026-12-24, "I dont hear any wires"); the wires-off model x sin
+                        const bool wires = eng == info.engine;
+                        if (wires) kit->drum(eng).setWiresStay(true, g * hold, wb * hold); else kit->drum(eng).setHitGain(g * hold);
+                        kit->strike(eng, v, rowsNow[r].art);
+                        if (wires) kit->drum(eng).setWiresStay(false, 1.0); else kit->drum(eng).setHitGain(1.0);
+                    }
+                    pushHit((int) r, v, (float) kit->drum(info.engine).lastStrikePos(), (float) kit->drum(info.engine).lastStrikeAngle(), vin);
+                    break;
+                }
                 if (dp.strike != nullptr && vt.strikeOn.load(std::memory_order_relaxed))
                     kit->drum(e).setStrikePos(juce::jlimit(0.0f, VelocityMap::kStrikeMax,
                                                           dp.strike->load() + vt.strike[(size_t) vin].load(std::memory_order_relaxed)));

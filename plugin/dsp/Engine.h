@@ -206,6 +206,15 @@ public:
         return hv <= 0.25 ? 0.015 * (hv / 0.25) : 0.015 + (rMax - 0.015) * ((hv - 0.25) / 0.75);
     }
     void setClickMix(double x) { clickMix_ = x; if (r_) r_->setClickMix(x); }
+    // the next hits' gain on everything they make (the main Snare's Wire Tension crossfade, Kris 2026-12-24); 1: as before
+    void setHitGain(double g) { hitGain_ = g; if (r_) r_->setHitGain(g); }
+    // the main Snare's wires-on model in that crossfade: the next hits' head (tones, stick transient) x headGain, its
+    // wires as Wire Tension has them (the loose wires' rattle), no level hold, no target; off: as before
+    void setWiresStay(bool on, double headGain, double wiresGain = 1.0)
+    {
+        stay_ = on; headGain_ = on ? std::max(headGain, 1e-3) : 1.0; wiresGain_ = on ? wiresGain : 1.0;
+        if (r_) r_->setWiresStay(on, headGain, wiresGain);
+    }
     void setNoiseMix(double x) { noiseMix_ = x; if (r_) r_->setNoiseMix(x); }
     // the kit's velocity range; a model whose layers carry its recorded level steps keeps its own (DrumData::velRangeDb)
     void setVelRangeDb(double x) { velRange_ = d_ != nullptr && d_->velRangeDb > 0 ? d_->velRangeDb : x; if (r_) r_->setVelRangeDb(x); }
@@ -428,6 +437,8 @@ private:
     double decayN_ = 1, tuneDecay_ = 1;   // Tune's loss law (init) and its factor on the decay rates (setTune)
     bool tunePhysics_ = false;            // setTunePhysics
     double tune_ = 1, lug_ = 0, decay_ = 1, glideAmt_ = 1, clickMix_ = 1, noiseMix_ = 1, velRange_ = 30;
+    double hitGain_ = 1;   // setHitGain
+    bool stay_ = false; double headGain_ = 1, wiresGain_ = 1;   // setWiresStay
     std::array<double, kNumArts> artTrim_ { 1.0, 1.0, 1.0 };
     double airPitch_ = 1;
     double strikePos_ = 0.35, sf_ = 1, sizeIn_ = 14, tubeLen_ = 1, depthQ_ = 1, recDepthIn_ = 10;

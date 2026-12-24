@@ -3527,9 +3527,13 @@ int runChecks()
                 // the Snare since V3 (Kris, 2026-12-23): loose, the rattle doesn't rise against the head (the head comes
                 // forward and the wires' low noise gives way to the wires-off drum's), so its wires stay within 2 dB of the
                 // default's here (1.4 dB up at V3)
-                const bool v3 = true;   // V3 on all three (the piccolo and the Popcorn Snare too, 2026-12-23)
-                check((v3 ? loose - dflt < 2.0 : loose - dflt > rise) && dflt - off > 10.0,
-                      juce::String("Wire Tension (the Snare's way): ") + name + (v3 ? "'s wires no higher against its tone loose (" : "'s wires come up against its tone loose (")
+                // the main Snare since its crossfade (Kris, 2026-12-24, "I dont hear any wires"): its loose wires come up to the
+                // head's loudness fully loose while the head becomes its wires-off model, so here they rise (5.0 dB at the crossfade)
+                const bool xfade = ! pic && juce::String(drum) == "snare1";
+                const bool v3 = ! xfade;   // V3 on the piccolo and the Popcorn Snare (2026-12-23)
+                juce::ignoreUnused(rise);
+                check((v3 ? loose - dflt < 2.0 : (loose - dflt > 2.0 && loose - dflt < 8.0)) && dflt - off > 10.0,
+                      juce::String("Wire Tension (the Snare's way): ") + name + (v3 ? "'s wires no higher against its tone loose (" : "'s wires come up against its tone loose, 2 to 8 dB (")
                           + juce::String(dflt, 1) + " dB at the default 0.15, " + juce::String(loose, 1) + " loose; "
                           + juce::String(off, 1) + " with the wires off)");
             }

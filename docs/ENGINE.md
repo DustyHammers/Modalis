@@ -227,6 +227,27 @@ The sympathetic ring and the snare buzz (the kit's) are as before; Shell Resonan
 
 ### The Snare's Wire Tension (Kris, 2026-12-22, sweep S32; the loose side reworked 2026-12-23, variant K, then V3)
 
+**The main Snare: a crossfade between its two models (Kris, 2026-12-24: "morphing the main snare model wires on to wires
+off, for both head and rim respectively, The wire model then begins to take hold at some point and ADD sound"):** its
+wires-on and wires-off models were fitted apart, with different tones, so its V3 target (the wires-off recordings on the
+wires-on tones) never became its wires-off drum: loose, its rim shots sounded like head shots. Past the default each hit
+now plays on both models (`TympanisProcessor`, the note-on): the wires-off model x sin(pi L / 2), rim to rim and head to
+head; the wires-on model's head (tones and stick transient) x cos(pi L / 2), its own tones throughout, while its wires stay
+as Wire Tension has them, the loose rattle following the contact (`Drum::setWiresStay`: no level hold, no target). The
+levels are measured through the plugin on a grid of velocity and knob per articulation (`kXfBoostDb`, `kXfHoldDb`): the
+loose wires boosted from none at the default to as loud as the head fully loose, and the whole hit held at the default's
+loudness (K-weighted, 0.4 s): within 0.4 dB of it on head and rim shots at every velocity and knob, within 1.4 dB on the
+cross stick. The tight side and the other snares are as before. Fully loose costs one more drum's voice per Snare hit.
+
+**The Snare's rim crack (Kris, 2026-12-24, against his recordings `Main_Snare_Wires_On/Off_Rimshot`):** in the
+recordings, the model and the engine alone the crack peaks about 1 ms after the hit starts, ahead of the low end (about
+1.9 ms); in the plugin it came about 1 ms later, with the low end, buried in the body (at velocity 90 at 8 ms). Two of
+the processor's settings did it: the harder-driven ring on rim shots (`setRimRing`, which also drives the wires' noise up)
+and the noise shared between the ears (`setNoiseShare`, from S32). The Snare now has neither (its rim ring 1, no noise
+share; every other drum as before): the crack leads again at every velocity (0.95-1.36 ms at 127, 110, 90), standing
++12.8 / +14.7 / +11.6 dB over the next 20 ms of highs (+10.2 / +6.7 / +10.1 before; the engine alone +13.5 / +15.4 / +17.8).
+The Snare's wires on every hit go back to their own noise in each ear.
+
 **The other snares loosen as the Snare does (Kris, 2026-12-23):** the copper's, the piccolo's and the Popcorn Snare's loose
 wires (their V3 k tables) are scaled per L so that, through the plugin, their wires against the head (3-12 kHz 50-500 ms
 against 150 Hz-1 kHz 0-500 ms, hardest head) follow the Snare's change from the default: +3.4 dB at 0.5, +5.5 fully loose

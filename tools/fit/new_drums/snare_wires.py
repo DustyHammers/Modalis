@@ -195,11 +195,14 @@ def scaled(m, f):
             for b in l['noise'] + l.get('noise_r', []): b['peak_rms'] *= f(wlow(b['lo'], b['hi']))
     return m
 class Snare3(Snare):
+    # rim shots go from the wires-on to the wires-off rim shot (Kris, 2026-12-24): the main Snare's rim table (its k) was
+    # made with this; the plugin now crossfades the main Snare's two models and takes only k from it
+    morph_arts = ('rim',)
     def __init__(s, on_p, tg_p, off_p, cap=True):
         import target_cap
         super().__init__(on_p, tg_p)
         s.off = json.load(open(off_p))
-        if cap: s.tg = target_cap.cap_target(s.tg, s.off)   # the copper's target is its wires-off model itself: no cap
+        if cap: s.tg = target_cap.fix_rim_top(target_cap.cap_target(s.tg, s.off))   # the copper's target is its wires-off model itself: no cap
         s._r0hi, s._l0 = {}, {}
     def post(s, x, m, vel, art, n, L):
         """a hit after it is made from model m at L (the copper's choke, copper_wires.py); here as it is"""
@@ -229,6 +232,11 @@ class Snare3(Snare):
         fill = w * (1 - np.clip(sosfilt(SM3, x * k * 10 ** (-XDB3 * L / 20)), 0, 1))
         NO = render(s.tg, vel, art, click=False, amps=False, n=n); NOlo = render(scaled(s.tg, lambda w_: w_), vel, art, click=False, amps=False, n=n)
         C = render(m, vel, art, noise=False, amps=False, n=n)   # the stick's transient (click, pulses, burst): no level gain
+        if art in getattr(s, 'morph_arts', ()):
+            # the rim shot (Kris, 2026-12-24: "The rim sits ABOVE the wires on a real drum, the blend should be from wires on
+            # rimshot to wires off rimshot"): the wires' whole sound fades as they loosen, the wires-off drum's noise comes in;
+            # fully loose is the wires-off rim shot
+            return s.post(tuple(T[c] + (NShi[c] * k * g + NSlo[c]) * (1 - L) + NO[c] * L for c in (0, 1)), m, vel, art, n, L), k, C
         return s.post(tuple(T[c] + NShi[c] * k * g + NSlo[c] * (1 - L) + NOlo[c] * L + (NO[c] - NOlo[c]) * fill for c in (0, 1)), m, vel, art, n, L), k, C
     def hit(s, knob, vel, art, n=2.0, tab=None):
         k = lvl = None
