@@ -26,7 +26,8 @@ on:
         default: macos-15
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # a manual run's runner in the group, so an Apple silicon and an Intel run of one branch can run side by side
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.runner || 'macos-15' }}
   cancel-in-progress: true
 
 # No releases: builds are the runs' artifacts only (Kris, 2026-11-24).
@@ -74,7 +75,9 @@ jobs:
           path: .deps
           key: deps-${{ runner.os }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('CMakeLists.txt') }}
 
+      # not on the Intel Macs: there it sat over an hour without starting the build (2026-12-24)
       - name: Compiler cache
+        if: ${{ inputs.runner != 'macos-15-intel' }}
         uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: ${{ runner.os }}-${{ env.BUILD_TYPE }}
@@ -82,20 +85,25 @@ jobs:
       - name: Configure (universal arm64 + x86_64)
         run: |
           set -o pipefail
+          LAUNCH=()
+          if command -v ccache >/dev/null; then LAUNCH=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache); fi
           if ! cmake -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=${BUILD_TYPE} \
             -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
             -DFETCHCONTENT_BASE_DIR="${GITHUB_WORKSPACE}/.deps" \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache 2>&1 | tee configure.log; then
+            "${LAUNCH[@]}" 2>&1 | tee configure.log; then
             .github/scripts/annotate_errors.sh configure.log Configure
             exit 1
           fi
 
       - name: Build
+        env:
+          BUILD_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.build_only }}
         run: |
           set -o pipefail
-          if ! cmake --build build --target ${PRODUCT}_VST3 ${PRODUCT}_AU ModalisHostTest ModalisSnapshot modalis_render modalis_cymbal_identity dhpool_selftest --parallel 2>&1 | tee build.log; then
+          TARGETS="${PRODUCT}_VST3 ${PRODUCT}_AU ModalisHostTest ModalisSnapshot modalis_render modalis_cymbal_identity dhpool_selftest"
+          if [ "${BUILD_ONLY}" = "true" ]; then TARGETS="${PRODUCT}_VST3 ${PRODUCT}_AU"; fi   # build only: the plugins alone
+          if ! cmake --build build --target ${TARGETS} --parallel 2>&1 | tee build.log; then
             .github/scripts/annotate_errors.sh build.log Build
             exit 1
           fi
