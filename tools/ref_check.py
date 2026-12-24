@@ -17,7 +17,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'prototype'))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import engine as E  # noqa: E402
-from bake_kit import KIT, NO_SYM  # noqa: E402
+from bake_kit import KIT, NO_SYM, model_file  # noqa: E402
 
 SR = E.SR
 
@@ -66,7 +66,7 @@ def python_render(ev, dur, noise):
     for key, model in KIT:
         p = dict(vel_range_db=own_range(model), variation=False)
         p.update({k: v for k, v in DRUM_PARAMS.get(key, {}).items()})
-        d = E.ModalDrum(os.path.join(ROOT, 'resources', 'models', model + '.json'), **p)
+        d = E.ModalDrum(model_file(key, model), **p)   # as baked (STEADY_IMAGE)
         if not noise:
             d.rng = Silent(); d.brng = Silent()
             if d.stereo: d.rngR = Silent(); d.brngR = Silent()   # a stereo drum's R channel's noise too
@@ -85,7 +85,7 @@ def python_side_diff(ev, dur):
     N = int(dur * SR); out = np.zeros(N)
     for key, model in KIT:
         p = dict(vel_range_db=own_range(model), variation=False); p.update(DRUM_PARAMS.get(key, {}))
-        d = E.ModalDrum(os.path.join(ROOT, 'resources', 'models', model + '.json'), **p)
+        d = E.ModalDrum(model_file(key, model), **p)   # as baked (STEADY_IMAGE)
         if not d.stereo: continue
         d.rng = Silent(); d.brng = Silent(); d.rngR = Silent(); d.brngR = Silent()
         mine = sorted([e for e in ev if e[1] == key], key=lambda e: e[0]); cur = 0

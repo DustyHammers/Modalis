@@ -3538,6 +3538,33 @@ int runChecks()
                           + juce::String(off, 1) + " with the wires off)");
             }
         }
+        // the 10" tom's image steady across velocity (Kris, 2026-12-24; tools/steady_image.py), and so the 8"'s, which
+        // plays its model: at Pan 0, softest to hardest layer, the attack (0-30 ms) within 2.5 dB of centre and the
+        // body (30-400 ms) within 1 dB (before: the attack 4.8 dB right to 4.8 left, the body 2.5 right to 1.5 left)
+        for (const bool eight : { false, true })
+        {
+            double worstA = 0, worstB = 0;
+            for (const int vin : { 21, 42, 64, 85, 106, 127 })
+            {
+                Host hh(44100, 256);
+                if (eight && ! hh.p->replaceDrum(rowDrum("tom1"), "tom8")) { worstA = 99; break; }
+                hh.set("tom1_pan", 0.0f);
+                hh.set("tom1_hit_variation", 0.0f);
+                hh.set("tom1_vel_sens", 1.0f);
+                hh.set("snare_buzz", 0.0f);
+                const auto yl = hh.play({ { 100, kRows[(size_t) rowIndex("tom1")].defaultNote, vin } }, 22050, 256);
+                const auto& yr = hh.lastRight;
+                const auto bal = [&](int a, int b) {
+                    double eL = 0, eR = 0;
+                    for (int k = 100 + a; k < 100 + b && k < (int) yl.size(); ++k) { eL += (double) yl[(size_t) k] * yl[(size_t) k]; eR += (double) yr[(size_t) k] * yr[(size_t) k]; }
+                    return 10 * std::log10(eR / eL);
+                };
+                worstA = std::max(worstA, std::abs(bal(0, 1323)));
+                worstB = std::max(worstB, std::abs(bal(1323, 17640)));
+            }
+            check(worstA <= 2.5 && worstB <= 1.0, juce::String(eight ? "the 8\" tom" : "the 10\" tom") + "'s image steady across velocity at Pan 0 (worst attack "
+                                                   + juce::String(worstA, 1) + " dB, body " + juce::String(worstB, 1) + " dB off centre)");
+        }
         // the Snare's Wire Tension keeps the level (V3, Kris 2026-12-23: "at any given velocity, default, tight, and fully loose and
         // anywhere in-between should be relatively the same level"; the processor's level table, from snare_wires.py): each hit's
         // energy over its first 0.4 s within 1.5 dB of the default's, head and rim shot, hard to soft, tight to loose

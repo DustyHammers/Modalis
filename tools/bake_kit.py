@@ -185,8 +185,28 @@ def right_layer(l):
     return {k: o[k] for k in ('amp', 'phase', 'noise_peak', 'noise_decay', 'tr_modes', 'tr_pulses', 'tr_burst')}
 
 
+# The drums whose stereo image is held steady across velocity at the bake (tools/steady_image.py; Kris, 2026-12-24):
+# the 10" tom (Tom 1), which the 8" plays too. The locked model file is read as it is.
+STEADY_IMAGE = {'tom1'}
+_steady_files = {}
+
+
+def model_file(key, model):
+    """The model file a drum is baked (and port-checked) from: its own, or for STEADY_IMAGE a steadied copy under the
+    same file name (the engine's per-model seeds go by the name)"""
+    path = os.path.join(ROOT, 'resources', 'models', model + '.json')
+    if key not in STEADY_IMAGE: return path
+    if key not in _steady_files:
+        import tempfile
+        from steady_image import steady
+        out = os.path.join(tempfile.mkdtemp(), model + '.json')
+        json.dump(steady(json.load(open(path))), open(out, 'w'))
+        _steady_files[key] = out
+    return _steady_files[key]
+
+
 def bake_drum(key, model, path=None):
-    path = path or os.path.join(ROOT, 'resources', 'models', model + '.json')
+    path = path or model_file(key, model)
     d = E.ModalDrum(path, restrike_damp=True, variation=False)
     m = d.m
     arts = m.get('articulations') or {'head': {'layers': m['layers']}}
