@@ -278,6 +278,9 @@ public:
     // it within 40 ms on its own; host test renders call it after setting turns)
     int lugCount(int d) const;
     float lugFundCents(int d) const;
+    // a snare's Wire Tension as the wires feel it: the knob, less kResoWire a turn of its snare-side head's lugs' mean
+    // (tighter, crisper; looser, looser); the knob alone with those lugs at 0. Audio thread.
+    double wireNow(size_t d) const;
     // drum d's top head lugs' turns as the views tint them (its own turns plus LUG DETUNE's pattern times its amount);
     // returns the lug count (0: no per-lug model). Message thread.
     int lugTurnsShown(int d, float* turns) const;
@@ -372,6 +375,7 @@ private:
         std::atomic<float>* velSens = nullptr;     // read at each strike
         std::atomic<float>* snares = nullptr;      // the Snares On/Off switch, read at each strike; null without one
         std::atomic<float>* wire = nullptr;        // Snare Wire Tension; null without snares
+        std::array<std::atomic<float>*, tympanis::lugs::kMaxLugs> resoLugs {};   // a snare's snare-side head's lug turns (wireNow)
         std::atomic<float>* hoops = nullptr;       // Snare Wood Hoops; the Snare only
         std::atomic<float>* heads = nullptr;       // Heads: STANDARD / CALFTONE; null on the gong drum and octobans
         std::atomic<float>* beaterType = nullptr;  // Beater: PLASTIC / FELT; the bass drums only

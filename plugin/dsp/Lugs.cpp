@@ -550,7 +550,7 @@ bool Model::build(const DrumData& d, int lugs, const DrumData* off)
         double E1 = 0, E2 = 0;
         for (const int k : g1) E1 += m->E[(size_t) k];
         for (const int k : g2) E2 += m->E[(size_t) k];
-        if (! g1.empty() && ! g2.empty() && E2 > 0)
+        if (! g1.empty() && ! g2.empty() && E2 > 0 && E2 / (E1 + E2) >= kPairShare)
         {
             m->pair = true;
             m->g1 = g1; m->g2 = g2;
@@ -690,19 +690,19 @@ std::unique_ptr<Tones> Model::solve(const double* top, const double* bottom, Inf
     int e01 = -1, e01s = -1;
     if (m.k01 >= 0 && ! tones[(size_t) m.k01].empty()) e01 = tones[(size_t) m.k01][0].g;
     if (m.kf >= 0 && ! tones[(size_t) m.kf].empty()) e01s = tones[(size_t) m.kf][0].g;
+    if (anyBottom && m.i01 >= 0)
+    {
+        // the bottom head's (0, 1) mode in the stress its lugs set up (a membrane of that mode alone)
+        double cb0;
+        std::vector<double> cbr, cbi;
+        m.field(epsB, cb0, cbr, cbi);
+        const double g = m.coupling(m.i01, m.i01, cb0, cbr, cbi, cq, sq);
+        sr = std::sqrt(std::max(1.0 + g, 1e-9));
+    }
     if (m.pair && e01 >= 0)
     {
         const double sb = w[(size_t) e01] / (2 * kPi * m.fams[(size_t) m.f01].ff);
         const double fb2 = m.fb * sb;
-        if (anyBottom)
-        {
-            // the bottom head's (0, 1) mode in the stress its lugs set up (a membrane of that mode alone)
-            double cb0;
-            std::vector<double> cbr, cbi;
-            m.field(epsB, cb0, cbr, cbi);
-            const double g = m.coupling(m.i01, m.i01, cb0, cbr, cbi, cq, sq);
-            sr = std::sqrt(std::max(1.0 + g, 1e-9));
-        }
         const double frr = m.fr * sr;
         const double mc2 = 0.5 * (fb2 + frr), half2 = std::sqrt(std::pow(0.5 * (frr - fb2), 2.0) + m.kap * m.kap);
         th2 = 0.5 * std::atan2(2 * m.kap, frr - fb2);
@@ -749,7 +749,7 @@ std::unique_ptr<Tones> Model::solve(const double* top, const double* bottom, Inf
                 expo[(size_t) e] = s;
             }
         }
-        if (anySlackB && m.pair)
+        if (anySlackB)
         {
             std::vector<double> Gu;
             m.unevenGram(slackB, Gu, m.i01);
@@ -776,6 +776,9 @@ std::unique_ptr<Tones> Model::solve(const double* top, const double* bottom, Inf
     for (const int k : m.g1) inG1[(size_t) k] = m.pair && e01 >= 0;
     for (const int k : m.g2) inG2[(size_t) k] = m.pair && e01 >= 0;
     const double eHi = gsat(expoHi), e01x = e01s >= 0 ? gsat(expo[(size_t) e01s]) : 0.0, eb = gsat(xb);
+    // no pair: the reso reaches the fundamental's tones by kResoShare (its pitch move in cents, its slack, its tight term)
+    const bool resoShared = ! (m.pair && e01 >= 0) && m.f01 >= 0;
+    const double resoRatio = resoShared ? std::pow(sr, kResoShare) : 1.0;
     const auto toneOf = [&](size_t k, const T& tn, double& ratio, double& dq) {
         const int fi = m.lab[k];
         const double d = m.D[k];
@@ -789,16 +792,19 @@ std::unique_ptr<Tones> Model::solve(const double* top, const double* bottom, Inf
             dn = 0;
             for (size_t f = 0; f < NF; ++f)
                 dn += comp[f * (size_t) B + (size_t) tn.g] * (f == (size_t) fi ? d : m.fams[f].dfam);
+            if (resoShared && fi == m.f01) ratio *= resoRatio;
         }
         if (x0 > 0)
         {
             const double ex = (inG1[k] || inG2[k]) ? e01x : (tn.g < 0 || fi < 0) ? eHi : gsat(expo[(size_t) tn.g]);
             dn *= 1 + ex;
             if (xb > 0 && (inG1[k] || inG2[k])) dn *= 1 + (inG1[k] ? std::pow(std::sin(th2), 2.0) : std::pow(std::cos(th2), 2.0)) * eb;
+            if (xb > 0 && resoShared && fi == m.f01) dn *= 1 + kResoShare * eb;
         }
         // the tight term: the top head's lugs on every tone, the bottom head's on the pair by its share
         dn *= 1 - gTight(tightT);
         if (tightB > 0 && m.pair && (inG1[k] || inG2[k])) dn *= 1 - (inG1[k] ? std::pow(std::sin(th2), 2.0) : std::pow(std::cos(th2), 2.0)) * gTight(tightB);
+        if (tightB > 0 && resoShared && fi == m.f01) dn *= 1 - kResoShare * gTight(tightB);
         dq = d > 0 ? dn / d : 1.0;
     };
     for (size_t k = 0; k < K; ++k)

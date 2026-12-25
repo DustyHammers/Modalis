@@ -37,6 +37,11 @@ constexpr double kSlackQuarter = 0.15, kSlackMax = 1.0;   // the slack term, as 
 // loss there), every tone's decay rate down by kTightMax (1 - exp(-T / kTightTurns)), T the head's lugs' mean turns
 // tighter (looser lugs count 0): 5 % more ring with every lug a turn up, 8 % at 2, 11 % at 4 (a little exaggerated)
 constexpr double kTightMax = 0.11, kTightTurns = 1.76;
+// the reso (bottom head; Kris, 2026-12-25): taken as the fundamental's coupled partner (the pair) only where the recording
+// has it, the fundamental's tones at about 1.05 x holding at least kPairShare of the two groups' energy (Tom 1 and Tom 3);
+// elsewhere (the snares, whose reso sits a third to a fifth up, and the other toms) its lugs move the fundamental's tones
+// by kResoShare of its own (0, 1) move (cents), and its slack and tight terms reach them by that share
+constexpr double kPairShare = 0.25, kResoShare = 0.2;
 constexpr double kStrikeAngle = 3.141592653589793;        // the stick toward 6 o'clock (lugs from 12, clockwise)
 constexpr double kAngleWander = 0.15;                      // each hit's angle wanders this much (rad, sd)
 constexpr double kDetuneMaxTurns = 4.0;                    // LUG DETUNE at 1: its pattern's largest lug this many turns

@@ -42,6 +42,9 @@ const std::vector<double> kCopperRangeT { 0.000, 0.042, 0.078, 0.110, 0.137, 0.1
 // way to the target (its long rings capped at the bake), the wires' noise split at the head's range (below 1 .. 3 kHz it gives way to
 // the target's as they loosen; the rattle above at the default's balance), each hit's level held at the default's (snareContact).
 constexpr double kSnareWireDefault = 0.15, kSnareRangeLooseDb = 7.0, kSnareRangeKept = 0.3;
+// a snare's snare-side head (Kris, 2026-12-25): Wire Tension as the wires feel it moves by this a turn of its lugs' mean
+// (tighter, toward the tight end; looser, toward the loose end): 2 turns slack moves the default 0.15 to 0.21
+constexpr double kResoWire = 0.03;
 constexpr double kSnareShareRho0 = 0.9, kSnareShareRho1 = 0.03, kSnareShareTau = 0.01, kSnareShareRhoB = 1.0;
 const std::vector<double> kSnareTightT0 { 0.000, 0.057, 0.108, 0.153, 0.193, 0.229, 0.259, 0.284, 0.305, 0.322, 0.335, 0.343, 0.348 };
 // The main Snare's Wire Tension crossfade (Kris, 2026-12-24): its levels, measured through the plugin
@@ -800,6 +803,20 @@ int TympanisProcessor::lugTurnsShown(int d, float* turns) const
 
 void TympanisProcessor::solveLugsNow() { lugSolvePass(); }
 
+// A snare's Wire Tension as the wires feel it (Kris, 2026-12-25): its snare-side head's lugs set how its wires respond,
+// tighter crisper and looser looser, as the knob does: the knob less kResoWire a turn of their mean, in 0 .. 1
+double TympanisProcessor::wireNow(size_t d) const
+{
+    const auto& p = drumParams[d];
+    if (p.wire == nullptr) return 0.0;
+    double sum = 0;
+    int n = 0;
+    for (const auto* r : p.resoLugs)
+        if (r != nullptr) { sum += r->load(); ++n; }
+    const double knob = p.wire->load();
+    return n > 0 && sum != 0.0 ? juce::jlimit(0.0, 1.0, knob - kResoWire * sum / n) : knob;
+}
+
 void TympanisProcessor::rebuildLugModels()
 {
     // the new kit's drums start as recorded: every slot's tones posted again for them
@@ -899,6 +916,8 @@ void TympanisProcessor::bindSlot(size_t d)
     p.velSens = drumSettings.raw(pid(d, "vel_sens"));
     p.snares = slots[d].engineOff >= 0 ? drumSettings.raw(pid(d, "snares")) : nullptr;
     p.wire = slots[d].engineOff >= 0 ? drumSettings.raw(pid(d, "wire_tension")) : nullptr;
+    for (int i = 0; i < tympanis::lugs::kMaxLugs; ++i)
+        p.resoLugs[(size_t) i] = p.wire != nullptr && i < lugCountOf(slots[d]) ? drumSettings.raw(pid(d, "lug_bottom_" + juce::String(i + 1))) : nullptr;
     p.hoops = drumSettings.raw(pid(d, "hoops"));   // null but on the Snare
     p.heads = hasHeadChoice(slots[d]) ? drumSettings.raw(pid(d, "heads")) : nullptr;
     p.beaterType = slots[d].strikePos ? nullptr : drumSettings.raw(pid(d, "beater"));
@@ -1644,7 +1663,7 @@ void TympanisProcessor::applyParameters()
         }
         // Snare Wire Tension: the wires-on models only (the wires-off ones have no wires on them)
         if (p.wire != nullptr)
-            if (const float v = p.wire->load(); changed(5, v))
+            if (const float v = (float) wireNow(d); changed(5, v))
             {
                 kit->drum(slots[d].engine).setWireTension(v);
             }
@@ -2147,13 +2166,14 @@ void TympanisProcessor::renderDrums(juce::AudioBuffer<float>& buffer, juce::Midi
                 // the main Snare's Wire Tension past the default (Kris, 2026-12-24: "morphing the main snare model wires on
                 // to wires off, for both head and rim"): the hit plays on both models, the wires-on one x cos (pi L / 2)
                 // and the wires-off one x sin (pi L / 2), L = (knob - default) / (1 - default); fully loose the wires-off Snare
-                if (! off && snareXfade(info) && dp.wire != nullptr && dp.wire->load() > (float) kSnareWireDefault)
+                const float wireV = dp.wire != nullptr ? (float) wireNow((size_t) rowsNow[r].drum) : 0.0f;
+                if (! off && snareXfade(info) && dp.wire != nullptr && wireV > (float) kSnareWireDefault)
                 {
-                    const double L = juce::jlimit(0.0, 1.0, ((double) dp.wire->load() - kSnareWireDefault) / (1.0 - kSnareWireDefault));
+                    const double L = juce::jlimit(0.0, 1.0, ((double) wireV - kSnareWireDefault) / (1.0 - kSnareWireDefault));
                     const double gOn = std::cos(0.5 * juce::MathConstants<double>::pi * L), gOff = std::sin(0.5 * juce::MathConstants<double>::pi * L);
                     // the levels (kXfHoldDb, kXfBoostDb): as loud as the default, the loose wires as loud as the head fully loose
                     const int ai = (int) rowsNow[r].art;
-                    const double hold = juce::Decibels::decibelsToGain(xfHoldDb(ai, v, dp.wire->load()), -200.0);
+                    const double hold = juce::Decibels::decibelsToGain(xfHoldDb(ai, v, wireV), -200.0);
                     const double wb = juce::Decibels::decibelsToGain(xfBoostDb(ai, v) * L, -200.0);
                     for (const auto& [eng, g] : { std::pair<int, double> { info.engine, gOn }, { info.engineOff, gOff } })
                     {
