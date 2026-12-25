@@ -2881,7 +2881,7 @@ void setHeads (DrumSpec& spec, bool calf, bool felt)
 
 void setLugTurns (DrumSpec& spec, const LugTurns& turns)
 {
-    spec.lugTurns = (spec.kind == Kind::tom || spec.kind == Kind::floor) ? turns : LugTurns {};
+    spec.lugTurns = (spec.kind == Kind::tom || spec.kind == Kind::floor || spec.kind == Kind::snare) ? turns : LugTurns {};
 }
 
 Framed frameDrum (int drum, Pt centre, double maxW, double maxH, double depthOffIn, Scale scale, bool woodHoops)

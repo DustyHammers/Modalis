@@ -335,7 +335,7 @@ private:
     {
         tympanis::lugs::Model model;
         std::string modelName;
-        int lugs = 0, engine = -1;
+        int lugs = 0, engine = -1, engineOff = -1;   // a snare's wires-off engine plays the same tones
         // its settings' values (taken at the kit's build: the solver reads nothing else of the slot)
         std::atomic<float>* detune = nullptr;
         std::array<std::atomic<float>*, tympanis::lugs::kMaxLugs> top {}, bottom {};

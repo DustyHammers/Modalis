@@ -210,6 +210,7 @@ struct Model::Impl
 {
     int N = 0, K = 0, B = 0;
     std::vector<double> F, A, D, E;   // the middle head layer (amplitudes as the model's, the bank scale taken out)
+    std::vector<double> Esel;         // the energy the extra tones are ranked by (build's off)
     double fmain = 0;
     struct Fam { int m = 0, n = 0; double j = 0, ff = 0, dfam = 0; std::vector<int> members, basis; };
     std::vector<Fam> fams;
@@ -384,7 +385,7 @@ Model& Model::operator=(Model&&) noexcept = default;
 bool Model::valid() const noexcept { return p != nullptr; }
 int Model::lugs() const noexcept { return p ? p->N : 0; }
 
-bool Model::build(const DrumData& d, int lugs)
+bool Model::build(const DrumData& d, int lugs, const DrumData* off)
 {
     p.reset();
     if (! d.hasArt(Art::Head) || lugs < 2 || lugs > kMaxLugs) return false;
@@ -399,6 +400,20 @@ bool Model::build(const DrumData& d, int lugs)
         for (size_t k = 0; k < K; ++k) m->A[k] = d.bankScale[k] > 0 ? L.amp[k] / d.bankScale[k] : L.amp[k];
     m->E.resize(K);
     for (size_t k = 0; k < K; ++k) m->E[k] = m->A[k] * m->A[k] / std::max(m->D[k], 0.5);
+    // the energy the extra tones are ranked by (the cap): with a snare's wires-off model on the same slots, each slot's
+    // larger of the two (its middle head layer too); else its own
+    m->Esel = m->E;
+    if (off != nullptr && off->hasArt(Art::Head))
+    {
+        const auto& OL = off->arts[(size_t) Art::Head];
+        const Layer& O = OL[OL.size() / 2];
+        if (O.amp.size() == K && O.decay.size() == K)
+            for (size_t k = 0; k < K; ++k)
+            {
+                const double a = off->bankScale.size() == K && off->bankScale[k] > 0 ? O.amp[k] / off->bankScale[k] : O.amp[k];
+                m->Esel[k] = std::max(m->Esel[k], a * a / std::max(O.decay[k], 0.5));
+            }
+    }
     {
         double best = -1;
         for (size_t k = 0; k < K; ++k)
@@ -655,7 +670,7 @@ std::unique_ptr<Tones> Model::solve(const double* top, const double* bottom, Inf
     {
         std::vector<std::pair<double, std::pair<size_t, size_t>>> extra;
         for (size_t k = 0; k < K; ++k)
-            for (size_t j = 1; j < tones[k].size(); ++j) extra.push_back({ m.E[k] * tones[k][j].mx, { k, j } });
+            for (size_t j = 1; j < tones[k].size(); ++j) extra.push_back({ m.Esel[k] * tones[k][j].mx, { k, j } });
         std::sort(extra.begin(), extra.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
         std::vector<std::vector<uint8_t>> keep(K);
         for (size_t k = 0; k < K; ++k) keep[k].assign(tones[k].size(), 1);

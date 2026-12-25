@@ -73,7 +73,9 @@ public:
     Model(Model&&) noexcept;
     Model& operator=(Model&&) noexcept;
     // From a drum's head layers (the middle one labels its slots) with `lugs` lugs a head. False: no model (no head).
-    bool build(const DrumData& d, int lugs);
+    // off: a snare's wires-off model on the same slots (or null): the extra tones are ranked by each slot's larger
+    // energy of the two, so a tone the wires-off model sounds more splits too
+    bool build(const DrumData& d, int lugs, const DrumData* off = nullptr);
     bool valid() const noexcept;
     int lugs() const noexcept;
     // The tones for these turns (lugs() each, top and bottom heads; may be fractions); null when every turn is 0.

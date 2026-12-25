@@ -452,6 +452,9 @@ int lugCountOf(const DrumInfo& d)
     if (t == "tom1" || t == "tom2" || t == "tom3" || t == "tom4" || t == "floor12" || t == "floor13" || t == "floor14") return 6;
     if (t == "tom5" || t == "tom6" || t == "tom15") return 8;
     if (t == "tom8") return 4;
+    // the snares (Kris, 2026-12-25): as drawn, the Snare, the Popcorn Snare and the piccolo 8, the copper 10
+    if (t == "snare1" || t == "snare4" || t == "snarepic") return 8;
+    if (t == "snarecu") return 10;
     return 0;
 }
 double lugShare(const char* key)
@@ -622,7 +625,7 @@ void TympanisProcessor::makeSlotSettings(size_t d)
         drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "lug_detune"), 1 }, name + " Lug Detune",
             juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.0f));
         // Per-lug tuning (Kris, 2026-12-25; docs/LUGS.md): each lug of the top and bottom heads, whole turns, 8 either way
-        // (+ tighter); the toms only. Saved with the session and the kit file, as every drum setting (not host parameters)
+        // (+ tighter); the toms and the snares. Saved with the session and the kit file, as every drum setting (not host parameters)
         if (const int n = lugCountOf(slots[d]); n > 0)
             for (const char* head : { "top", "bottom" })
                 for (int i = 1; i <= n; ++i)
@@ -812,6 +815,7 @@ void TympanisProcessor::rebuildLugModels()
         const DrumInfo* type = slotActive[d] ? findDrumType(typeKey(slots[d])) : nullptr;
         const int model = type != nullptr ? type->engine : -1;
         L.engine = slots[d].engine;
+        L.engineOff = slots[d].engineOff;
         if (n <= 0 || model < 0 || kitData == nullptr || (size_t) model >= kitData->drums.size())
         {
             L.model = lugs::Model {};
@@ -827,7 +831,10 @@ void TympanisProcessor::rebuildLugModels()
         }
         const DrumData& dd = kitData->drums[(size_t) model];
         if (L.lugs == n && L.modelName == dd.model && L.model.valid()) continue;   // the same model: kept
-        L.model.build(dd, n);
+        // a snare's wires-off model shares its slots (and its tones: both play them), its energies ranking the extra tones
+        const int offModel = type->engineOff;
+        const DrumData* off = offModel >= 0 && (size_t) offModel < kitData->drums.size() ? &kitData->drums[(size_t) offModel] : nullptr;
+        L.model.build(dd, n, off);
         L.lugs = L.model.valid() ? n : 0;
         L.modelName = dd.model;
     }
@@ -866,10 +873,12 @@ void TympanisProcessor::lugSolvePass()
             if (tones != nullptr) L.keep.push_back(std::move(tones));
         }
         // the tones no longer needed: neither posted nor what the drum plays
+        // (a snare's wires-off model plays them too: kept while either drum does)
         const auto* applied = kit->drum(L.engine).lugTonesApplied();
+        const auto* appliedOff = L.engineOff >= 0 ? kit->drum(L.engineOff).lugTonesApplied() : nullptr;
         const auto* posted = L.post.load();
         L.keep.erase(std::remove_if(L.keep.begin(), L.keep.end(),
-                                    [&](const std::unique_ptr<lugs::Tones>& t) { return t.get() != applied && t.get() != posted; }),
+                                    [&](const std::unique_ptr<lugs::Tones>& t) { return t.get() != applied && t.get() != appliedOff && t.get() != posted; }),
                      L.keep.end());
     }
 }
@@ -1568,7 +1577,7 @@ void TympanisProcessor::applyParameters()
         }
         if (const float v = p.lug->load(); changed(1, v))
         {
-            // a tom with a lug model: LUG DETUNE turns its lugs (lugSolvePass), the old splits off
+            // a drum with a lug model (the toms, the snares): LUG DETUNE turns its lugs (lugSolvePass), the old splits off
             const double u = lugSlots[d].lugs > 0 ? 0.0 : v * lugShare(std::string(typeKey(slots[d])).c_str());
             each([&](Drum& dr) {
                 dr.setLugDetune(kLugDetuneScale * u);

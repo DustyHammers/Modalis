@@ -3,7 +3,7 @@ prototype (perlug.py), so the two agree:
   - kQT: the calibration (perlug.calibrate: one lug on a 10-lug head opens the (1,1) pair by 2 %);
   - kZeros: the ideal membrane's modes (m, n, j_mn) up to 12.5 x the fundamental, by frequency (perlug.table);
   - kPatterns: LUG DETUNE's random lug turns per model and lug count, top and bottom (perlug.random_turns at 1 turn),
-    for the toms' models (numpy's generator, so the plugin plays the patterns the prototype rendered).
+    for the toms' and the snares' models (numpy's generator, so the plugin plays the patterns the prototype rendered).
 Usage, from the repo root: python3 tools/fit/lugs/make_tables.py"""
 import os, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
@@ -15,6 +15,10 @@ ROOT = os.path.join(HERE, '..', '..', '..')
 MODELS = [('TOM_970_Tom10in', 6), ('TOM_970_Tom10in', 4), ('TOM_971_Tom12in', 6), ('TOM_972_Tom13in', 6),
           ('TOM_973_Tom14in', 6), ('TOM_974_Tom15in', 8), ('TOM_975_Floor16in', 8), ('TOM_976_Floor18in', 8)]
 MODELS += [(m + '_monotuned', n) for m, n in MODELS]
+# the snares' wires-on models (their wires-off models share their tones and the patterns; Kris, 2026-12-25), the lug
+# counts they're drawn with: the Snare (its shared bank), the Popcorn Snare and the piccolo 8, the copper 10
+MODELS += [('SNRE_993_Main_on_shared', 8), ('SNRE_725_SPsnare4_shared', 8), ('SNRE_724_SPsnare3_shared', 8),
+           ('SNRE_960_Copper14x7', 10)]
 
 
 def main():
