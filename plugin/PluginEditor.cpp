@@ -348,7 +348,23 @@ public:
         return (float) strikeValue();
     }
     juce::Point<float> dotPoint() const { return centre().translated (0.0f, -dotR() * kR); }
-    juce::Point<float> handlePoint() const { return centre().translated (0.0f, -juce::jmin (1.0f, ringOuter()) * kR); }
+    enum class Drag { none, strike, variation };
+    // Hit Variation's handle: on its ring's outer edge at 9 o'clock, off the dot's line (Kris, 2026-12-25: above the dot the
+    // two overlapped at low variation and one could not be reached), and at least 18 units from the dot (the dot near the
+    // centre: a little out from the ring's edge)
+    float handleRadius() const
+    {
+        const float b = dotR() * kR;
+        return juce::jmax (juce::jmin (1.0f, ringOuter()) * kR, std::sqrt (juce::jmax (0.0f, 18.0f * 18.0f - b * b)));
+    }
+    juce::Point<float> handlePoint() const { return centre().translated (-handleRadius(), 0.0f); }
+    // which a press at p takes: the handle or the dot, the nearer when both are in reach; elsewhere on the head the dot
+    Drag dragAt (juce::Point<float> p) const
+    {
+        if (kick || varSlider == nullptr) return Drag::strike;
+        const float dh = p.getDistanceFrom (handlePoint()), dd = p.getDistanceFrom (dotPoint());
+        return dh <= 9.0f && (dd > 10.0f || dh < dd) ? Drag::variation : Drag::strike;
+    }
     float ringOuter() const { return dotR() + kVarShown * (float) variationValue(); }
     float ringInner() const { return juce::jmax (0.0f, dotR() - kVarShown * (float) variationValue()); }
 
@@ -436,24 +452,25 @@ public:
     bool hitTest (int x, int y) override
     {
         const auto p = juce::Point<float> ((float) x, (float) y);
-        return p.getDistanceFrom (centre()) <= kR + 16.0f || (! kick && p.getDistanceFrom (handlePoint()) <= 9.0f);
+        return p.getDistanceFrom (centre()) <= kR + 16.0f || dragAt (p) == Drag::variation;
     }
 
     void mouseDown (const juce::MouseEvent& e) override
     {
         const auto p = e.position;
-        dragging = (! kick && varSlider != nullptr && p.getDistanceFrom (handlePoint()) <= 9.0f) ? Drag::variation : Drag::strike;
+        dragging = dragAt (p);
         auto* s = dragging == Drag::variation ? varSlider : strikeSlider;
         if (s == nullptr) { dragging = Drag::none; return; }
         gesture.emplace (*s);
-        if (dragging == Drag::strike) setFromY (p.y);
+        varFrom = (float) variationValue(); varPressR = p.getDistanceFrom (centre()) / kR;
+        if (dragging == Drag::strike) setFrom (p);
         repaint();
     }
-    void mouseDrag (const juce::MouseEvent& e) override { setFromY (e.position.y); }
+    void mouseDrag (const juce::MouseEvent& e) override { setFrom (e.position); }
     void mouseUp (const juce::MouseEvent&) override { gesture.reset(); dragging = Drag::none; repaint(); }
     void mouseDoubleClick (const juce::MouseEvent& e) override
     {
-        auto* s = (! kick && e.position.getDistanceFrom (handlePoint()) <= 9.0f) ? varSlider : strikeSlider;
+        auto* s = dragAt (e.position) == Drag::variation ? varSlider : strikeSlider;
         if (s != nullptr && s->isDoubleClickReturnEnabled())
         {
             juce::Slider::ScopedDragNotification n (*s);
@@ -466,7 +483,7 @@ public:
     void dragForTest (bool variation, float toR)
     {
         const auto from = variation ? handlePoint() : dotPoint();
-        mouseDownAt (from); setFromY (centre().y - toR * kR); gesture.reset(); dragging = Drag::none;
+        mouseDownAt (from); setFrom (centre().translated (0.0f, -toR * kR)); gesture.reset(); dragging = Drag::none;
     }
     int flashesShown() const
     {
@@ -475,22 +492,26 @@ public:
     }
 
 private:
-    enum class Drag { none, strike, variation };
     struct Hit { float rpos, angle; double t; };
 
     void mouseDownAt (juce::Point<float> p)
     {
-        dragging = (! kick && varSlider != nullptr && p.getDistanceFrom (handlePoint()) <= 9.0f) ? Drag::variation : Drag::strike;
+        dragging = dragAt (p);
         if (auto* s = dragging == Drag::variation ? varSlider : strikeSlider) gesture.emplace (*s);
+        varFrom = (float) variationValue(); varPressR = p.getDistanceFrom (centre()) / kR;
     }
 
-    void setFromY (float y)
+    // the dot from the height above the centre; Hit Variation's ring by how far the press moves out from the centre or in
+    // (its handle at 9 o'clock: dragged out, wider; by the move, so a handle held clear of the dot does not jump)
+    void setFrom (juce::Point<float> p)
     {
-        const float r = (centre().y - y) / kR;            // a fraction of the radius above the centre
         if (dragging == Drag::strike && strikeSlider != nullptr)
+        {
+            const float r = (centre().y - p.y) / kR;      // a fraction of the radius above the centre
             strikeSlider->setValue (kick ? r * 0.5 * sizeIn - 4.6 : (double) r, juce::sendNotificationSync);
+        }
         else if (dragging == Drag::variation && varSlider != nullptr)
-            varSlider->setValue ((r - dotR()) / kVarShown, juce::sendNotificationSync);
+            varSlider->setValue (varFrom + (p.getDistanceFrom (centre()) / kR - varPressR) / kVarShown, juce::sendNotificationSync);
         repaint();
     }
 
@@ -513,6 +534,7 @@ private:
     juce::Slider* strikeSlider = nullptr;
     juce::Slider* varSlider = nullptr;
     Drag dragging = Drag::none;
+    float varFrom = 0, varPressR = 0;   // Hit Variation and the press's distance from the centre when its handle was taken
     std::optional<juce::Slider::ScopedDragNotification> gesture;
     std::vector<Hit> hits;
 };
@@ -2993,6 +3015,11 @@ void Content::showPage (int pg, bool repaintAll)
     resetAllButton->setVisible (rowsP);
     if (repaintAll)
         repaint();
+}
+
+int Content::headPressForTest (bool atHandle) const
+{
+    return headControl->dragAt (atHandle ? headControl->handlePoint() : headControl->dotPoint()) == HeadControl::Drag::variation ? 1 : 0;
 }
 
 juce::Component* Content::velocityMapWindowForTest() const

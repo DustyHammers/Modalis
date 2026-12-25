@@ -219,6 +219,23 @@ int main (int argc, char** argv)
             juce::PNGImageFormat().writeImageToStream (f.image, os);
             std::printf ("%s at %.1f, %.1f (%.0f x %.0f) about the head's centre\n", name.toRawUTF8(), f.area.getX(), f.area.getY(), f.area.getWidth(), f.area.getHeight());
         }
+        // STRIKE POSITION's two handles close together (Kris, 2026-12-25): Hit Variation's at 9 o'clock, a press on each takes it
+        {
+            auto set = [&processor] (const char* id, float v) { if (auto* prm = processor.parameter (id)) prm->setValueNotifyingHost (prm->convertTo0to1 (v)); };
+            for (const auto& sv : { std::pair<float, float> { 0.3f, 0.1f }, std::pair<float, float> { 0.0f, 0.05f }, std::pair<float, float> { 0.6f, 0.6f } })
+            {
+                set ("tom3_strike_pos", sv.first); set ("tom3_hit_variation", sv.second);
+                auto e = open (Content::drumPage, drumOf ("tom3"));
+                const bool dotOk = e->content().headPressForTest (false) == 0;
+                const bool handleOk = e->content().headPressForTest (true) == 1;
+                std::cout << "STRIKE POSITION " << sv.first << ", HIT VARIATION " << sv.second << ": dot takes its press " << (dotOk ? "yes" : "NO")
+                          << ", handle takes its press " << (handleOk ? "yes" : "NO") << "\n";
+                if (! dotOk || ! handleOk) failed = true;
+                save2x (*e, dir.getChildFile ("heads-strike-" + juce::String (juce::roundToInt (sv.first * 100)) + "-" + juce::String (juce::roundToInt (sv.second * 100)) + "-2x.png"));
+            }
+            set ("tom3_strike_pos", processor.parameter ("tom3_strike_pos")->convertFrom0to1 (processor.parameter ("tom3_strike_pos")->getDefaultValue()));
+            set ("tom3_hit_variation", processor.parameter ("tom3_hit_variation")->convertFrom0to1 (processor.parameter ("tom3_hit_variation")->getDefaultValue()));
+        }
         // the lugs' tint (mockup LUGTINT B): Tom 3 as the LUGS page's shot on the DRUM page, every tom at LUG DETUNE 1 on the KIT page
         {
             auto set = [&processor] (const char* id, float v) { if (auto* prm = processor.parameter (id)) prm->setValueNotifyingHost (prm->convertTo0to1 (v)); };

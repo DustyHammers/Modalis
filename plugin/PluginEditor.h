@@ -206,6 +206,8 @@ private:
     void placeHeadControl();
 public:
     HeadControl& headControlForTest() { return *headControl; }
+    // STRIKE POSITION: what a press on the dot (false) or Hit Variation's handle (true) takes: 0 the dot, 1 the handle
+    int headPressForTest (bool atHandle) const;
     void setLugsOpenForTest (bool open) { setLugsOpen (open); }
 private:
     static constexpr int kMaxRows = 3;
