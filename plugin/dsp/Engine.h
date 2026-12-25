@@ -417,6 +417,7 @@ private:
     void computePoles(bool all, double gam);
     void renderBank(double* out, int n);
     void renderNoise(double* out, int n);
+    void renderNoiseRun(double* out, int n, const double* fade, bool first);   // fade: the felt's, or nullptr
     void renderTransients(double* out, int n);
     void renderPulses(double* out, int n);
     void renderBursts(double* out, int n);
@@ -511,6 +512,12 @@ private:
     std::vector<BandPass> bp_;
     NoiseBank noise_;
     std::vector<double> bnorm_, env_, nd_, bandfc_, bmul_, effEnv_, effR_;
+    // The felt beater's noise fade (2026-12-24): at a felt hit on noise already running, each band's new level
+    // (nAdd_) comes in along the contact force's running sum (nFade_, 0 to 1 over the contact) and the restrike's
+    // drop of the old noise (nEm_) along the same curve, instead of in one sample; env_ holds the whole level
+    std::vector<double> nAdd_, nAddEff_, nFade_, nOldW_;
+    int nFadeLeft_ = 0, nFadePos_ = 0;
+    double nEm_ = 1.0;
     bool noiseActive_ = false;
     Noise vrng_ { 1 };
 

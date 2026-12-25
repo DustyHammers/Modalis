@@ -220,6 +220,13 @@ public:
     {
         for (auto* v : { &z1a_, &z2a_, &z1b_, &z2b_ }) std::fill(v->begin(), v->end(), 0.0);
     }
+    // every band's filter at rest (never run since it was sized or reset): its noise builds up from nothing
+    bool atRest() const
+    {
+        for (const auto* v : { &z1a_, &z2a_, &z1b_, &z2b_ })
+            for (const double z : *v) if (z > 0.0 || z < 0.0) return false;
+        return true;
+    }
 
     // Exponentially decaying band levels: out[i] += sum_j y_j * gain_j * env_j; env_j *= r_j each sample.
     void processDecay(double* out, int n, double* env, const double* r, const double* mixA = nullptr, const double* mixB = nullptr)

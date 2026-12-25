@@ -3898,6 +3898,42 @@ int runChecks()
             check(h1 - h0 < -3 && s1 - s0 < h1 - h0, "Felt beater: the kick's attack above 1 kHz darker (v110 " + juce::String(h1 - h0, 1)
                                                         + " dB, v40 " + juce::String(s1 - s0, 1) + " dB)");
         }
+        // the felt beater on noise still running (2026-12-24, Kick 3 and 4's click): a hit at 100 one second after one at
+        // 127 starts as cleanly as the same hit alone, its first 4 ms' largest second difference against its peak within
+        // 3 dB (before the noise fade: 24-31 dB more, the noise bands stepping in mid-swing)
+        {
+            const auto rough = [](const char* type, bool first) {
+                Host w(44100, 256);
+                const int dc = w.p->addDrum(type);
+                const juce::String k = juce::String(w.p->drumInfo(dc).key);
+                int row = -1;
+                for (size_t r2 = 0; r2 < w.p->rows().size(); ++r2)
+                    if (w.p->rows()[r2].drum == dc && w.p->rows()[r2].art == tympanis::Art::Head) row = (int) r2;
+                w.set("snare_buzz", 0.0f);
+                w.set((k + "_beater").toRawUTF8(), 1.0f);
+                const int note = w.p->getRowNote(row);
+                const int64_t at = 100 + 44100;
+                std::vector<std::tuple<int64_t, int, int>> ev;
+                if (first) ev.emplace_back((int64_t) 100, note, 127);
+                ev.emplace_back(at, note, 100);
+                const auto y = w.play(ev, at + 8820, 256);
+                double pk = 1e-12, dd = 1e-12;
+                for (size_t i = (size_t) at; i < y.size(); ++i) pk = std::max(pk, (double) std::fabs(y[i]));
+                for (size_t i = (size_t) at; i < (size_t) at + 176 && i < y.size(); ++i)
+                    dd = std::max(dd, std::fabs((double) y[i] - 2.0 * y[i - 1] + y[i - 2]));
+                return 20 * std::log10(dd / pk);
+            };
+            juce::String vals;
+            bool ok = true;
+            for (const char* t : { "kick3", "kick4" })
+            {
+                const double after = rough(t, true), alone = rough(t, false);
+                ok = ok && after - alone < 3.0;
+                vals << t << " " << juce::String(after, 1) << " / " << juce::String(alone, 1) << "  ";
+            }
+            check(ok, "Felt beater: a hit on an earlier hit's noise starts as cleanly as the hit alone (first 4 ms' roughness, after a hit / alone: "
+                          + vals.trim() + " dB)");
+        }
         // switched while a drum rings: no step (the change waits for the next hit)
         {
             Host hh(44100, 256);

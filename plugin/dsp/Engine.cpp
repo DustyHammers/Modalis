@@ -69,6 +69,7 @@ void Drum::init(const DrumData* data, const KitData* kit, bool restrikeDamp, boo
     bp_.assign(nb, BandPass {});
     bnorm_.assign(nb, 0); env_.assign(nb, 0); nd_.assign(nb, 0); bandfc_.assign(nb, 0); bmul_.assign(nb, 1);
     effEnv_.assign(nb, 0); effR_.assign(nb, 0);
+    nAdd_.assign(nb, 0); nAddEff_.assign(nb, 0);
     env2_.assign(nb, 0); nd2_.assign(nb, 0); eff2_.assign(nb, 0); effR2_.assign(nb, 0);
     noiseSeed_ = 7 + crc32(d_->model) + salt + chanSeed;
     noise_.resize((int) nb, noiseSeed_);
@@ -158,6 +159,7 @@ void Drum::prepare(double sampleRate)
     // past 80 ms
     contactF_.assign((size_t) (0.025 * sr_) + 2, 0.0);
     contactB_.assign(contactF_.size() + 1, 0.0);
+    nFade_.assign(contactF_.size(), 0.0); nOldW_.assign(contactF_.size(), 1.0);   // the felt's noise fade, over the contact
     {
         int L = 1;
         while (L < (int) (0.08 * sr_)) L <<= 1;
@@ -674,6 +676,9 @@ void Drum::strike(double vel, Art art)
         r_->twinActive_ = twinActive_;   // noise layer and contact modes follows it, as L's does
         r_->strike(vel, art);
     }
+    nFadeLeft_ = 0;   // a felt hit's noise fade still running ends here (env_ holds the whole level)
+    nEm_ = 1.0;
+    std::fill(nAdd_.begin(), nAdd_.end(), 0.0);
     useArt(art);
     art = art_;
     const std::vector<Layer>& L = *L_;
@@ -713,6 +718,7 @@ void Drum::strike(double vel, Art art)
         rmLeft_ = rmTot_;
         const double em = 0.5 + 0.5 * (1 - 0.5 * vel);        // wires re-seat under the new hit
         for (auto& e : env_) e *= em;
+        nEm_ = em;   // faded along the felt's contact (renderNoiseRun) when the noise fades in
         // the previous hits' short contact modes are loaded by the stick too
         const double v = 0.4 + 0.6 * vel;
         for (int t = 0; t < nTr_; ++t)
@@ -788,6 +794,9 @@ void Drum::strike(double vel, Art art)
         else nC = contactPulse(m, v0, kFeltK, kFeltP, kFeltLambda, 0, 0, 0);
     }
     const bool driven = nC > 0;
+    // the felt beater on noise already running (the band filters swinging since an earlier hit): its noise fades in
+    // over the contact (from rest, the filters build it up themselves, and the hit plays as before)
+    const bool feltFade = driven && feltOn && extG_ == nullptr && ! noise_.atRest();
     const double dtC = 1 / sr_;
     const int Lmask = oneShot_.empty() ? 0 : (int) oneShot_.size() - 1;
     // a mode of per-sample pole p under the contact's force: contactB_[j] = B(j - 1), B(n) = sum over
@@ -1124,7 +1133,11 @@ void Drum::strike(double vel, Art art)
             woodN = std::sqrt(share * wt.noiseA * wt.noiseA + (1 - share));
             woodND = share * wt.noiseD + (1 - share);
         }
-        env_[j] += gain * woodN * (stay_ ? wiresGain_ : 1.0) * pk * noiseMix_ * lL * snEff * (art == Art::Rim ? rimRing_ : 1.0);   // the wires follow the harder-driven head
+        {
+            const double addN = gain * woodN * (stay_ ? wiresGain_ : 1.0) * pk * noiseMix_ * lL * snEff * (art == Art::Rim ? rimRing_ : 1.0);   // the wires follow the harder-driven head
+            env_[j] += addN;
+            if (feltFade) nAdd_[j] = addN;   // the felt's noise fades in with its contact
+        }
         // CALFTONE: the head's noise rings as its tones; with the wires on, the wires' noise by the head's wires law
         // (HeadTone::wiresHi, wiresExp; 0 on the toms and bass drums, which have no wires)
         const bool wiresOn = wc_ != nullptr || calfSplit_;
@@ -1137,6 +1150,14 @@ void Drum::strike(double vel, Art art)
             env2_[j] += gain * pt * noiseMix_ * snEff * (art == Art::Rim ? rimRing_ : 1.0);
             nd2_[j] = ((1 - fr) * offA->noiseDecay[j] + fr * offB->noiseDecay[j]) / wireSus_;
         }
+    }
+    if (feltFade)   // the fade's curve: the contact force's running sum, 0 to 1 over the contact
+    {
+        double tot = 0;
+        for (int c = 0; c < nC; ++c) tot += contactF_[(size_t) c];
+        double run = 0;
+        for (int c = 0; c < nC; ++c) { run += contactF_[(size_t) c]; nFade_[(size_t) c] = tot > 0 ? run / tot : 1.0; }
+        nFadeLeft_ = nC; nFadePos_ = 0;
     }
     noiseActive_ = true;
     shT_ = 0;   // the noise share's time (setNoiseShare)
@@ -1673,6 +1694,20 @@ void Drum::renderBank2(double* outL, double* outR, int n)
 
 void Drum::renderNoise(double* out, int n)
 {
+    if (nFadeLeft_ > 0)   // a felt hit's noise fading in over its contact, then the rest of the block as before
+    {
+        const int m = std::min(n, nFadeLeft_);
+        renderNoiseRun(out, m, nFade_.data() + nFadePos_, true);
+        nFadePos_ += m; nFadeLeft_ -= m;
+        if (nFadeLeft_ == 0) std::fill(nAdd_.begin(), nAdd_.end(), 0.0);
+        if (n > m) renderNoiseRun(out + m, n - m, nullptr, false);
+        return;
+    }
+    renderNoiseRun(out, n, nullptr, true);
+}
+
+void Drum::renderNoiseRun(double* out, int n, const double* fade, bool first)
+{
     // bands below 1e-7 are off (as the prototype); the rest run side by side
     bool any = false;
     const size_t nb = env_.size();
@@ -1697,7 +1732,7 @@ void Drum::renderNoise(double* out, int n)
     if (! any) { shT_ += n; return; }
     // the noise share (setNoiseShare): R's white noise sqrt(rho) L's + sqrt(1 - rho) its own; L hands R its streams
     // as they stand before this block (R renders after L), so R's partner noise is the very noise L makes in it
-    if (r_ && r_->share_) r_->noise_.takePartner(noise_);
+    if (first && r_ && r_->share_) r_->noise_.takePartner(noise_);
     const double* mA = nullptr; const double* mB = nullptr;
     if (share_ && noise_.hasPartner())
     {
@@ -1710,6 +1745,24 @@ void Drum::renderNoise(double* out, int n)
         mA = mixA_.data(); mB = mixB_.data();
     }
     shT_ += n;
+    if (fade != nullptr && ! two && ! noiseless_)
+    {
+        // the felt's noise fade: each band's old level (its restrike drop nEm_ faded in) and the hit's new level
+        // (x the fade), both decaying as the band; n is within the contact (nFade_'s length)
+        for (size_t j = 0; j < nb; ++j)
+        {
+            const double a = effEnv_[j] > 0 ? std::min(nAdd_[j], effEnv_[j]) : 0.0;
+            nAddEff_[j] = a; effEnv_[j] -= a;
+        }
+        for (int i = 0; i < n; ++i) nOldW_[(size_t) i] = (1 - (1 - nEm_) * fade[i]) / nEm_;
+        noise_.processDecay2(out, n, effEnv_.data(), effR_.data(), nOldW_.data(), nAddEff_.data(), effR_.data(), fade, mA, mB);
+        for (size_t j = 0; j < nb; ++j)
+        {
+            if (env_[j] >= 1e-7) env_[j] = effEnv_[j] + nAddEff_[j];
+            nAdd_[j] = nAddEff_[j];
+        }
+        return;
+    }
     if (noiseless_)
         for (size_t j = 0; j < nb; ++j) { effEnv_[j] *= std::pow(effR_[j], n); if (two) eff2_[j] *= std::pow(effR2_[j], n); }
     else if (two && split_ && spGa_.size() == nb)
