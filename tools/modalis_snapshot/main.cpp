@@ -173,6 +173,20 @@ int main (int argc, char** argv)
         }
         { auto e = open (Content::tuningPage, drumOf ("snare1")); save (*e, dir.getChildFile ("heads-tuning-snare1.png")); }
         { auto e = open (Content::tuningPage, drumOf ("tom3")); save (*e, dir.getChildFile ("tuning-tom3.png")); }
+        // the LUGS page (docs/LUGS.md), Tom 3's 5 o'clock lug 2 turns down and its 11 o'clock 1 up
+        {
+            for (const auto& [id, v] : { std::pair<const char*, float> { "tom3_lug_top_3", -2.0f }, { "tom3_lug_top_6", 1.0f } })
+                if (auto* prm = processor.parameter (id)) prm->setValueNotifyingHost (prm->convertTo0to1 (v));
+            processor.solveLugsNow();
+            auto e = open (Content::tuningPage, drumOf ("tom3"));
+            e->content().setLugsOpenForTest (true);
+            save (*e, dir.getChildFile ("heads-lugs-page.png"));
+            save2x (*e, dir.getChildFile ("heads-lugs-page-2x.png"));
+            e->content().setLugsOpenForTest (false);
+            for (const char* id : { "tom3_lug_top_3", "tom3_lug_top_6" })
+                if (auto* prm = processor.parameter (id)) prm->setValueNotifyingHost (prm->getDefaultValue());
+            processor.solveLugsNow();
+        }
         // Tom 3 straight on for the LUGS mockups (head radius 150 and 250), its light as alpha
         for (const int radius : { 150, 250 })
         {

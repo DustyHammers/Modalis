@@ -35,6 +35,7 @@ class MiniSwitch;
 class FinishButton;
 class PresetBox;
 class VelocityMapWindow;
+class LugsPage;
 class CymbalTab;
 class PoseBox;
 struct EditTarget;
@@ -205,6 +206,7 @@ private:
     void placeHeadControl();
 public:
     HeadControl& headControlForTest() { return *headControl; }
+    void setLugsOpenForTest (bool open) { setLugsOpen (open); }
 private:
     static constexpr int kMaxRows = 3;
     std::array<std::unique_ptr<NoteBox>, kMaxRows> noteBoxes;
@@ -213,6 +215,12 @@ private:
     std::unique_ptr<FooterButton> tuneButton, velMapButton;
     std::unique_ptr<VelocityMapWindow> velMapWindow;
     bool velMapOpen = false;
+    // the LUGS page (docs/LUGS.md): LUGS  > at the end of the TUNING page's LUG DETUNE row (the toms), the page in the
+    // rows' place while open
+    std::unique_ptr<FooterButton> lugsButton;
+    std::unique_ptr<LugsPage> lugsPage;
+    bool lugsOpen = false;
+    void setLugsOpen (bool open);
 
     // SETTINGS page: the two finishes, each a box with Tom 3 drawn in it; a click chooses
     int finish = 0;

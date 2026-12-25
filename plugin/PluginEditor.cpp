@@ -1512,6 +1512,275 @@ private:
 };
 
 // =====================================================================================
+// The LUGS page (Kris, 2026-12-25, mockup LUGS_page_A; docs/LUGS.md): each lug of a tom's top and bottom heads turned on
+// its own, in whole turns, 8 either way (+ tighter). It takes the TUNING page's whole area (440, 100, 1060 x 840) while it
+// is open, opened by LUGS  > at the end of the LUG DETUNE row; the X in its bar goes back to the rows. The drum straight
+// on as every page draws it (FaceOn.*: its own hoop, lugs and head grid), the head shaded where it is tighter (bronze)
+// or slacker (slate) than even (a sketch: a lobe in from each turned lug), each lug's turns outside its ear: the
+// selected one bronze with its arrows (a turn a step); drag a number up or down; double-click it: 0. TOP HEAD / BOTTOM
+// HEAD; EVEN: the head shown back to even; PITCH FROM LUGS: the fundamental's move (TympanisProcessor::lugFundCents).
+class LugsPage final : public juce::Component, private juce::Timer
+{
+public:
+    LugsPage (const Assets& a, TympanisProcessor& p) : assets (a), processor (p) { startTimerHz (15); }
+    ~LugsPage() override { stopTimer(); }
+    std::function<void()> onClose;
+    void setDrum (int d)
+    {
+        drum = d;
+        lugs = processor.lugCount (d);
+        sel = juce::jlimit (0, juce::jmax (0, lugs - 1), sel);
+        face = {};
+        shadeKey.clear();
+        repaint();
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        if (drum < 0 || lugs <= 0)
+            return;
+        const auto key = juce::String (processor.drumInfo (drum).key);
+        // the bar, as the TUNING page's drum band: the drum and LUGS, EVEN and the X
+        g.setColour (palette::popup);
+        g.fillRect (0, 0, getWidth(), 34);
+        g.setColour (palette::bronze);
+        g.fillRect (0, 33, getWidth(), 2);
+        drawAt (g, assets.font (kHeaderSize, 3.3f), juce::String (processor.drumInfo (drum).name).toUpperCase() + juce::String::fromUTF8 ("   \xc2\xb7   LUGS"),
+                18.0f, 10.0f, palette::label);
+        drawBoxOutline (g, kEven, palette::bronze);
+        drawValue (g, assets.font (11.0f, 1.6f), "EVEN", kEven.toFloat(), palette::label);
+        g.setColour (palette::label);
+        g.drawLine (1014.0f, 10.0f, 1028.0f, 24.0f, 1.6f);
+        g.drawLine (1028.0f, 10.0f, 1014.0f, 24.0f, 1.6f);
+        // TOP HEAD / BOTTOM HEAD
+        const auto tabFont = assets.font (kRowSize - 2.1f, 2.4f);
+        for (int t = 0; t < 2; ++t)
+        {
+            const juce::String name (t == 0 ? "TOP HEAD" : "BOTTOM HEAD");
+            const float x = t == 0 ? 19.0f : 155.0f;
+            drawAt (g, tabFont, name, x, 68.0f, (t == 1) == bottom ? palette::label : palette::secondary);
+            if ((t == 1) == bottom)
+            {
+                g.setColour (palette::bronze);
+                g.fillRect (x, 88.0f, inkBounds (tabFont, name).getWidth(), 2.0f);
+            }
+        }
+        drawAt (g, assets.font (11.0f, 1.8f), "LUG TURNS", 1040.0f, 70.0f, palette::secondary, Anchor::right);
+        // the head: its shading, then the drum straight on
+        const float ppu = g.getInternalContext().getPhysicalPixelScaleFactor();
+        paintShade (g, ppu);
+        const bool wood = rawOn (key + "_hoops"), calf = rawOn (key + "_heads");
+        if (face.drum != drum || std::abs (face.pixelsPerUnit - ppu) > 1e-3f || face.woodHoops != wood || face.calf != calf)
+            face = drawFaceOn (drum, kR, ppu, wood, calf);
+        g.setOpacity (1.0f);
+        g.drawImage (face.image, face.area.translated (kCx, kCy));
+        // the stick, toward 6 o'clock
+        {
+            const auto st = at (6.0f, 0.35f * kR);
+            g.setColour (palette::bronze.withAlpha (0.95f));
+            g.drawEllipse (st.x - 7.0f, st.y - 7.0f, 14.0f, 14.0f, 1.6f);
+            g.fillEllipse (st.x - 2.0f, st.y - 2.0f, 4.0f, 4.0f);
+            drawAt (g, assets.font (11.0f, 2.0f), "STICK", st.x, st.y + 18.0f, palette::secondary, Anchor::centre);
+        }
+        // the selected lug's ear ringed, every lug's turns outside it
+        {
+            const auto e = at (clock (sel), kR + earOut());
+            const float er = juce::jmax (12.0f, earOut() * 0.76f);
+            g.setColour (palette::bronze);
+            g.drawEllipse (e.x - er, e.y - er, 2 * er, 2 * er, 1.8f);
+        }
+        for (int i = 0; i < lugs; ++i)
+        {
+            const auto c = at (clock (i), kR + kNumOut);
+            const int t = turns (i);
+            const bool s = i == sel;
+            const auto f = assets.font (s ? 19.0f : 17.0f, 0.5f);
+            const juce::String txt = t == 0 ? juce::String ("0") : (t > 0 ? "+" + juce::String (t) : juce::String::fromUTF8 ("\xe2\x88\x92") + juce::String (-t));
+            drawValue (g, f, txt, juce::Rectangle<float> (c.x - 30.0f, c.y - 12.0f, 60.0f, 24.0f), s ? palette::bronze : (t != 0 ? palette::label : palette::secondary));
+            if (s)
+            {
+                g.setColour (palette::bronze);
+                for (const float sgn : { -1.0f, 1.0f })
+                {
+                    const float ty = c.y + sgn * 21.0f;
+                    juce::Path tri;
+                    tri.addTriangle (c.x - 7.0f, ty, c.x + 7.0f, ty, c.x, ty + sgn * 9.0f);
+                    g.fillPath (tri);
+                }
+            }
+        }
+        // the pitch, and the shading's legend
+        drawAt (g, assets.font (kRowSize - 2.1f, 2.4f), "PITCH FROM LUGS", 19.0f, 800.0f, palette::label);
+        drawBoxOutline (g, kPitchBox, palette::boxOutline);
+        const int cents = juce::roundToInt (processor.lugFundCents (drum));
+        const juce::String ct = (cents == 0 ? juce::String ("0") : (cents > 0 ? "+" + juce::String (cents) : juce::String::fromUTF8 ("\xe2\x88\x92") + juce::String (-cents))) + " cents";
+        drawValue (g, assets.font (kRowSize - 2.1f, 1.2f), ct, kPitchBox.toFloat(), palette::label);
+        const juce::Colour warm (165, 122, 74), slack (70, 84, 100);
+        for (int i = 0; i < 2; ++i)
+        {
+            const float x = 892.0f + 84.0f * (float) i;
+            g.setColour (i == 0 ? warm : slack);
+            g.fillRect (x, 796.0f, 14.0f, 14.0f);
+            g.setColour (palette::boxOutline);
+            g.drawRect (x, 796.0f, 14.0f, 14.0f, 1.0f);
+            drawAt (g, assets.font (11.0f, 1.8f), i == 0 ? "TIGHT" : "SLACK", x + 22.0f, 799.0f, palette::secondary);
+        }
+    }
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        const auto p = e.position;
+        dragLug = -1;
+        if (kClose.contains (p.toInt())) { if (onClose) onClose(); return; }
+        if (kEven.contains (p.toInt()))
+        {
+            for (int i = 0; i < lugs; ++i) setTurns (i, 0);
+            return;
+        }
+        for (int t = 0; t < 2; ++t)
+            if (juce::Rectangle<float> (t == 0 ? 10.0f : 146.0f, 56.0f, t == 0 ? 120.0f : 160.0f, 40.0f).contains (p))
+            {
+                bottom = t == 1;
+                shadeKey.clear();
+                repaint();
+                return;
+            }
+        // the selected lug's arrows: a turn a step
+        {
+            const auto c = at (clock (sel), kR + kNumOut);
+            for (const float sgn : { -1.0f, 1.0f })
+                if (p.getDistanceFrom ({ c.x, c.y + sgn * 25.0f }) < 10.0f)
+                {
+                    setTurns (sel, turns (sel) - (int) sgn);
+                    return;
+                }
+        }
+        for (int i = 0; i < lugs; ++i)
+        {
+            const bool onNumber = p.getDistanceFrom (at (clock (i), kR + kNumOut)) < 24.0f;
+            const bool onEar = p.getDistanceFrom (at (clock (i), kR + earOut())) < juce::jmax (16.0f, earOut());
+            if (onNumber || onEar)
+            {
+                sel = i;
+                if (onNumber) { dragLug = i; dragFrom = turns (i); dragY = p.y; }
+                repaint();
+                return;
+            }
+        }
+    }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (dragLug < 0) return;
+        const int v = juce::jlimit (-8, 8, dragFrom + juce::roundToInt ((dragY - e.position.y) / 14.0f));
+        if (v != turns (dragLug)) setTurns (dragLug, v);
+    }
+    void mouseUp (const juce::MouseEvent&) override { dragLug = -1; }
+    void mouseDoubleClick (const juce::MouseEvent& e) override
+    {
+        for (int i = 0; i < lugs; ++i)
+            if (e.position.getDistanceFrom (at (clock (i), kR + kNumOut)) < 24.0f) { setTurns (i, 0); return; }
+    }
+
+private:
+    static constexpr float kCx = 530.0f, kCy = 428.0f, kR = 250.0f, kNumOut = 84.0f;
+    const juce::Rectangle<int> kEven { 920, 7, 60, 20 }, kClose { 1006, 2, 30, 30 }, kPitchBox { 255, 792, 100, 24 };
+
+    // lug i's place, o'clock seen from the throne (half a gap past 12, as the drum's lugs and the lug model's)
+    float clock (int i) const { return 12.0f * ((float) i + 0.5f) / (float) juce::jmax (1, lugs); }
+    juce::Point<float> at (float clk, float r) const
+    {
+        const float a = juce::MathConstants<float>::twoPi * clk / 12.0f;
+        return { kCx + r * std::sin (a), kCy - r * std::cos (a) };
+    }
+    // the hoop's ears past the head's edge (0.65" on every drum, scaled as the head is drawn)
+    float earOut() const { return 0.65f * kR / (float) (0.5 * wire::drumLook (drum).diameter); }
+    juce::String settingId (int i) const
+    {
+        return juce::String (processor.drumInfo (drum).key) + (bottom ? "_lug_bottom_" : "_lug_top_") + juce::String (i + 1);
+    }
+    int turns (int i) const
+    {
+        const auto* r = processor.parameterRaw (settingId (i));
+        return r != nullptr ? juce::roundToInt (r->load()) : 0;
+    }
+    void setTurns (int i, int v)
+    {
+        if (auto* prm = processor.parameter (settingId (i)))
+        {
+            prm->beginChangeGesture();
+            prm->setValueNotifyingHost (prm->convertTo0to1 ((float) juce::jlimit (-8, 8, v)));
+            prm->endChangeGesture();
+        }
+        repaint();
+    }
+    bool rawOn (const juce::String& id) const
+    {
+        const auto* r = processor.parameterRaw (id);
+        return r != nullptr && r->load() > 0.5f;
+    }
+    // the head's shading (a sketch: each turned lug's lobe from the rim toward the centre), cached by the turns
+    void paintShade (juce::Graphics& g, float ppu)
+    {
+        juce::String k (bottom ? "b" : "t");
+        for (int i = 0; i < lugs; ++i) k << "," << turns (i);
+        k << "@" << ppu;
+        if (k != shadeKey)
+        {
+            shadeKey = k;
+            const int n = juce::jmax (1, (int) std::ceil (2 * kR * ppu));
+            shade = juce::Image (juce::Image::ARGB, n, n, true);
+            juce::Image::BitmapData bd (shade, juce::Image::BitmapData::writeOnly);
+            for (int y = 0; y < n; ++y)
+                for (int x = 0; x < n; ++x)
+                {
+                    const float dx = ((float) x + 0.5f) / (float) n * 2.0f - 1.0f, dy = 1.0f - ((float) y + 0.5f) / (float) n * 2.0f;
+                    const float r = std::hypot (dx, dy);
+                    if (r >= 0.985f) continue;
+                    const float th = std::atan2 (dx, dy);
+                    float d = 0;
+                    for (int i = 0; i < lugs; ++i)
+                    {
+                        const int t = turns (i);
+                        if (t == 0) continue;
+                        const float a = juce::MathConstants<float>::twoPi * clock (i) / 12.0f;
+                        const float da = std::remainder (th - a, juce::MathConstants<float>::twoPi);
+                        d += (float) t * std::exp (-(da / 0.55f) * (da / 0.55f)) * std::pow (r, 1.6f);
+                    }
+                    d = juce::jlimit (-1.0f, 1.0f, d / 1.6f);
+                    if (d == 0) continue;
+                    const float al = 0.7f * std::abs (d);
+                    const juce::Colour c = d > 0 ? juce::Colour (165, 122, 74) : juce::Colour (70, 84, 100);
+                    bd.setPixelColour (x, y, c.withAlpha (al));
+                }
+        }
+        g.drawImage (shade, juce::Rectangle<float> (kCx - kR, kCy - kR, 2 * kR, 2 * kR));
+    }
+    void timerCallback() override
+    {
+        if (! isShowing() || drum < 0) return;
+        juce::String k;
+        for (int h = 0; h < 2; ++h)
+            for (int i = 0; i < lugs; ++i)
+            {
+                const auto* r = processor.parameterRaw (juce::String (processor.drumInfo (drum).key) + (h ? "_lug_bottom_" : "_lug_top_") + juce::String (i + 1));
+                k << (r != nullptr ? juce::roundToInt (r->load()) : 0) << ",";
+            }
+        k << juce::roundToInt (processor.lugFundCents (drum)) << (rawOn (juce::String (processor.drumInfo (drum).key) + "_hoops") ? "w" : "d")
+          << (rawOn (juce::String (processor.drumInfo (drum).key) + "_heads") ? "c" : "s");
+        if (k != watched) { watched = k; repaint(); }
+    }
+
+    const Assets& assets;
+    TympanisProcessor& processor;
+    int drum = -1, lugs = 0, sel = 2, dragLug = -1, dragFrom = 0;
+    float dragY = 0;
+    bool bottom = false;
+    FaceOnImage face;
+    juce::Image shade;
+    juce::String shadeKey, watched;
+};
+
+// =====================================================================================
 // A TUNING page row: the label, the slider (a bronze fill, from its centre for Tune and Pan),
 // the value in its box (double-click to type one), the reset arrow; a bronze mark at the left
 // when the value is not the default.
@@ -2419,6 +2688,15 @@ Content::Content (TympanisProcessor& p)
     velMapWindow->setBounds (420, 104, 740, 636);
     velMapWindow->onClose = [this] { setVelocityMapOpen (false); };
     addChildComponent (*velMapWindow);
+    lugsButton = std::make_unique<FooterButton> (assets, "LUGS  >");
+    lugsButton->setBounds (1410, 212, 80, 25);
+    lugsButton->setFont (12.0f, 2.2f);
+    lugsButton->onClick = [this] { setLugsOpen (true); };
+    addChildComponent (*lugsButton);
+    lugsPage = std::make_unique<LugsPage> (assets, processor);
+    lugsPage->setBounds (440, 100, 1060, 840);
+    lugsPage->onClose = [this] { setLugsOpen (false); };
+    addChildComponent (*lugsPage);
 
     // SETTINGS: its components in a pane that clips them under the header as the page scrolls
     settingsPane = std::make_unique<juce::Component>();
@@ -2624,6 +2902,12 @@ void Content::showPage (int pg, bool repaintAll)
     const bool drumP = page == drumPage, kitP = page == kitPage, tuneP = page == tuningPage;
     if (! drumP)
         velMapOpen = false;   // the window closes with its page
+    if (! tuneP || processor.lugCount (drum) <= 0)
+        lugsOpen = false;     // the LUGS page too (and on a drum without lugs to turn)
+    lugsButton->setVisible (tuneP && ! lugsOpen && processor.lugCount (drum) > 0);
+    lugsPage->setVisible (tuneP && lugsOpen);
+    if (lugsOpen)
+        lugsPage->setDrum (drum);
     drumView->setVisible (drumP && ! velMapOpen);
     velMapWindow->setVisible (drumP && velMapOpen);
     velMapButton->setVisible (drumP || tuneP);
@@ -2663,19 +2947,20 @@ void Content::showPage (int pg, bool repaintAll)
     headControl->setVisible (drumP && ! velMapOpen);   // like the drum view: the window covers it
     for (size_t b = 0; b < noteBoxes.size(); ++b)
         noteBoxes[b]->setVisible (drumP && b < drumRows.size());
+    const bool rowsP = tuneP && ! lugsOpen;   // the LUGS page takes the rows' place
     for (size_t i = 0; i < drumTuneRows.size(); ++i)
-        drumTuneRows[i]->setVisible (tuneP && drumRowShown[i]);
-    snaresRow->setVisible (tuneP && processor.drumInfo (drum).engineOff >= 0);
-    wireRow->setVisible (tuneP && processor.drumInfo (drum).engineOff >= 0);
-    hoopsRow->setVisible (tuneP && hoopsShown);
-    headsRow->setVisible (tuneP && headsShown);
-    tomHoopsRow->setVisible (tuneP && tomHoopsShown);
-    beaterRow->setVisible (tuneP && ! processor.drumInfo (drum).strikePos);
-    kickSizeRow->setVisible (tuneP && ! processor.drumInfo (drum).strikePos && processor.drumInfo (drum).sizeIn < 23.0);   // the 22" kicks only
+        drumTuneRows[i]->setVisible (rowsP && drumRowShown[i]);
+    snaresRow->setVisible (rowsP && processor.drumInfo (drum).engineOff >= 0);
+    wireRow->setVisible (rowsP && processor.drumInfo (drum).engineOff >= 0);
+    hoopsRow->setVisible (rowsP && hoopsShown);
+    headsRow->setVisible (rowsP && headsShown);
+    tomHoopsRow->setVisible (rowsP && tomHoopsShown);
+    beaterRow->setVisible (rowsP && ! processor.drumInfo (drum).strikePos);
+    kickSizeRow->setVisible (rowsP && ! processor.drumInfo (drum).strikePos && processor.drumInfo (drum).sizeIn < 23.0);   // the 22" kicks only
     for (auto& r : kitTuneRows)
-        r->setVisible (tuneP);
-    resetDrumButton->setVisible (tuneP);
-    resetAllButton->setVisible (tuneP);
+        r->setVisible (rowsP);
+    resetDrumButton->setVisible (rowsP);
+    resetAllButton->setVisible (rowsP);
     if (repaintAll)
         repaint();
 }
@@ -2688,6 +2973,12 @@ juce::Component* Content::velocityMapWindowForTest() const
 void Content::showVelocityMapHitForTest (int velocityIn, float played, float rpos, bool hasPosition, double ageSeconds)
 {
     velMapWindow->showHit (velocityIn, played, rpos, hasPosition, ageSeconds);
+}
+
+void Content::setLugsOpen (bool open)
+{
+    lugsOpen = open && page == tuningPage && processor.lugCount (drum) > 0;
+    showPage (page);
 }
 
 void Content::setVelocityMapOpen (bool open)
@@ -2814,6 +3105,10 @@ void Content::placeHeadControl()
 void Content::attachDrum()
 {
     velMapWindow->setDrum (drum);
+    if (lugsOpen && processor.lugCount (drum) > 0)
+        lugsPage->setDrum (drum);
+    else if (lugsOpen)
+        setLugsOpen (false);
     placeHeadControl();
     for (size_t i = 0; i < knobs.size(); ++i)
     {
@@ -4205,6 +4500,8 @@ void Content::paintOverChildren (juce::Graphics& g)
 
 void Content::paintTuningPage (juce::Graphics& g)
 {
+    if (lugsOpen)
+        return;   // the LUGS page draws its own bar in the rows' place
     // the section bands, their titles only (Kris, 2026-11-28: no "affects ..." notes)
     const auto band = [this, &g] (int y, const juce::String& title) {
         g.setColour (palette::popup);
