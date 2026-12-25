@@ -1,6 +1,6 @@
-# Per-lug tuning (planned, not built)
+# Per-lug tuning (in progress)
 
-Each lug of a tom turned on its own, in whole turns, on the top and bottom heads, in place of (or beside) the single LUG DETUNE slider. This branch (`claude/per-lug-tuning`) holds the prototype, the UI mockups' script and this plan. Nothing in the plugin changes yet: the C++ port waits for the mockups' approval, and the work goes in its own pull request after the refit work (#116) is merged.
+Each lug of a tom turned on its own, in whole turns, on the top and bottom heads, with the LUG DETUNE slider turning them all by a random pattern. The work is on `claude/lug-detune`, one pull request: first the head grid (`docs/UI.md`, "The head grid": every drum head drawn as the LUGS page's, and the head straight on with the drum's own hoop), then the prototype, then the C++ port and the LUGS page. The prototype is done; the plugin doesn't turn lugs yet.
 
 ## Why
 
@@ -37,24 +37,26 @@ Python, on the locked models' data, rendered through `prototype/engine.py` (rend
 
 At the default (every lug at 0) the drum plays the model as it is: no change. Turned lugs add tones, at most 64 a drum (the cap), each an oscillator in the drum's bank; the bench has to stay at least 3x faster than real time with the worst case.
 
-## The UI (mockups, not approved)
+## Chosen on 2026-12-25
 
-`docs/ui/lugs_mockup.py` draws them over the snapshot tool's TUNING page (inputs in the script).
+- **LUG DETUNE as random lug turns** (the slider kept, a new job): every lug of both heads turned by a fixed random pattern per drum and head (zero mean in turns, so the fundamental stays within about a cent), its largest lug 4 turns off at 100 % for now (`perlug.random_turns`); its turns add to the ones set on the LUGS page. No parameter added or removed. Drums without the per-lug model (so far all but the toms) keep the slider's old behaviour until the rest of the drums are done.
+- **The bottom head's own lugs** in the prototype (`build(..., bottom_turns=)`), the top head's model left as it was. The bottom head is in the models only as the fundamental's coupled partner, so its lugs act there: their mean tension moves its pitch and so the pair, their unevenness damps the pair's modes by their bottom head share. On the 13", one bottom lug 2 / 4 / 8 turns down: the bottom head -29 / -55 / -88 cents, the fundamental -15 / -33 / -60. Renders `LugDetune_random_13in`, `_16in` (`dset13.json`, `dset16.json`).
+- **The LUGS page:** turns as numbers on the drawing, arrows on the one selected (A); a lug turns at most 8 turns either way by hand; the page fills the whole area the TUNING page takes, in its place while it is open (`docs/ui/lugs_page_mockup.py`), the drum straight on as the plugin draws it (`FaceOn.*`, its own die-cast hoop); opened by LUGS  > at the end of the LUG DETUNE row, the X in the page's bar back to the TUNING rows (assumed; not yet confirmed).
+
+## The UI (mockups)
+
+`docs/ui/lugs_page_mockup.py` (the page filling the TUNING area) and `docs/ui/lugs_mockup.py` (the earlier window) draw them over the snapshot tool's TUNING page (inputs in the scripts).
 
 - A **LUGS  >** button at the end of the TUNING page's LUG DETUNE row, right of its reset arrow; it reads **LUGS  <** and is lit while the window is open.
 - The window opens below the TUNE and LUG DETUNE rows (both stay in view), over the rows below, which are dimmed; its X closes it.
 - In it: the head from above with its lugs where they are on the drum (6 on the 13" at 1, 3, 5, 7, 9 and 11 o'clock seen from the throne), the stick's place toward 6 o'clock; each lug's turns (drag up or down, or the arrows on the one selected: one turn a step); the head shaded tighter (bronze) or slacker (slate); TOP HEAD / BOTTOM HEAD tabs; EVEN (the shown head back to even); PITCH FROM LUGS, the fundamental's change from the lugs.
 - An earlier version opened it from a LUGS button in the left column, in the drum's place on the DRUM page; replaced by the Tuning window's button the same day.
 
-Still to decide:
-- the turns as numbers on the drawing (A) or in boxes (B);
-- how far a lug turns (the prototype went to 8 turns down);
-- whether the window replaces the LUG DETUNE slider or sits beside it (for example the slider as an amount of random lug turns).
+Still to decide: how far the slider turns the lugs at 100 % (4 turns in the renders); the page's opening (assumed above).
 
 ## Left to do
 
-1. Approval of the mockups and the decisions above.
-2. The bottom head's own lugs in the prototype (its turns move the pair from the other side).
-3. The C++ port: the stress field and mode solve per drum when a lug changes (off the audio thread), the expanded tones into the drum's bank, the state in the session and kit file, the window.
-4. Checks: zero turns plays the same bits as now; the CPU bench with every tom at the cap.
-5. Its own pull request, after #116 is merged.
+1. Kris to hear the random-turns renders.
+2. The C++ port: the stress field and mode solve per drum when a lug changes (off the audio thread), the expanded tones into the drum's bank, the state in the session and kit file, the window.
+3. Checks: zero turns plays the same bits as now; the CPU bench with every tom at the cap. While the work goes on only build-only Mac builds (test versions); the full checks before the merge.
+4. The rest of the drums.
