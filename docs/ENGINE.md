@@ -143,6 +143,10 @@ Tried and not taken: the strands slapping once per cycle of the head, with rando
 
 At 0 every factor is exactly 1: bit-identical. The busy stereo render (`kit_busy_stereo.json`, Lug Detune on Tom 3 at 0.6 and the Snare at 0.4) is now `14d0f93f4be4f9d5ed7be7604b95d97b`; the mono one (engine, no character) is unchanged.
 
+## Per-lug tuning (plugin; Kris, 2026-12-25)
+
+`plugin/dsp/Lugs.*`: each tom lug of both heads turned on its own (`docs/LUGS.md`). `lugs::Model::solve` gives each slot's tones (`lugs::Tones`) off the audio thread; `Drum::setLugTones` plays them from the next hit (each slot's main tone at its pitch, decay and level factors, its extra tones in the Lug Detune twins' place, at most 64, the hit shared between them at its stick angle). Null: as recorded, bit for bit. On the toms LUG DETUNE turns the lugs (its random pattern, `LugTables.h`) instead of the old splits and character below.
+
 ## Blending between velocity layers
 
 (Kris, 2026-11-27: "sharp clicking noise on octobans ... doesn't seem to have to do with velocity and it doesn't always happen".) A hit between two velocity layers took, as the prototype does, each mode's amplitude blended in log between the layers (with a 1e-9 floor) and its phase from the nearer layer, while the modelled contact transient is the straight blend of the two layers' transients. Each layer's transient was fitted against that layer's own modes, partly cancelling their onset, so between layers the two no longer matched: the attack's high end (6 kHz up, first 10 ms) jumped by up to 15 dB within one MIDI velocity step at the layers' midpoints (phases switching) and just past their edges (a slot on in one layer and off in the next is halved 3 % past it by the log blend), and the level by up to 7 dB (velocity sweeps in 0.005 steps, variation off: Octoban 4 15 dB, Octobans 1-3 9-12, Tom 3 and Snare 1 11, Kick 1 10). Hit-to-hit variation moves each hit's velocity by about +-0.02, so a note near one of those points clicked at random.

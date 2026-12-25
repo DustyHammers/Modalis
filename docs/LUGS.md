@@ -1,6 +1,6 @@
 # Per-lug tuning (in progress)
 
-Each lug of a tom turned on its own, in whole turns, on the top and bottom heads, with the LUG DETUNE slider turning them all by a random pattern. The work is on `claude/lug-detune`, one pull request: first the head grid (`docs/UI.md`, "The head grid": every drum head drawn as the LUGS page's, and the head straight on with the drum's own hoop), then the prototype, then the C++ port and the LUGS page. The prototype is done; the plugin doesn't turn lugs yet.
+Each lug of a tom turned on its own, in whole turns, on the top and bottom heads, with the LUG DETUNE slider turning them all by a random pattern. The work is on `claude/lug-detune`, one pull request: first the head grid (`docs/UI.md`, "The head grid": every drum head drawn as the LUGS page's, and the head straight on with the drum's own hoop), then the prototype, then the C++ port and the LUGS page. In the plugin since 2026-12-25 ("In the plugin", below): a test version, the full checks still to run.
 
 ## Why
 
@@ -54,9 +54,18 @@ At the default (every lug at 0) the drum plays the model as it is: no change. Tu
 
 Still to decide: how far the slider turns the lugs at 100 % (4 turns in the renders); the page's opening (assumed above).
 
+## In the plugin (2026-12-25)
+
+- **The model in C++** (`plugin/dsp/Lugs.*`, constants from the prototype in `plugin/dsp/LugTables.h`, written by `tools/fit/lugs/make_tables.py`): the same labels, families, stress field, mode solve, pair, decays and slack. Every grid sum is split into a radial and an angular sum (the angular one vanishes unless q = |m_i - m_j| or m_i + m_j), on the prototype's own grid, so the numbers are the prototype's to rounding: checked on Tom 2, 3, 4, 15", 16" and 18" with top, bottom and LUG DETUNE settings, the same frequencies and decays, the energy at each frequency the same (within 0.03 dB) at the stick's mean angle. A solve takes about 13 ms, a model 7 ms (2-core Linux).
+- **Port differences:** the tones are chosen once per setting by their largest share where the stick lands (its angle give or take two of its wanders; the prototype chose them at each hit's angle), and each hit shares a slot between them at its angle (at 0.14 rad off the mean the energy at a frequency differs by up to a few dB on the floor tom at full LUG DETUNE); a tone's decay factor comes from the middle head layer (the prototype: each layer).
+- **The engine** (`Drum::setLugTones`): each slot's main tone at its pitch, decay and level factors, its extra tones (at most 64) in the old Lug Detune twins' place; the hit shared at its stick angle (Hit Variation's wander, 0.15 rad at 25 %); applied at the next hit. Null (every turn 0): as recorded, bit for bit (41 saved cases, the felt and added drums included).
+- **The processor:** the toms' lug models made with the kit; a solver thread (every 40 ms) solves a tom when its turns or LUG DETUNE change and posts the tones; the audio thread hands them to the drum. The turns are drum settings `<key>_lug_top_N`, `_lug_bottom_N` (-8 .. 8, whole turns; not host parameters), saved with the session and the kit file. LUG DETUNE on a tom: its lugs turned by its random pattern times 4 turns at 1 (the old splits and character off on the toms; the other drums keep them).
+- **The LUGS page** (`LugsPage`, `docs/UI.md`): as mockup A, in the TUNING rows' place; LUGS  > on the LUG DETUNE row (the toms).
+- **CPU:** the busy kit render with every tom at LUG DETUNE 1 as fast as at 0 (within this box's noise).
+
 ## Left to do
 
-1. Kris to hear the random-turns renders.
-2. The C++ port: the stress field and mode solve per drum when a lug changes (off the audio thread), the expanded tones into the drum's bank, the state in the session and kit file, the window.
+1. Kris to try the test version.
+2. The C++ port (done 2026-12-25, above): the stress field and mode solve per drum when a lug changes (off the audio thread), the expanded tones into the drum's bank, the state in the session and kit file, the window.
 3. Checks: zero turns plays the same bits as now; the CPU bench with every tom at the cap. While the work goes on only build-only Mac builds (test versions); the full checks before the merge.
 4. The rest of the drums.
