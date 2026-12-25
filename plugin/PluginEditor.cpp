@@ -1522,7 +1522,7 @@ private:
 class LugsPage final : public juce::Component, private juce::Timer
 {
 public:
-    LugsPage (const Assets& a, TympanisProcessor& p) : assets (a), processor (p) { startTimerHz (15); }
+    LugsPage (const Assets& a, TympanisProcessor& p) : assets (a), processor (p) { startTimerHz (30); }   // the pitch follows a turn within a frame or two of its solve
     ~LugsPage() override { stopTimer(); }
     std::function<void()> onClose;
     void setDrum (int d)
@@ -1568,7 +1568,7 @@ public:
         drawAt (g, assets.font (11.0f, 1.8f), "LUG TURNS", 1040.0f, 70.0f, palette::secondary, Anchor::right);
         // the head: its shading, then the drum straight on
         const float ppu = g.getInternalContext().getPhysicalPixelScaleFactor();
-        paintShade (g, ppu);
+        paintShade (g);
         const bool wood = rawOn (key + "_hoops"), calf = rawOn (key + "_heads");
         if (face.drum != drum || std::abs (face.pixelsPerUnit - ppu) > 1e-3f || face.woodHoops != wood || face.calf != calf)
             face = drawFaceOn (drum, kR, ppu, wood, calf);
@@ -1718,41 +1718,59 @@ private:
         const auto* r = processor.parameterRaw (id);
         return r != nullptr && r->load() > 0.5f;
     }
-    // the head's shading (a sketch: each turned lug's lobe from the rim toward the centre), cached by the turns
-    void paintShade (juce::Graphics& g, float ppu)
+    // the head's shading (a sketch: each turned lug's lobe from the rim toward the centre), cached by the turns.
+    // Made on a fixed grid (kShadeN square) and drawn smoothly scaled: each pixel's lobe weights are worked out
+    // once for the lug count, so a turn changed (a drag's step) is a weighted sum, well under a millisecond
+    static constexpr int kShadeN = 200;
+    void paintShade (juce::Graphics& g)
     {
         juce::String k (bottom ? "b" : "t");
         for (int i = 0; i < lugs; ++i) k << "," << turns (i);
-        k << "@" << ppu;
         if (k != shadeKey)
         {
             shadeKey = k;
-            const int n = juce::jmax (1, (int) std::ceil (2 * kR * ppu));
+            constexpr int n = kShadeN;
+            if (shadeLugs != lugs)
+            {
+                shadeLugs = lugs;
+                shadeEdge.assign ((size_t) n * n, 0.0f);
+                shadeLobe.assign ((size_t) (n * n * lugs), 0.0f);
+                for (int y = 0; y < n; ++y)
+                    for (int x = 0; x < n; ++x)
+                    {
+                        const float dx = ((float) x + 0.5f) / (float) n * 2.0f - 1.0f, dy = 1.0f - ((float) y + 0.5f) / (float) n * 2.0f;
+                        const float r = std::hypot (dx, dy);
+                        const size_t px = (size_t) (y * n + x);
+                        shadeEdge[px] = juce::jlimit (0.0f, 1.0f, (0.985f - r) * 0.5f * (float) n + 0.5f);   // the head's edge, antialiased
+                        if (shadeEdge[px] <= 0.0f) continue;
+                        const float th = std::atan2 (dx, dy), rr = std::pow (r, 1.6f);
+                        for (int i = 0; i < lugs; ++i)
+                        {
+                            const float a = juce::MathConstants<float>::twoPi * clock (i) / 12.0f;
+                            const float da = std::remainder (th - a, juce::MathConstants<float>::twoPi);
+                            shadeLobe[px * (size_t) lugs + (size_t) i] = std::exp (-(da / 0.55f) * (da / 0.55f)) * rr;
+                        }
+                    }
+            }
+            int t[lugs::kMaxLugs] = {};
+            for (int i = 0; i < lugs; ++i) t[i] = turns (i);
             shade = juce::Image (juce::Image::ARGB, n, n, true);
             juce::Image::BitmapData bd (shade, juce::Image::BitmapData::writeOnly);
+            const juce::Colour warm (165, 122, 74), slackC (70, 84, 100);
             for (int y = 0; y < n; ++y)
                 for (int x = 0; x < n; ++x)
                 {
-                    const float dx = ((float) x + 0.5f) / (float) n * 2.0f - 1.0f, dy = 1.0f - ((float) y + 0.5f) / (float) n * 2.0f;
-                    const float r = std::hypot (dx, dy);
-                    if (r >= 0.985f) continue;
-                    const float th = std::atan2 (dx, dy);
+                    const size_t px = (size_t) (y * n + x);
+                    if (shadeEdge[px] <= 0.0f) continue;
+                    const float* w = &shadeLobe[px * (size_t) lugs];
                     float d = 0;
-                    for (int i = 0; i < lugs; ++i)
-                    {
-                        const int t = turns (i);
-                        if (t == 0) continue;
-                        const float a = juce::MathConstants<float>::twoPi * clock (i) / 12.0f;
-                        const float da = std::remainder (th - a, juce::MathConstants<float>::twoPi);
-                        d += (float) t * std::exp (-(da / 0.55f) * (da / 0.55f)) * std::pow (r, 1.6f);
-                    }
+                    for (int i = 0; i < lugs; ++i) d += (float) t[i] * w[i];
                     d = juce::jlimit (-1.0f, 1.0f, d / 1.6f);
                     if (d == 0) continue;
-                    const float al = 0.7f * std::abs (d);
-                    const juce::Colour c = d > 0 ? juce::Colour (165, 122, 74) : juce::Colour (70, 84, 100);
-                    bd.setPixelColour (x, y, c.withAlpha (al));
+                    bd.setPixelColour (x, y, (d > 0 ? warm : slackC).withAlpha (0.7f * std::abs (d) * shadeEdge[px]));
                 }
         }
+        g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
         g.drawImage (shade, juce::Rectangle<float> (kCx - kR, kCy - kR, 2 * kR, 2 * kR));
     }
     void timerCallback() override
@@ -1778,6 +1796,8 @@ private:
     FaceOnImage face;
     juce::Image shade;
     juce::String shadeKey, watched;
+    int shadeLugs = -1;
+    std::vector<float> shadeEdge, shadeLobe;
 };
 
 // =====================================================================================
