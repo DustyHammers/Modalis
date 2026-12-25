@@ -1,4 +1,4 @@
-// Engine.h — the Tympanis modal drum engine (C++ port of prototype/engine.py, md5 735fd0ea).
+// Engine.h — the Tympanis modal drum engine (C++ port of prototype/engine.py, md5 7019defa).
 //
 // One resonator bank per drum: re-strikes add into the ringing mode states, so each drum is
 // polyphonic for free. Everything is physical modelling from the baked modal data; there is no
@@ -18,6 +18,8 @@
 
 #include "Filters.h"
 #include "KitData.h"
+
+#include <memory>
 
 #include <cmath>
 #include <array>
@@ -49,14 +51,20 @@ class Drum
 public:
     // salt: added to every seed of its random streams (the noise bands, the bursts, hit variation), so
     // two drums from one model don't vary in step (the kit builder's duplicates); 0: as the prototype
+    // chanSeed: added to the noise layer's and the burst's seeds only (the R channel of a stereo drum: its own
+    // noise, the same hit variation as its L channel)
     void init(const DrumData* data, const KitData* kit, bool restrikeDamp = true, bool variation = true, int maxBlock = 1024,
-              uint32_t salt = 0);
+              uint32_t salt = 0, uint32_t chanSeed = 0);
     void prepare(double sampleRate);
     void reset();
 
     void strike(double vel, Art art);
-    // Adds n samples to out.
-    void render(double* out, int n);
+    // Adds n samples to out; a stereo drum: its L channel to out and its R channel to outR (both needed).
+    void render(double* out, int n, double* outR = nullptr);
+    // A stereo drum (DrumData::right; the redone toms, 2026-12-20): one mode bank, rung here and read into L and
+    // R (DrumData::bankOutL / bankOutR), and a second Drum, its R channel's noise layer and contact transient,
+    // struck and set with this one (every setter below passes on to it; it rings no bank). Mono drums: none.
+    bool stereo() const noexcept { return r_ != nullptr; }
 
     // Tune, -4 .. +4 semitones (Kris, 2026-12-06; was +/-2): the head's tension. Every mode moves by
     // the same ratio; each decay rate by that ratio to the drum's own loss law (decayN_, init: a tighter
@@ -64,7 +72,7 @@ public:
     // fourth power inverse (strike). At 0 exactly as recorded. The decay and glide parts are plugin
     // only (setTunePhysics; the engine as ported moves the modes alone, as the prototype does).
     void setTune(double semi);
-    void setTunePhysics(bool on) { tunePhysics_ = on; tuneDecay_ = on ? std::pow(tune_, decayN_) : 1.0; magDirty_ = true; }
+    void setTunePhysics(bool on) { tunePhysics_ = on; tuneDecay_ = on ? std::pow(tune_, decayN_) : 1.0; magDirty_ = true; if (r_) r_->setTunePhysics(on); }
     void setLugDetune(double x);
     // Lug Detune's character (plugin only, not in the prototype; Kris, 2026-11-27, by ear). u, 0 ..
     // 1, goes with setLugDetune(8 u): the split overtones (the lug twins' slots) x 10^(6u/20) at
@@ -80,7 +88,7 @@ public:
     // layer's modes and the transient fitted against them stay matched between layers (the
     // attack no longer jumps by up to 15 dB at the layers' midpoints and edges: the octobans'
     // clicks). Off is bit-identical to before.
-    void setLayerBlend(bool on) { layerBlend_ = on; }
+    void setLayerBlend(bool on) { layerBlend_ = on; if (r_) r_->setLayerBlend(on); }
     // The Snare's maple wood hoops (plugin only, not in the prototype; Kris, 2026-11-28, render 79 D).
     // On, a cross stick (Art::Side) strikes the wood hoop: its contact modes kWoodClickF times as
     // high and kWoodClickDecay times as fast to die (longer), the modes over 2.5 kHz x kWoodBright
@@ -97,7 +105,7 @@ public:
     // recorded; the head's decay unchanged (a harder hit, not a longer-ringing head). Plugin only
     // (setRimRing; the engine as ported plays the rim shots as recorded, 1).
     static constexpr double kRimRing = 1.125;
-    void setRimRing(double g) { rimRing_ = g; }
+    void setRimRing(double g) { rimRing_ = g; if (r_) r_->setRimRing(g); }
     // The rim shot's stick on the hoop (plugin only; off: as recorded): the stick's shaft meets the steel
     // hoop for a finite time, tau0 s at full velocity and longer as it slows (Hertz contact,
     // tau ~ v^-1/5, the stick's speed as kStickVmin .. kStickVmax), a half-sine force whose spectrum
@@ -108,6 +116,7 @@ public:
     void setRimContact(double tau0, double crackDb = 0.0, double crackHz = 2000.0)
     {
         rimTau0_ = tau0; rimCrack_ = std::pow(10.0, crackDb / 20.0); rimCrackHz_ = crackHz;
+        if (r_) r_->setRimContact(tau0, crackDb, crackHz);
     }
     static constexpr double kWoodKnockF[5] = { 240, 395, 610, 880, 1270 };    // Hz
     static constexpr double kWoodKnockD[5] = { 62, 78, 98, 130, 170 };        // decay rates, 1/s (40-110 ms)
@@ -129,13 +138,14 @@ public:
     //
     // CALFTONE (setCalf), a calf-style synthetic head against today's (clear on the toms, kicks, gong
     // drum and octobans, coated on the snares):
-    //  - a soft, fibrous surface layer: the striker meets it with Hertz contact (p 1.5) of a layer of
+    //  - a fibrous surface layer: the striker meets it with Hertz contact (p 1.5) of a layer of
     //    Young's modulus padE on the stick's tip (radius kStickTip; the plastic beater's face
-    //    kBeaterFace), lambda kPadLambda;
+    //    kBeaterFace), lambda kPadLambda (firm since 2026-12-24: the top end of the attack a few dB down);
     //  - a heavier head (massRatio x today's, retuned to the same pitch at massRatio x the tension):
     //    the same impulse moves it massRatio times less (every partial / massRatio), and it stretches
     //    less (the pitch bend's glide / massRatio^2);
-    //  - more internal loss: each head partial's decay rate + pi x loss x f;
+    //  - more internal loss: each head partial's decay rate + pi x loss x f + lossHi (f / 1 kHz)^lossExp (calfLoss),
+    //    the toms' and bass drums' head noise bands too (not a snare's wires);
     //  - a rim shot: the stick's contact is the hoop's, so only the heavier head and its loss (the
     //    hoop's rim-only partials, crack and knock as they are); a cross stick: none.
     // The felt beater (setFeltBeater): a fleece ball (mass kFeltMass) with a stiffening felt law
@@ -145,21 +155,34 @@ public:
     struct HeadTone
     {
         double massRatio, padE, loss;
+        double lossHi, lossExp;   // a loss rising with frequency: + lossHi (f / 1 kHz)^lossExp per second
+        double wiresHi, wiresExp; // the wires' noise with the wires on: + wiresHi (f / 4 kHz)^wiresExp per second
     };
-    static constexpr HeadTone kCalfHead { 1.12, 200e6, 0.0003 };   // Kris, 2026-12-05: renders calfB (the firmer layer), ring 4
+    // Kris, 2026-12-05: renders calfB (the firmer layer), ring 4; 2026-12-24, version C (renders Calftone_*): the layer 15 x
+    // firmer (200 MPa -> 3 GPa: the stick's attack keeps its top end, as on a coated head) and the warmth in the head's loss,
+    // rising with frequency (+ 12 (f / 1 kHz)^1.5 per second), so the high tones ring briefly instead of not at all
+    static constexpr HeadTone kCalfHead { 1.12, 3e9, 0.0003, 12.0, 1.5, 0.0, 1.5 };
+    // The snares (2026-12-24, ladders Snare_calftone_* and Copper_*_standard_then_calf): C's loss rises more steeply and
+    // starts lower (+ 4 (f / 1 kHz)^2: 1 kHz +4, 2 kHz +16, 3 kHz +36 per second), so the body rings and the overtones go;
+    // with the wires on, their noise from about 4 kHz shortens too (+ 3 (f / 4 kHz)^1.5, version X). The copper's own ring
+    // is short (its overtones 30 dB down in 0.1-0.27 s, the Snare's 0.15-0.4 s): its head loss is 0.6 (f / 1 kHz)^2.
+    static constexpr HeadTone kCalfSnare { 1.12, 3e9, 0.0003, 4.0, 2.0, 3.0, 1.5 };
+    static constexpr HeadTone kCalfCopper { 1.12, 3e9, 0.0003, 0.6, 2.0, 3.0, 1.5 };
     void setCalf(bool on, const HeadTone& t);
+    double calfLoss(double f) const { return kPi * calfT_.loss * f + calfT_.lossHi * std::pow(std::max(f, 0.0) / 1000.0, calfT_.lossExp); }
     // CALFTONE on a snare's wires-on model paired with its wires-off one (setWireRange; plugin only;
     // Kris, 2026-12-13, the copper snare, "split 3"): each noise band split into the wires-off model's
     // band (the drum's own contact and head noise: driven by the softer contact's force at the band and
     // the heavier head, as a drum without wires) and the wires' excess over it, which follows the head's
     // motion: its partials' energy change overall^(1 - local) x within an octave of the band^local (in
     // dB, `local` of the way to the band's own; 0.5 for the copper). Off: every band by the overall change.
-    void setCalfWireSplit(bool on, double local) { calfSplit_ = on; calfLocal_ = local; }
+    void setCalfWireSplit(bool on, double local) { calfSplit_ = on; calfLocal_ = local; if (r_) r_->setCalfWireSplit(on, local); }
     static constexpr double kStickMass = 0.012, kStickTip = 0.006, kStickVmin = 0.3, kStickVmax = 6.0;   // kg, m, m/s
     static constexpr double kBeaterMass = 0.06, kBeaterFace = 0.03, kBeaterVmin = 0.3, kBeaterVmax = 5.0;
+    static constexpr double kEdgeDead = 0.045;   // strike position's edge tones: the dead zone past r0 (prototype EDGE_DEAD)
     static constexpr double kPadP = 1.5, kPadLambda = 0.3, kPadPoisson = 0.4;
     static constexpr double kFeltMass = 0.06, kFeltK = 1e10, kFeltP = 2.5, kFeltLambda = 0.3;
-    void setFeltBeater(bool on) { felt_ = on; }
+    void setFeltBeater(bool on) { felt_ = on; if (r_) r_->setFeltBeater(on); }
     // The wood hoops' rim shot and head (Kris, 2026-11-30, render 85 B; plugin only). The rim shot:
     // its rim-only partials from 1.2 kHz (the metal hoop's ring) hoopA as loud and hoopD times as
     // fast to die, its rim-only body partials (150-800 Hz) bodyA, its contact modes clickA as loud,
@@ -169,16 +192,24 @@ public:
     // The head: its partials from 1.2 kHz headD times as fast to die, and headHiDb from 3 kHz
     // (from 0 at 1.5 kHz). The cross stick is as above (render 79 D).
     // knockF: the knock's modes (kWoodKnockF) times this (a stiffer hoop rings higher).
+    // The rim shot's crack and noise: pulseA, the contact pulses' level; burstHiA, the stick's burst from 1.5 kHz;
+    // noiseA and noiseD, the hoop's share of its noise from 1.2 kHz (what the rim shot has beyond the head hit at the
+    // same layer: the wires and the head's own noise play in both) noiseA as loud and noiseD times as fast to die.
     struct WoodTone
     {
         double hoopA, hoopD, bodyA, clickA, clickF, clickD, bright, contact, knock, headD, headHiDb, knockF;
+        double pulseA, burstHiA, noiseA, noiseD;
     };
-    static constexpr WoodTone kWoodTone { 0.30, 2.0, 1.12, 0.40, 0.70, 2.0, 0.50, 1.8, 1.0, 1.40, -1.5, 1.0 };
+    // The Snare's maple (2026-12-24, rim-shot ladders Snare_rimshot_ladders_*, the middle version): the refitted Snare's
+    // hoop rings 18-30 dB under its loudest tone (the SP Snare's 6 dB), so its noise and crack carry the metal: the
+    // crack's pulses at half their level and 1.5 x wider (contact 1.8 -> 2.7), the burst from 1.5 kHz at half, the hoop's
+    // noise 0.55 x and dying 1.4 x as fast, the knock 1.5 x
+    static constexpr WoodTone kWoodTone { 0.30, 2.0, 1.12, 0.40, 0.70, 2.0, 0.50, 2.7, 1.5, 1.40, -1.5, 1.0, 0.5, 0.5, 0.55, 1.4 };
     // The toms' purpleheart hoops (Kris, 2026-12-05, render tom_hoops_B_purpleheart chosen over the
     // Snare's maple tone and a heavier, darker one): a denser, much harder wood than maple, the hoop
     // 1.35 x as thick: more of the hoop's ring kept and dying a little slower, a shorter, brighter
     // contact (clickF, contact), a stronger knock 12 % higher; the head as the Snare's.
-    static constexpr WoodTone kWoodTonePurple { 0.42, 1.6, 1.15, 0.55, 0.85, 1.6, 0.70, 1.4, 1.3, 1.40, -1.5, 1.12 };
+    static constexpr WoodTone kWoodTonePurple { 0.42, 1.6, 1.15, 0.55, 0.85, 1.6, 0.70, 1.4, 1.3, 1.40, -1.5, 1.12, 1.0, 1.0, 1.0, 1.0 };
     // t: the rim shot's and head's wood tone
     void setWoodHoops(bool on, const WoodTone& t);
     // The level match per engine drum: the Snare's wires-on model -3.0 dB, its wires-off model
@@ -186,7 +217,7 @@ public:
     // (The rim shots': woodRimTrimDb, the toms' for kWoodTonePurple.)
     double woodHoopsTrimDb() const;
     void setDecay(double x);
-    void setGlideAmt(double x) { glideAmt_ = x; }
+    void setGlideAmt(double x) { glideAmt_ = x; if (r_) r_->setGlideAmt(x); }
     double glideAmt() const noexcept { return glideAmt_; }
     // Hit Variation's spread of where a head hit lands: the standard deviation, as a fraction of the head's radius, for
     // Hit Variation hv (0 .. 1) on a sizeIn" head (0.25: 0.015, as before; 1: 0.3"). The DRUM page draws it too.
@@ -195,15 +226,25 @@ public:
         const double rMax = 0.3 / (0.5 * sizeIn);
         return hv <= 0.25 ? 0.015 * (hv / 0.25) : 0.015 + (rMax - 0.015) * ((hv - 0.25) / 0.75);
     }
-    void setClickMix(double x) { clickMix_ = x; }
-    void setNoiseMix(double x) { noiseMix_ = x; }
-    void setVelRangeDb(double x) { velRange_ = x; }
+    void setClickMix(double x) { clickMix_ = x; if (r_) r_->setClickMix(x); }
+    // the next hits' gain on everything they make (the main Snare's Wire Tension crossfade, Kris 2026-12-24); 1: as before
+    void setHitGain(double g) { hitGain_ = g; if (r_) r_->setHitGain(g); }
+    // the main Snare's wires-on model in that crossfade: the next hits' head (tones, stick transient) x headGain, its
+    // wires as Wire Tension has them (the loose wires' rattle), no level hold, no target; off: as before
+    void setWiresStay(bool on, double headGain, double wiresGain = 1.0)
+    {
+        stay_ = on; headGain_ = on ? std::max(headGain, 1e-3) : 1.0; wiresGain_ = on ? wiresGain : 1.0;
+        if (r_) r_->setWiresStay(on, headGain, wiresGain);
+    }
+    void setNoiseMix(double x) { noiseMix_ = x; if (r_) r_->setNoiseMix(x); }
+    // the kit's velocity range; a model whose layers carry its recorded level steps keeps its own (DrumData::velRangeDb)
+    void setVelRangeDb(double x) { velRange_ = d_ != nullptr && d_->velRangeDb > 0 ? d_->velRangeDb : x; if (r_) r_->setVelRangeDb(x); }
     // A fixed level trim for one articulation (gain, 1 = none): scales everything its strikes
     // make (modes, noise, contact transient).
-    void setArtTrim(Art a, double gain) { artTrim_[(size_t) a] = gain; }
+    void setArtTrim(Art a, double gain) { artTrim_[(size_t) a] = gain; if (r_) r_->setArtTrim(a, gain); }
     // The fundamental's group (below 1.3 x the main mode) x this: a smaller head carries relatively less
     // air mass, which pulls a large drum's lowest modes down (plugin only: the 18" bass drum, 1.03)
-    void setAirLoadingPitch(double x) { if (x != airPitch_) { airPitch_ = x; polesDirty_ = true; } }
+    void setAirLoadingPitch(double x) { if (x != airPitch_) { airPitch_ = x; polesDirty_ = true; } if (r_) r_->setAirLoadingPitch(x); }
     void setStrikePos(double r);
     // A bass drum's strike: its beater's place on the head, as a fraction of where it lands by
     // default (1: the native strike radius; plugin only, the Beater Height, Kris 2026-11-29). No
@@ -237,7 +278,7 @@ public:
     // gives the snares' wires-on models kWireSustain (Kris, 2026-11-30, render 89 A: with a snare
     // no longer ringing along with itself, its wires' tail was a little weak; x 1.15 is about the
     // tail it had).
-    void setWireSustain(double s) { wireSus_ = s > 0.1 ? s : 0.1; }
+    void setWireSustain(double s) { wireSus_ = s > 0.1 ? s : 0.1; if (r_) r_->setWireSustain(s); }
     static constexpr double kWireSustain = 1.15;
     // Wire Tension's loose end backs the wires off the head (Kris, 2026-11-30, render 93 b): their
     // noise kWireLooseDb x t^1.5 dB down and its decay rates x (1 - kWireLooseDecay x t), so the
@@ -246,7 +287,7 @@ public:
     static constexpr double kWireLooseDb = 5.5, kWireLooseDecay = 0.4;
     // the loose end's dB per drum (kWireLooseDb by default): the plugin takes each snare the same
     // share of the way toward its own wires-off sound as the Snare (render 93 b)
-    void setWireLooseDb(double db) { looseDb_ = db; }
+    void setWireLooseDb(double db) { looseDb_ = db; if (r_) r_->setWireLooseDb(db); }
     // A smooth Wire Tension range (plugin only; Kris, 2026-12-13, the copper snare, sweep B): t 0 is
     // tighter than recorded ("tight 1"), the model as fitted falls where it does on the knob (the
     // t -> s table), t 1 is nearly the wires-off model (`off`, the same slots and layers). At each
@@ -262,6 +303,60 @@ public:
     // The other Wire Tension (the shares, the loose dB and decay) is then off for this drum; the wire
     // sustain applies as before. tools: the copper's `tension3.py` (reference) builds the table.
     void setWireRange(const DrumData* off, std::vector<double> t, std::vector<double> s);
+    // the range's loose end: how much of the wires' excess is gone at t 1 (dB, power; kRangeLooseDb by default; the Snare's
+    // own, Kris 2026-12-22: its wires came off too soon)
+    void setWireRangeLooseDb(double db) { rangeLooseDb_ = db; if (r_) r_->setWireRangeLooseDb(db); }
+    // and the share of the wires' damping of the head kept at t 1 (kRangeKept by default)
+    void setWireRangeKept(double k) { rangeKept_ = k; if (r_) r_->setWireRangeKept(k); }
+    // The Snare's loose wires (plugin only; Kris, 2026-12-22, sweep S32, the loose side reworked 2026-12-23, variant K;
+    // tools/fit/new_drums/snare_wires.py is the reference). With setWireRange (its target: data().wireTarget, the wires-off
+    // sound on this model's slots; its t -> s table ending at (v0, 0.5)), the knob from v0 (the model as fitted) to 1 is the
+    // loose side, L = (t - v0) / (1 - v0):
+    //  - the head comes forward: each slot's amplitude and decay rate move to the target's (u = headU L);
+    //  - the wires hit the head: kWires groups, each a mass on a spring (fw x 0.85 .. 1.15 Hz, damping 0.02) pulled up to
+    //    -pre against the head's motion h (the bank's tones below 3.6 x the main note, (L + R) / 2, / hnorm), a linear
+    //    contact (fc Hz, damping 0.3) where a wire is above the head; looser, pre x (1 - L / gap) and fw x (1 - slack L).
+    //    The buzz b: the contact force (mean) above 1 kHz; E its rms over kWireEnvT; E_fit the same wires at the default's
+    //    preload; x = clip(E / E_fit, 0, 30)^w, w the smoothstep of L / ramp;
+    //  - the wires' noise (its tone as fitted) x G = k g, g x smoothed over kWireGainT from 1 at each hit (the level follows
+    //    the contact smoothly: S32's 0.3 ms grain gated the noise, which sounded bit-crushed), k per hit from the table
+    //    (articulation, velocity, L: the wires' energy over the tones' the default's + xdb L dB);
+    //  - the wires' noise bands ring as one, longer: each decay rate rate^(1 - L) median^L (1 - dl L), the median the
+    //    layer's (no band outlasting the rest: the tail's "swoosh");
+    //  - the target's noise fills in x w (1 - clip(smooth3ms(x k 10^(-xdb L / 20)), 0, 1)).
+    // At or below v0 it plays as before. A stereo drum only (the head's motion is the shared bank's).
+    // V3 (the Snare, Kris 2026-12-23; snare_wires.py's Snare3): split on, the wires' noise parted at the head's range, each
+    // band's weight w 1 below splitLo, 0 above splitHi (log between, at its centre): the low part does not follow the contact,
+    // it fades as the wires loosen (x (1 - L)) and the target's noise comes in there (x L); the high part, the rattle,
+    // follows the contact as above (k from the rattle's own energy). And the level: each hit x lvl, from a table over
+    // articulation, velocity and knob (the knob, not L: the tight side too), keeping its loudness at the default's.
+    struct WireContact
+    {
+        double v0 = 0.15, hnorm = 1, pre = 0.0372, fw = 120, gap = 0.85, slack = 0.5, fc = 3000, ramp = 0.35;
+        double headU = 0.5, xdb = 6, dl = 0.25;
+        std::vector<double> vels;                          // the table's velocities, descending (1 .. 0)
+        std::vector<double> Ls;                            // its L, ascending (0 .. 1)
+        std::array<std::vector<double>, kNumArts> k;       // per articulation: k[vel * Ls.size() + L]
+        bool split = false;
+        double splitLo = 1000, splitHi = 3000;
+        std::vector<double> lvlKnobs;                      // the level table's knob points, ascending (empty: no level table)
+        std::array<std::vector<double>, kNumArts> lvl;     // per articulation: lvl[vel * lvlKnobs.size() + knob]
+    };
+    static constexpr int kWires = 8;
+    static constexpr double kWireEnvT = 0.010, kWireGainT = 0.008;   // the loose wires' contact level and gain smoothing (s)
+    // Hit Variation's amounts at the default 25 % (Kris, 2026-12-23; x hv / 0.25): the strength (velocity, sd), the upper
+    // tones' and stick attack's tilt (dB per octave, sd), a rim shot's crack / cross stick's knock (dB, sd), and the
+    // outward scatter's edge tones (x the scatter's share of the way to the rim)
+    static constexpr double kVarVel = 0.015, kVarTilt = 0.25, kVarCrackDb = 1.0, kVarEdge = 3.0;
+    void setWireContact(const WireContact* c) { wc_ = c; if (r_) r_->setWireContact(c); }
+    // The wires choking the head (the copper, Kris 2026-12-23; tools/fit/new_drums/copper_v3.py): after each head or rim
+    // hit the tones below cut x the main note fall depthDb (linear in dB, an extra damping) from tLand over ramp s, as the
+    // wires land back; looser (setWireContact's L) they land at tLand / (1 - 0.5 L) and choke depthDb (1 - L); null: none
+    struct WireChoke { double tLand = 0.045, ramp = 0.030, depthDb = 19.0, cut = 1.24; };
+    void setWireChoke(const WireChoke* c) { ch_ = c; }
+    // A stereo drum's R channel noise partly L's (the Snare, Kris 2026-12-22): per band R's white noise is sqrt(rho) L's +
+    // sqrt(1 - rho) its own, rho from rho0 at a hit to rho1 (time constant tau s); the stick's burst noise rhoB of L's
+    void setNoiseShare(double rho0, double rho1, double tau, double rhoB);
     static constexpr double kRangeBodyTight = 1.12, kRangeKept = 0.075, kRangeTightDb = 2.0, kRangeLooseDb = 14.0;
     static constexpr double kRangeTightK[3] = { 0.8, 0.5, 0.35 };
     // The monotone cubic through (0, v0), (0.5, v1), (1, v2) at s, as scipy's PchipInterpolator
@@ -269,30 +364,30 @@ public:
     // A ring cap: from the next strike of articulation art, the partials from lo to hi Hz ring for at
     // most t60 seconds (their decay rate raised to 6.91 / t60 where it is lower). The plugin caps
     // the long, stray rings of the piccolo and the Popcorn Snare (Kris, 2026-11-30). None by default.
-    void addRingCap(Art art, double lo, double hi, double t60) { ringCaps_.push_back({ art, lo, hi, 6.907755 / t60 }); }
-    void clearRingCaps() { ringCaps_.clear(); }
+    void addRingCap(Art art, double lo, double hi, double t60) { ringCaps_.push_back({ art, lo, hi, 6.907755 / t60 }); if (r_) r_->addRingCap(art, lo, hi, t60); }
+    void clearRingCaps() { ringCaps_.clear(); if (r_) r_->clearRingCaps(); }
     // The fundamental's cluster evened (as tools/snares_off.py does for the piccolo's wires-off
     // model): from the next strike, no mode from 0.82 to hi (1.05 by default) x f_main rings longer than the
     // cluster's strongest, at any Wire Tension (Kris, 2026-11-30: loose wires let the piccolo's
     // lower modes outlast it, its pitch sliding down). Off by default.
-    void setEvenFundamental(bool on, double hi = 1.05) { evenFund_ = on; evenHi_ = hi; }
+    void setEvenFundamental(bool on, double hi = 1.05) { evenFund_ = on; evenHi_ = hi; if (r_) r_->setEvenFundamental(on, hi); }
     // A layer's band gain: articulation art's velocity layer `layer` (0 the hardest) with its partials
     // from lo to hi Hz db louder, before the layers are blended. The plugin evens out a recorded hit
     // whose balance stands apart from its neighbours' (Kris, 2026-11-30: the piccolo's second rim
     // shot layer, an octave's tilt up). None by default.
-    void addLayerGain(Art art, int layer, double lo, double hi, double db) { layerGains_.push_back({ art, layer, lo, hi, std::pow(10.0, db / 20.0) }); }
+    void addLayerGain(Art art, int layer, double lo, double hi, double db) { layerGains_.push_back({ art, layer, lo, hi, std::pow(10.0, db / 20.0) }); if (r_) r_->addLayerGain(art, layer, lo, hi, db); }
     static double wireDampingKept(double t);
 
     double tuneRatio() const { return tune_; }
     double decayMul(double f) const;            // multiplies decay rates (decay parameter)
     const DrumData& data() const { return *d_; }
-    bool silent() const { return ! bankActive_ && ! twinActive_ && nTr_ == 0 && nPulse_ == 0 && nBurst_ == 0 && ! noiseActive_; }
+    bool silent() const { return ((! bankActive_ && ! twinActive_) || noBank_) && nTr_ == 0 && nPulse_ == 0 && nBurst_ == 0 && ! noiseActive_ && (! r_ || r_->silent()); }
     // The modal slots ringing: the kit's cost estimate for rendering this drum (heaviest first).
     int ringingSlots() const { return nAct_; }
     double bandNorm(int j) const { return bnorm_[(size_t) j]; }
 
     // Test hook: replace all noise by silence (deterministic output for the reference test).
-    void setNoiseless(bool b) { noiseless_ = b; }
+    void setNoiseless(bool b) { noiseless_ = b; if (r_) r_->setNoiseless(b); }
 
 private:
     using C = std::complex<double>;
@@ -322,6 +417,7 @@ private:
     void computePoles(bool all, double gam);
     void renderBank(double* out, int n);
     void renderNoise(double* out, int n);
+    void renderNoiseRun(double* out, int n, const double* fade, bool first);   // fade: the felt's, or nullptr
     void renderTransients(double* out, int n);
     void renderPulses(double* out, int n);
     void renderBursts(double* out, int n);
@@ -363,6 +459,8 @@ private:
     double decayN_ = 1, tuneDecay_ = 1;   // Tune's loss law (init) and its factor on the decay rates (setTune)
     bool tunePhysics_ = false;            // setTunePhysics
     double tune_ = 1, lug_ = 0, decay_ = 1, glideAmt_ = 1, clickMix_ = 1, noiseMix_ = 1, velRange_ = 30;
+    double hitGain_ = 1;   // setHitGain
+    bool stay_ = false; double headGain_ = 1, wiresGain_ = 1;   // setWiresStay
     std::array<double, kNumArts> artTrim_ { 1.0, 1.0, 1.0 };
     double airPitch_ = 1;
     double strikePos_ = 0.35, sf_ = 1, sizeIn_ = 14, tubeLen_ = 1, depthQ_ = 1, recDepthIn_ = 10;
@@ -371,6 +469,7 @@ private:
     std::vector<double> tubefac_;
     std::vector<double> wireShare_, wireFac_; // wire tension: per slot, the share; the decay-rate factor (1: as recorded)
     double wireT_ = 0, wireSus_ = 1, looseDb_ = kWireLooseDb;
+    double rangeLooseDb_ = kRangeLooseDb, rangeKept_ = kRangeKept;
     const DrumData* rangeOff_ = nullptr;               // setWireRange: the wires-off model (null: off)
     std::vector<double> rangeT_, rangeS_;              // its t -> s table
     double rangeS() const;                             // s at the Wire Tension set
@@ -396,6 +495,16 @@ private:
     std::vector<double> wblk_, mag_, gr_, gi_, hr_, hi_;
     std::vector<int> act_;
     int nAct_ = 0;
+    // a stereo drum's one bank (DrumData::bankOutL / R): each slot's state as its louder channel hears it, read
+    // as it is into that channel (domL_: L) and through the cross weight (cXr_, cXi_) into the other; the lug
+    // twins by their slot's; actX_ the ringing slots louder in R (act_ those louder in L)
+    bool shared_ = false;            // this drum rings a stereo bank
+    bool noBank_ = false;            // this drum is a stereo drum's R channel: no bank of its own
+    std::vector<char> domL_, twDomL_;
+    std::vector<double> cXr_, cXi_, cLabs_, twXr_, twXi_, wr_, wi_;
+    std::vector<C> cL_;
+    std::vector<int> actX_, twL_, twR_;
+    void renderBank2(double* outL, double* outR, int n);
     bool polesDirty_ = true, magDirty_ = true;
     std::vector<double> scratchA_, scratchB_, scratchC_, scratchPh_;
 
@@ -403,6 +512,12 @@ private:
     std::vector<BandPass> bp_;
     NoiseBank noise_;
     std::vector<double> bnorm_, env_, nd_, bandfc_, bmul_, effEnv_, effR_;
+    // The felt beater's noise fade (2026-12-24): at a felt hit on noise already running, each band's new level
+    // (nAdd_) comes in along the contact force's running sum (nFade_, 0 to 1 over the contact) and the restrike's
+    // drop of the old noise (nEm_) along the same curve, instead of in one sample; env_ holds the whole level
+    std::vector<double> nAdd_, nAddEff_, nFade_, nOldW_;
+    int nFadeLeft_ = 0, nFadePos_ = 0;
+    double nEm_ = 1.0;
     bool noiseActive_ = false;
     Noise vrng_ { 1 };
 
@@ -418,6 +533,41 @@ private:
     std::vector<double> bbnorm_;
     std::vector<double> benv_;            // scratch: summed burst envelopes [sample][band]
     int maxBlock_ = 1024;
+    // the loose wires (setWireContact)
+    const WireContact* wc_ = nullptr;
+    double wcL_ = 0, wcW_ = 0, wcK_ = 1, wcPre_ = 0, wcFw_ = 0;
+    double wcTrim_ = 1;                                // V3: this hit's level gain (the contact reads the head's motion before it)
+    bool split_ = false;                               // V3: the wires' noise split this hit (WireContact::split, loose)
+    std::vector<double> spGa_, spGb_, spFa_, spFb_;     // per band: its wires x (G spGa + spGb), the target's x (F spFa + spFb)
+    double wireLevel(Art art, double vel) const;       // V3's level table at the knob
+    const WireChoke* ch_ = nullptr;                    // the wires' choke (setWireChoke)
+    double chAge_ = 0, chT0_ = 0, chT1_ = 0, chRate_ = 0, chNow_ = 0;   // samples since the hit, the window, nepers per sample
+    std::vector<char> chMask_;                         // the choked tones
+    void chokeStep(int b);
+    struct WireSim
+    {
+        double y[kWires] {}, v[kWires] {};
+        double hp1 = 0, hp2 = 0, e = 0;             // the buzz's high pass, its rms over kWireEnvT
+    };
+    WireSim wSim_, wFit_;
+    double hPrev_ = 0, eS_ = 0, gS_ = 0;                // the head's last motion; the fill's 3 ms smoothing; the gain's
+    double hpB0_ = 0, hpB1_ = 0, hpB2_ = 0, hpA1_ = 0, hpA2_ = 0, s3b_ = 0, s3a_ = 0, sEb_ = 0, sEa_ = 0, sGb_ = 0, sGa_ = 0;
+    std::vector<int> lowIdx_;                           // the slots below 3.6 x the main note
+    std::vector<double> hBuf_, gBuf_, fBuf_;            // per render: the head's motion, the wires' gain, the fill's
+    double* hOut_ = nullptr;                            // renderBank2 adds the head's motion here when set
+    const double* extG_ = nullptr; const double* extF_ = nullptr;   // a stereo drum's R channel: L's gains
+    std::vector<double> env2_, nd2_, eff2_, effR2_;     // the target's noise (the fill)
+    double wireLoose() const;
+    double contactK(Art art, double vel, double L) const;
+    void contactGains(int n);
+    double wireStep(WireSim& w, double h, double hv, double pre, double fw);
+    // the noise share (setNoiseShare; R channel)
+    bool share_ = false;
+    double shRho0_ = 0, shRho1_ = 0, shTau_ = 0.01, shRhoB_ = 0;
+    long shT_ = 0;
+    uint32_t noiseSeed_ = 0, burstSeed_ = 0;
+    std::vector<double> mixA_, mixB_, bmixA_, bmixB_;
+    std::unique_ptr<Drum> r_;   // a stereo drum's R channel (stereo())
 };
 
 class Kit
@@ -562,6 +712,7 @@ private:
     int chunk_ = kChunk;
     bool noiseless_ = false;
     std::vector<std::vector<double>> outs_;
+    std::vector<std::vector<double>> outsR_;   // a stereo drum's R channel (empty for a mono drum); outs_ holds its L
     std::vector<double> mix_, head_, drive_, wire_, bandEnv_;
     bool wireTone_ = false;
     std::vector<std::pair<int, double>> airLess_;   // drums with less than a full share in the air: (drum, 1 - share)
@@ -576,13 +727,14 @@ private:
     struct Shell
     {
         std::vector<double> b0, a1, a2, g, s1, s2;
+        std::vector<double> s1r, s2r;     // a stereo drum's R channel: the same shell, its own states
         double amt = 0, target = 0, depthIn = 0, diamIn = 0;
         int lugs = 0;
         bool live = false;                // the bank may still be ringing
     };
     std::vector<Shell> shell_;
     void designShell(int drum);
-    void runShell(int drum, double* o, int n, bool drumSilent);
+    void runShell(int drum, double* o, double* oR, int n, bool drumSilent);   // oR: a stereo drum's R channel, else null
     dhpool::JobPool* pool_ = nullptr;
     std::vector<int> runOrder_, quiet_;   // per chunk: the drums to share, heaviest first; the silent ones
     int jobN_ = 0;                        // the chunk's length, for the jobs

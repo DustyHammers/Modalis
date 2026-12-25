@@ -32,19 +32,26 @@ import engine as E  # noqa: E402
 # snare3_off, the piccolo's wires-on and wires-off models (the Snare's PICCOLO size, Kris
 # 2026-11-28), come last, so every other drum keeps its index and its place in the snare buzz.
 KIT = [
+    # the bass drums, the Snare (wires on, snare1, and off, snare2) and the gong drum refitted (Kris, 2026-12-22) to his own
+    # stereo ladder recordings, the way the toms were; stereo drums (docs/ENGINE.md, "Stereo drums"). The Snare's head,
+    # rim shot and cross stick each in their own block of slots. The SP models they replace (KICK_705, KICK_707,
+    # SNRE_720, SNRE_722, TOM_735_SPgongtom1) are kept unbaked: tools/snares_off.py still derives from SNRE_720 / 722
+    # Kick 1 and Kick 2: main's ddrum SP kicks in faux stereo (Kris, 2026-12-24; tools/fit/kicks/faux_kicks.py)
     ('kick1',   'KICK_705_SPkick2_DRY7S'),
     ('kick2',   'KICK_707_SPkick2_DRY7S'),
-    ('snare1',  'SNRE_720_SPsnare1_shared'),
-    ('snare2',  'SNRE_722_SPsnare2_shared'),
+    ('snare1',  'SNRE_990_Main_on'),
+    ('snare2',  'SNRE_991_Main_off'),
     ('snare4',  'SNRE_725_SPsnare4_shared'),
     ('snare4_off', 'SNRE_725_SPsnare4_off_derived'),   # tools/snares_off.py
-    ('tom1',    'TOM_729_SPtom1_DRY7S'),
-    ('tom2',    'TOM_730_SPtom2_DRY7S'),
-    ('tom3',    'TOM_731_SPtom3_DRY7S'),
-    ('tom4',    'TOM_732_SPtom4_DRY7S'),
-    ('tom5',    'TOM_733_SPtom5_DRY7S'),
-    ('tom6',    'TOM_734_SPtom6_DRY7S'),
-    ('gong',    'TOM_735_SPgongtom1_DRY7S'),
+    # the redone toms (Kris, 2026-12-20): fitted to his own stereo head recordings, stereo drums with one image
+    # per mode (docs/ENGINE.md, "Stereo drums"); they replace the SP toms (TOM_729 .. TOM_734, kept unbaked)
+    ('tom1',    'TOM_970_Tom10in'),
+    ('tom2',    'TOM_971_Tom12in'),
+    ('tom3',    'TOM_972_Tom13in'),
+    ('tom4',    'TOM_973_Tom14in'),
+    ('tom5',    'TOM_975_Floor16in'),
+    ('tom6',    'TOM_976_Floor18in'),
+    ('gong',    'TOM_735_Gong22_stereo'),
     ('octo1',   'TOM_736_SPoctoban1_DRY7S'),
     ('octo2',   'TOM_737_SPoctoban2_DRY7S'),
     ('octo3',   'TOM_738_SPoctoban3_DRY7S'),
@@ -60,15 +67,29 @@ KIT = [
     # and off (docs/ENGINE.md, "The copper snare"). Last, so every other drum keeps its index
     ('snarecu',     'SNRE_960_Copper14x7'),
     ('snarecu_off', 'SNRE_960_Copper14x7_off'),
+    # the new 15" rack tom (Kris, 2026-12-20: 15 x 14, 8 lugs), with the redone toms. Last, so every other drum
+    # keeps its index
+    ('tom15',   'TOM_974_Tom15in'),
+    # the refit stereo kicks, 24" x 16" drums (Kris, 2026-12-24): kit-builder types Kick 3 and Kick 4, last so every
+    # other drum keeps its index
+    ('kick3',   'KICK_980_Kick1'),
+    ('kick4',   'KICK_981_Kick2'),
 ]
 # The kit's catalog head diameters where they differ from the prototype's NATIVE_IN, which gives
 # every snare 14" (Kris, 2026-11-24: Snare 4 is a 10" snare). native_in is only the Size
 # parameter's reference: at the catalog size the drum sounds as modelled (sf = 1); its range is
 # 0.5x .. 2x that. Nothing else in the bake depends on it.
-CATALOG_IN = {'snare4': 10.0, 'snare4_off': 10.0, 'roto8': 8.0, 'roto10': 10.0, 'roto12': 12.0}
+CATALOG_IN = {'snare4': 10.0, 'snare4_off': 10.0, 'roto8': 8.0, 'roto10': 10.0, 'roto12': 12.0, 'kick3': 24.0, 'kick4': 24.0}
 # Baked and checked like the kit's drums, but not in the kit (not in kit.bake.json, not packed into
 # the plugin). None now: Snare 3, kept here from 2026-11-26, is back as the piccolo.
 RESERVED = []
+# The Snare's Wire Tension target (Kris, 2026-12-22, sweep S32): the wires-off recordings fitted onto the wires-on model's
+# slots (tools/fit/new_drums/onto_on.py), baked into the wires-on drum's file as "wire_target" (KitData.cpp: DrumData::
+# wireTarget); not a drum of its own
+WIRE_TARGET = {'snare1': 'SNRE_992_Main_wire_target'}
+# Its long rings capped at the wires-off drum's (Kris, 2026-12-23, Wire Tension V3; tools/fit/new_drums/target_cap.py): the
+# head goes all the way to the target as the wires loosen, and its 1069 Hz rang 1.9 s, a bell. The model file stays as it is.
+WIRE_TARGET_CAP = {'snare1': 'SNRE_991_Main_off'}
 # Snares with no sympathetic head bank and wire buzz: the Popcorn Snare's wires-off model only
 # plays when hit, so the kit's buzz stays as it was (Kris, 2026-11-26).
 NO_SYM = {'snare4_off'}
@@ -136,8 +157,61 @@ def layer_out(l):
     }
 
 
-def bake_drum(key, model):
+def stereo_layers(L, u):
+    """A stereo model's layers as one channel hears them: each slot's amplitude and phase times that channel's
+    fixed weight u (prototype/engine.py's stereo drums: the channel is Re(u z) of the one bank)"""
+    out = []
+    for l in L:
+        ph = np.asarray(l['phase']); z = np.asarray(l['amp']) * np.exp(1j * ph) * u
+        # a slot silent in this layer keeps its phase (in the channel's basis): the edge tones play from it
+        phase = np.where(np.abs(z) > 0, np.angle(z), np.angle(np.exp(1j * ph) * np.where(np.asarray(u) == 0, 1, u)))
+        out.append({**l, 'amp': np.abs(z).tolist(), 'phase': phase.tolist()})
+    return out
+
+
+def bank_basis(uL, uR):
+    """A stereo drum's one mode bank in C++ (Engine.cpp, "one bank, two outputs"): each slot's state is kept as its
+    louder channel hears it (u_dom = uL or uR, whichever is larger), so that channel reads the state as it is and
+    the other through c = u_other / u_dom (|c| <= 1). Returns u_dom and, per slot, [cL re, cL im, cR re, cR im]
+    with the louder channel's weight exactly 1."""
+    uL = np.asarray(uL); uR = np.asarray(uR)
+    domL = np.abs(uL) >= np.abs(uR)
+    udom = np.where(domL, uL, uR)
+    out = []
+    for k in range(len(uL)):
+        c = 0j if udom[k] == 0 else (uR[k] / udom[k] if domL[k] else uL[k] / udom[k])
+        out.append([1.0, 0.0, float(c.real), float(c.imag)] if domL[k] else [float(c.real), float(c.imag), 1.0, 0.0])
+    return udom, out
+
+
+def right_layer(l):
+    """the R channel's per-layer data (KitData.cpp's "right"): its amplitudes, phases, noise layer, transient"""
+    o = layer_out({**l, 'noise': l['noise_r'], 'transient': l.get('transient_r')})
+    return {k: o[k] for k in ('amp', 'phase', 'noise_peak', 'noise_decay', 'tr_modes', 'tr_pulses', 'tr_burst')}
+
+
+# The drums whose stereo image is held steady across velocity at the bake (tools/steady_image.py; Kris, 2026-12-24):
+# the 10" tom (Tom 1), which the 8" plays too. The locked model file is read as it is.
+STEADY_IMAGE = {'tom1'}
+_steady_files = {}
+
+
+def model_file(key, model):
+    """The model file a drum is baked (and port-checked) from: its own, or for STEADY_IMAGE a steadied copy under the
+    same file name (the engine's per-model seeds go by the name)"""
     path = os.path.join(ROOT, 'resources', 'models', model + '.json')
+    if key not in STEADY_IMAGE: return path
+    if key not in _steady_files:
+        import tempfile
+        from steady_image import steady
+        out = os.path.join(tempfile.mkdtemp(), model + '.json')
+        json.dump(steady(json.load(open(path))), open(out, 'w'))
+        _steady_files[key] = out
+    return _steady_files[key]
+
+
+def bake_drum(key, model, path=None):
+    path = path or model_file(key, model)
     d = E.ModalDrum(path, restrike_damp=True, variation=False)
     m = d.m
     arts = m.get('articulations') or {'head': {'layers': m['layers']}}
@@ -181,7 +255,9 @@ def bake_drum(key, model):
         'glide_gmax': float(d.gmax),
         'bands': [[float(lo), float(hi)] for lo, hi in d.bands],
         'band_norm_corr': corr,
-        'articulations': {a: [layer_out(l) for l in v['layers']] for a, v in arts.items()},
+        # a stereo drum's layers in its bank's basis (bank_basis: each slot as its louder channel hears it)
+        'articulations': {a: [layer_out(l) for l in (stereo_layers(v['layers'], bank_basis(d.uL, d.uR)[0]) if d.stereo else v['layers'])]
+                          for a, v in arts.items()},
         'lug': {
             'count': int(next((v for k, v in d.LUGS.items() if model.startswith(k)), 8)),
             'slots': [int(s) for s in d.lugS],
@@ -193,6 +269,33 @@ def bake_drum(key, model):
         'strike_gain_grid': gain_grid,
         'shape2_grid': shape_grid,
     }
+    if m.get('edge'):
+        # strike position's edge tones (prototype/engine.py EDGE_DEAD; Kris, 2026-12-21): per head layer, each slot's
+        # edge amplitude in the bank's basis (as the layers above), and the low modes' shorter ring
+        ud = np.abs(bank_basis(d.uL, d.uR)[0]) if d.stereo else np.ones(K)
+        for i, lo in enumerate(out['articulations']['head']):
+            lo['edge'] = fl(np.asarray(m['edge']['amp'][i], float) * ud)
+        out['edge_alpha'] = float(m['edge'].get('alpha', 0.0))
+        if float(m['edge'].get('rim_db', 0.0)) != 0.0:
+            out['edge_rim_db'] = float(m['edge']['rim_db'])   # the hit quieter toward the rim (the gong drum, 2026-12-22)
+    if d.m.get('levels_kept'):
+        # a model whose layers carry its recorded level steps (the redone toms' levels.py, matched to the engine's
+        # 30 dB velocity range): it plays at that range, whatever the kit's (Kris, 2026-12-21; KitData velRangeDb)
+        out['vel_range_db'] = 30.0
+    if d.stereo:
+        # a stereo drum (the redone toms): one mode bank (the layers above, in its basis) heard in L and R through
+        # "bank_out"; "right" holds the R channel's own noise layer and transient, and its amplitudes as R hears
+        # them (for the R channel's per-hit calculations: CALFTONE's energies, the driven contact's one-shot); the
+        # derived tables above (grids, lug twins, f_main) come from the shared bank and serve both
+        out['bank_out'] = bank_basis(d.uL, d.uR)[1]
+        # each slot's |u_dom|: the layers above are the shared amplitude times it, and the engine blends two layers'
+        # amplitudes in the shared amplitude's own scale (the prototype's log blend, its 1e-9 floor included)
+        out['bank_scale'] = fl(np.abs(bank_basis(d.uL, d.uR)[0]))
+        out['right'] = {
+            'bands': [[float(lo), float(hi)] for lo, hi in d.bandsR],
+            'band_norm_corr': [float(d.bnormR[j] / exact_norm(s_)) for j, s_ in enumerate(d.sosR)],
+            'articulations': {a: [right_layer(l) for l in stereo_layers(v['layers'], d.uR)] for a, v in arts.items()},
+        }
     if out['kind'] == 'snare' and key not in NO_SYM:
         k = E.Kit({key: d}, snare_buzz=0.5)
         S = k.sym[key]
@@ -233,6 +336,16 @@ def main():
     }
     for key, model in KIT + RESERVED:
         files[f'{key}.bake.json'] = bake_drum(key, model)
+        if key in WIRE_TARGET:
+            tpath = None
+            if key in WIRE_TARGET_CAP:
+                # the capped target, written under its own file name (the engine's per-model seeds go by the name)
+                import tempfile
+                sys.path.insert(0, os.path.join(ROOT, 'tools', 'fit', 'new_drums')); import target_cap  # noqa: E402
+                rd = lambda m: json.load(open(os.path.join(ROOT, 'resources', 'models', m + '.json')))
+                tdir = tempfile.mkdtemp(); tpath = os.path.join(tdir, WIRE_TARGET[key] + '.json')
+                json.dump(target_cap.fix_rim_top(target_cap.cap_target(rd(WIRE_TARGET[key]), rd(WIRE_TARGET_CAP[key]))), open(tpath, 'w'))
+            files[f'{key}.bake.json']['wire_target'] = bake_drum(key, WIRE_TARGET[key], tpath)
     bad = []
     os.makedirs(a.out, exist_ok=True)
     for name, obj in files.items():

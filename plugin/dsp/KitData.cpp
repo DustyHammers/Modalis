@@ -68,6 +68,7 @@ Layer parseLayer(const Value& l, int K, size_t nb)
     L.glideTau = l.at("glide_tau").number();
     L.glideG2 = l.at("glide_g2").number();
     L.glideTau2 = l.at("glide_tau2").number();
+    if (const auto* e = l.find("edge")) L.edge = nums(*e);
     L.noisePeak = nums(l.at("noise_peak"));
     L.noiseDecay = nums(l.at("noise_decay"));
     L.trModes = rows<4>(l.at("tr_modes"));
@@ -75,7 +76,7 @@ Layer parseLayer(const Value& l, int K, size_t nb)
     L.trBurst = rows<3>(l.at("tr_burst"));
     const size_t k = (size_t) K;
     if (L.freq.size() != k || L.decay.size() != k || L.amp.size() != k || L.phase.size() != k
-        || (! L.glideW.empty() && L.glideW.size() != k))
+        || (! L.glideW.empty() && L.glideW.size() != k) || (! L.edge.empty() && L.edge.size() != k))
         throw std::runtime_error("bake: layer slot count differs from K");
     if (L.noisePeak.size() != nb || L.noiseDecay.size() != nb)
         throw std::runtime_error("bake: layer noise band count differs");
@@ -106,6 +107,9 @@ DrumData parseDrum(const json::Value& v)
     const std::string kind = v.at("kind").string();
     d.kind = kind == "kick" ? DrumKind::Kick : kind == "snare" ? DrumKind::Snare : kind == "octoban" ? DrumKind::Octoban : DrumKind::Tom;
     d.nativeIn = v.at("native_in").number();
+    if (const auto* r = v.find("vel_range_db")) d.velRangeDb = r->number();
+    if (const auto* r = v.find("edge_alpha")) d.edgeAlpha = r->number();
+    if (const auto* r = v.find("edge_rim_db")) d.edgeRimDb = r->number();
     d.fMain = v.at("f_main").number();
     d.fref = v.at("fref").number();
     d.r0 = v.at("r0").number();
@@ -142,6 +146,46 @@ DrumData parseDrum(const json::Value& v)
         for (const auto& r : g) if ((int) r.size() != d.K) throw std::runtime_error("bake: strike grid row size");
     for (const auto& r : d.shape2Grid) if ((int) r.size() != d.K) throw std::runtime_error("bake: shape grid row size");
     if (d.shape2Grid.empty()) throw std::runtime_error("bake: no shape2 grid");
+    if (const Value* r = v.find("right"))
+    {
+        // the R channel of a stereo drum: the L channel's data with R's amplitudes, phases, noise layer and
+        // contact transient (bands of its own)
+        auto R = std::make_shared<DrumData>(d);
+        R->bands = rows<2>(r->at("bands"));
+        R->bandNormCorr = nums(r->at("band_norm_corr"));
+        if (R->bandNormCorr.size() != R->bands.size()) throw std::runtime_error("bake: right band_norm_corr size");
+        for (const auto& [name, layers] : r->at("articulations").object())
+        {
+            const int a = name == "head" ? 0 : name == "rim" ? 1 : name == "side" ? 2 : -1;
+            if (a < 0 || layers.array().size() != d.arts[(size_t) a].size())
+                throw std::runtime_error("bake: right articulation " + name + " does not match");
+            size_t i = 0;
+            for (const auto& l : layers.array())
+            {
+                Layer& L = R->arts[(size_t) a][i++];
+                L.amp = nums(l.at("amp"));
+                L.phase = nums(l.at("phase"));
+                L.noisePeak = nums(l.at("noise_peak"));
+                L.noiseDecay = nums(l.at("noise_decay"));
+                L.trModes = rows<4>(l.at("tr_modes"));
+                L.trPulses = rows<3>(l.at("tr_pulses"));
+                L.trBurst = rows<3>(l.at("tr_burst"));
+                if (L.amp.size() != (size_t) d.K || L.phase.size() != (size_t) d.K) throw std::runtime_error("bake: right layer slot count");
+                if (L.noisePeak.size() != R->bands.size() || L.noiseDecay.size() != R->bands.size())
+                    throw std::runtime_error("bake: right layer noise band count");
+            }
+        }
+        d.right = std::move(R);
+        // the one bank's outputs (bake_kit.py bank_basis): per slot [cL re, cL im, cR re, cR im]
+        if (const auto* bs = v.find("bank_scale")) d.bankScale = nums(*bs);
+        const auto w = rows<4>(v.at("bank_out"));
+        if (w.size() != (size_t) d.K) throw std::runtime_error("bake: bank_out slot count");
+        for (const auto& c : w)
+        {
+            d.bankOutL.emplace_back(c[0], c[1]);
+            d.bankOutR.emplace_back(c[2], c[3]);
+        }
+    }
     if (const Value* s = v.find("sym"))
     {
         d.hasSym = true;
@@ -150,6 +194,15 @@ DrumData parseDrum(const json::Value& v)
         d.sym.w = nums(s->at("w"));
         d.sym.href = s->at("href").number();
         d.sym.noisePeak = nums(s->at("noise_peak"));
+    }
+    if (const Value* t = v.find("wire_target"))
+    {
+        // the Snare's Wire Tension target: a drum's data on the same slots and layers (bake_kit.py WIRE_TARGET)
+        auto T = std::make_shared<DrumData>(parseDrum(*t));
+        if (T->K != d.K || T->bands.size() != d.bands.size()) throw std::runtime_error("bake: wire_target does not match");
+        for (size_t a = 0; a < T->arts.size(); ++a)
+            if (T->arts[a].size() != d.arts[a].size()) throw std::runtime_error("bake: wire_target layers do not match");
+        d.wireTarget = std::move(T);
     }
     return d;
 }

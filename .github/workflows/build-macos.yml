@@ -15,9 +15,19 @@ on:
         description: "Full tests: pool self-test, paced bench at 1-3 threads, same bits at 1-3 threads, ThreadSanitizer, editor drawing times, Cymbalis's UI checks at the pin"
         type: boolean
         default: false
+      build_only:
+        description: "Build only: the plugins built, signed and uploaded, no checks (no processor checks, cymbal identity, bench, pluginval, auval, Linux engine job)"
+        type: boolean
+        default: false
+      runner:
+        description: "Mac runner: Apple silicon (macos-15) or Intel (macos-15-intel, another pool when GitHub's Apple silicon Macs are short; the same universal build)"
+        type: choice
+        options: [macos-15, macos-15-intel]
+        default: macos-15
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # a manual run's runner in the group, so an Apple silicon and an Intel run of one branch can run side by side
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.runner || 'macos-15' }}
   cancel-in-progress: true
 
 # No releases: builds are the runs' artifacts only (Kris, 2026-11-24).
@@ -33,8 +43,8 @@ env:
 
 jobs:
   build:
-    runs-on: macos-15
-    timeout-minutes: 60
+    runs-on: ${{ inputs.runner || 'macos-15' }}
+    timeout-minutes: ${{ inputs.runner == 'macos-15-intel' && 90 || 60 }}
     env:
       XCODE_VERSION: '16.4'
       MACOSX_DEPLOYMENT_TARGET: '11.0'
@@ -65,7 +75,9 @@ jobs:
           path: .deps
           key: deps-${{ runner.os }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('CMakeLists.txt') }}
 
+      # not on the Intel Macs: there it sat over an hour without starting the build (2026-12-24)
       - name: Compiler cache
+        if: ${{ inputs.runner != 'macos-15-intel' }}
         uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: ${{ runner.os }}-${{ env.BUILD_TYPE }}
@@ -73,20 +85,25 @@ jobs:
       - name: Configure (universal arm64 + x86_64)
         run: |
           set -o pipefail
+          LAUNCH=()
+          if command -v ccache >/dev/null; then LAUNCH=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache); fi
           if ! cmake -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=${BUILD_TYPE} \
             -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
             -DFETCHCONTENT_BASE_DIR="${GITHUB_WORKSPACE}/.deps" \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache 2>&1 | tee configure.log; then
+            "${LAUNCH[@]}" 2>&1 | tee configure.log; then
             .github/scripts/annotate_errors.sh configure.log Configure
             exit 1
           fi
 
       - name: Build
+        env:
+          BUILD_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.build_only }}
         run: |
           set -o pipefail
-          if ! cmake --build build --target ${PRODUCT}_VST3 ${PRODUCT}_AU ModalisHostTest ModalisSnapshot modalis_render modalis_cymbal_identity dhpool_selftest --parallel 2>&1 | tee build.log; then
+          TARGETS="${PRODUCT}_VST3 ${PRODUCT}_AU ModalisHostTest ModalisSnapshot modalis_render modalis_cymbal_identity dhpool_selftest"
+          if [ "${BUILD_ONLY}" = "true" ]; then TARGETS="${PRODUCT}_VST3 ${PRODUCT}_AU"; fi   # build only: the plugins alone
+          if ! cmake --build build --target ${TARGETS} --parallel 2>&1 | tee build.log; then
             .github/scripts/annotate_errors.sh build.log Build
             exit 1
           fi
@@ -103,6 +120,7 @@ jobs:
       # MIDI channel, notes, the editor's page, drum and size), the tail falls silent, velocity sensitivity, the
       # editor's hits and MIDI learn, the editor opens (tools/modalis_hosttest).
       - name: Processor checks
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.build_only) }}
         run: |
           HOSTTEST=$(find build/ModalisHostTest_artefacts -type f -perm -u+x -name 'ModalisHostTest' | head -1)
           echo "HOSTTEST=$HOSTTEST" >> "$GITHUB_ENV"
@@ -113,6 +131,7 @@ jobs:
       # built in Modalis's tree and against Cymbalis's own root build without its plugin, both reading the
       # presets Modalis packed (build/presets). Both architectures: arm64 natively, x86_64 under Rosetta.
       - name: Cymbals bit for bit as Cymbalis builds them
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.build_only) }}
         run: |
           set -o pipefail
           cmake -S tools/cymbal_identity -B build-cymref -G Ninja \
@@ -138,6 +157,7 @@ jobs:
       # 1, 2 and 3 threads (the drums through the pool, the processor's test-only setting): block
       # times, pool runs per block, the caller's wait, wake-ups, the workers' CPU. 4 s per paced case.
       - name: CPU benchmark (one thread; with full tests, per block at 1-3 threads)
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.build_only) }}
         env:
           FULL_TESTS: ${{ github.event_name == 'workflow_dispatch' && inputs.full_tests }}
         run: |
@@ -231,6 +251,7 @@ jobs:
           done
 
       - name: Validate VST3 (pluginval)
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.build_only) }}
         run: |
           curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
           unzip -q pluginval.zip
@@ -242,6 +263,7 @@ jobs:
             --validate "$VST3"
 
       - name: Validate AU (auval, native + Rosetta)
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.build_only) }}
         run: |
           mkdir -p ~/Library/Audio/Plug-Ins/Components
           cp -R "$AU" ~/Library/Audio/Plug-Ins/Components/
@@ -278,7 +300,8 @@ jobs:
   # no audio is written or kept).
   engine:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.build_only) }}
+    timeout-minutes: 90   # the port check alone ran 18-31 min on PR #116 (2026-12-24), the burst check about 10 more
     steps:
       - name: Checkout
         uses: actions/checkout@v4

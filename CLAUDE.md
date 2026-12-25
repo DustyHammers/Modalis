@@ -21,7 +21,7 @@ Modalis (named Tympanis until 2026-12-08; the repo was renamed with it) is a phy
 
 | Path | Contents |
 |---|---|
-| `prototype/engine.py` | Python engine (md5 735fd0ea), the reference the C++ engine was ported from |
+| `prototype/engine.py` | Python engine (md5 5a49eb22; 87c9624a before the gong drum's rim level drop, 2026-12-22; 7019defa before strike position's edge tones, 2026-12-21; 735fd0ea before the stereo drums, 2026-12-20), the reference the C++ engine was ported from |
 | `resources/models/` | The 19 locked kit models (modal data per articulation and velocity layer): the 17 fitted ones and the Popcorn Snare's and the piccolo's (Snare 3) wires-off models derived from them (`tools/snares_off.py`) |
 | `resources/bake/` | Baked kit for the C++ engine (`tools/bake_kit.py`), packed into the plugin (`tools/pack_bake`) |
 | `plugin/dsp/` | C++ engine, no JUCE (`Engine.h`, `KitData.h`, `Filters.h`, `Json.h`, `Shell.h`) |

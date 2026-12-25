@@ -17,7 +17,8 @@ Per articulation (head, rim, side) and velocity layer (matched by relative posit
   - noise bands below 1 kHz (the body's unresolved ring): level and decay ratios looked up at the
     same place relative to the main mode; at and above 1 kHz (the wires, fixed in frequency): by
     absolute band. Noise T60 capped at 1 s, as in every snare model.
-Amplitudes, phases, glide and the modelled transients (pulses, modes, burst) are unchanged, but
+Amplitudes, phases, glide, the modelled transients (pulses, modes, burst) and, on a faux-stereo wires-on model (Kris,
+2026-12-23), its images are unchanged (its R noise a copy of L's as derived, its R attack as L's), but
 for the piccolo (Kris, 2026-11-28, render 89 C: its loudest hit bent in pitch with the snares off):
   - no glide (glide_g 0 in every layer): its tension glide (11 %, 0.21 s) was hidden by the wires;
   - its fundamental's cluster (0.82 .. 1.05 x f_main, 202 .. 258 Hz) dies no slower than the
@@ -124,6 +125,8 @@ def derive(TARGET, OUT, even):
                     j = int(np.argmin(np.abs(np.log(centres / fon) - math.log(cen / ftg))))
                 b['peak_rms'] = float(b['peak_rms'] * math.exp(lvl[j]))
                 b['decay'] = float(max(b['decay'] * math.exp(dcy[j]), 6.91 / NOISE_T60_CAP))
+            if 'noise_r' in L:   # faux stereo (2026-12-23): the R channel's noise a copy of L's, as tools/fit/copper/faux_stereo.py
+                L['noise_r'] = copy.deepcopy(L['noise'])
             if even:
                 L['glide_g'] = 0.0
                 F, D, A = (np.array(L[k], float) for k in ('freq', 'decay', 'amp'))
@@ -131,6 +134,7 @@ def derive(TARGET, OUT, even):
                 if m.any():
                     dmain = D[m][np.argmax(A[m])]
                     L['decay'] = [float(max(dd, dmain)) if mm else float(dd) for dd, mm in zip(D, m)]
+    if 'layers' in res: res['layers'] = res['articulations']['head']['layers']   # the head's layers, as derived
     res['fix'] = tg.get('fix', '') + ' + snares off, derived from the SNRE_720 / SNRE_722 wires-on / wires-off pair (tools/snares_off.py)'
     res['locked'] = LOCKED[OUT]
     res['derived_from'] = {'target': TARGET, 'on': ON, 'off': OFF, 'tool': 'tools/snares_off.py'}

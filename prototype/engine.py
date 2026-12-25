@@ -8,9 +8,15 @@ from scipy.special import jn, jn_zeros
 SR=44100; BLK=32
 # fixed one-third-octave bands of the modelled contact noise burst (180 Hz up)
 BURST_BANDS=[(180*2**(k/3),180*2**((k+1)/3)) for k in range(24) if 180*2**(k/3)<19000]
+# strike position's edge tones (Kris, 2026-12-21): a head hit past EDGE_DEAD beyond the as-recorded strike r0 adds the
+# model's 'edge' amplitudes, in proportion w = (r - r0 - EDGE_DEAD) / (0.95 - r0 - EDGE_DEAD) (1 at 0.95), and the
+# low modes (below 3.6x the main note) ring shorter, their decay rate x (1 + alpha w). At and round r0: nothing.
+EDGE_DEAD=0.045
 # Native sizes from the 1996 TAMA catalog (Simon Phillips Starclassic Maple kit). Best-effort reading of a low-res scan.
 NATIVE_IN={'KICK':22.0,'SNRE':14.0,'TOM_729':10.0,'TOM_730':12.0,'TOM_731':13.0,'TOM_732':14.0,'TOM_733':16.0,'TOM_734':18.0,
-           'TOM_735':22.0,'TOM_736':6.0,'TOM_737':6.0,'TOM_738':6.0,'TOM_739':6.0}
+           'TOM_735':22.0,'TOM_736':6.0,'TOM_737':6.0,'TOM_738':6.0,'TOM_739':6.0,
+           # the redone toms (Kris, 2026-12-20), from his own stereo recordings; the 15" a 15x14 rack tom
+           'TOM_970':10.0,'TOM_971':12.0,'TOM_972':13.0,'TOM_973':14.0,'TOM_974':15.0,'TOM_975':16.0,'TOM_976':18.0}
 OCTOBANS=('TOM_736','TOM_737','TOM_738','TOM_739')
 NATIVE_STRIKE=0.35   # assumed strike radius (fraction of head radius) of the original recordings - not measured
 # Parameter table. 'exposed' is left undecided (None): which ones reach the plugin UI is Kris's call.
@@ -78,6 +84,30 @@ class ModalDrum:
         self.sf=1.0; self.size_in=self.D0
         if size_in is not None: self.set_size(size_in)
         self.tubefac=np.ones(len(self.F)); self.tube_len=1.0; self.set_tube_len(tube_len)
+        self.stereo='stereo' in m
+        ed=m.get('edge'); self.EA=np.array(ed['amp'],float) if ed else None; self.edge_alpha=float(ed.get('alpha',0.0)) if ed else 0.0
+        self.edge_rim_db=float(ed.get('rim_db',0.0)) if ed else 0.0   # the hit quieter toward the rim (dB at 0.95; Kris, 2026-12-22, the gong drum)
+        if self.stereo: self._stereo_init(m)
+    # ---------------- stereo drums (Kris, 2026-12-20: the redone toms, fitted to stereo recordings) ----------------
+    def _stereo_init(self,m):
+        """A stereo drum: one mode bank, each mode heard in L and R through its own fixed complex weight (one image per
+        mode for every layer: 'stereo': {'uL','uR'} as [re, im] per slot); the layers' amp/phase drive the shared bank.
+        The R channel has its own noise layer ('noise_r') and contact transient ('transient_r'); 'noise' and
+        'transient' are L's. render() gives (L + R) / 2 (the plugin's mono out), render2() L and R. Mono models never
+        reach this code."""
+        st=m['stereo']; self.uL=np.array([complex(a,b) for a,b in st['uL']]); self.uR=np.array([complex(a,b) for a,b in st['uR']])
+        def chan(L):
+            return dict(NPk=np.array([[b['peak_rms'] for b in l['noise_r']] for l in L]),NDk=np.array([[b['decay'] for b in l['noise_r']] for l in L]),
+                        TR=[l.get('transient_r') for l in L],bands=[(b['lo'],b['hi']) for b in L[0]['noise_r']])
+        self._rt={a:chan(v['layers']) for a,v in self.arts.items()} if self.arts else {'head':chan(self.m['layers'])}
+        R=self._rt['head']; self.bandsR=R['bands']; self.NPkR=R['NPk']; self.NDkR=R['NDk']; self.TRr=R['TR']
+        self.sosR=[butter(2,[lo,min(hi,21000)],'band',fs=SR,output='sos') for lo,hi in self.bandsR]
+        _r=np.random.default_rng(0).standard_normal(1<<16)
+        self.bnormR=np.array([1/np.sqrt(np.mean(sosfilt(s_,_r)[2000:]**2)) for s_ in self.sosR])
+        self.bandfcR=np.array([np.sqrt(lo*hi) for lo,hi in self.bandsR])
+        self.envR=np.zeros(len(self.bandsR)); self.ndR=self.NDkR[-1].copy(); self.ziR=[np.zeros((2,2)) for _ in self.bandsR]
+        self.rngR=np.random.default_rng(8)                  # R's noise independent of L's
+        self.transientsR=[]; self.pulsesR=[]; self.burstsR=[]; self.bziR=[np.zeros((2,2)) for _ in BURST_BANDS]; self.brngR=np.random.default_rng(12)
     # ---------------- mode shapes / strike position ----------------
     def _label_modes(self):
         """Strike-position model.
@@ -101,7 +131,8 @@ class ModalDrum:
             else:
                 self.mode_kind[k]=2; self.dense_idx[k]=np.where(np.abs(np.log(rat/r))<np.log(1.08))[0]
     LUGS={'TOM_729':6,'TOM_730':6,'TOM_731':6,'TOM_732':6,'TOM_733':8,'TOM_734':8,'TOM_735':10,'KICK':10,'SNRE':10,
-          'TOM_736':4,'TOM_737':4,'TOM_738':4,'TOM_739':4}     # lugs per head (assumed typical counts)
+          'TOM_736':4,'TOM_737':4,'TOM_738':4,'TOM_739':4,     # lugs per head (assumed typical counts)
+          'TOM_970':6,'TOM_971':6,'TOM_972':6,'TOM_973':6,'TOM_974':8,'TOM_975':8,'TOM_976':8}   # the 15": 8 lugs (Kris)
     def _lug_setup(self):
         """Uneven lug tension (lug_detune 0..1, 0 = evenly tuned, as sampled). The head's tension varies around the rim,
         with the same mean (the fundamental stays in tune). A tension ripple at angular harmonic 2m splits each degenerate
@@ -201,6 +232,7 @@ class ModalDrum:
         t=self._art_tables[art]; self.art=art
         self.nl=t['nl']; self.LF=t['LF']; self.LD=t['LD']; self.A=t['A']; self.P=t['P']; self.G=t['G']; self.Gs=t['G']
         self.T=t['T']; self.G2=t['G2']; self.T2=t['T2']; self.GW=t['GW']; self.TR=t['TR']; self.NPk=t['NPk']; self.NDk=t['NDk']
+        if getattr(self,'stereo',False): R=self._rt[art]; self.NPkR=R['NPk']; self.NDkR=R['NDk']; self.TRr=R['TR']
     def _w(self,f): return np.clip(1-0.35*np.log2(np.maximum(f,1)/self.fref),0.3,1.0)
     def set_decay(self,decay):
         """live-adjustable: takes effect on ringing modes at the next 32-sample block"""
@@ -245,9 +277,10 @@ class ModalDrum:
             self.rm_tot=max(1,int(tc_*SR)); self.rm_left=self.rm_tot
             self.env*=0.5+0.5*(1-0.5*vel)           # wires re-seat under the new hit
             # the previous hits' short contact modes are loaded by the stick too (treated like dense head modes)
-            for tr in self.transients:
+            for tr in self.transients+(self.transientsR if self.stereo else []):
                 f_=tr[0][:,0]*self.tune; fac=np.exp(-(0.4+0.6*vel)*0.3*(0.2+0.74*np.minimum(f_*tc_,3.0)))
                 tr.append((tr[2],max(1,int(tc_*SR)),fac))
+            if self.stereo: self.envR*=0.5+0.5*(1-0.5*vel)
         tilt=0.0; pos_save=self.strike_pos
         if self.variation:
             # hit-to-hit variation: exact force, contact point and stick/beater contact stiffness differ a little each hit
@@ -259,7 +292,10 @@ class ModalDrum:
         gain=10**(-self.vrange*(1-vel)**1.3/20)
         amp=np.exp((1-fr)*np.log(self.A[i]+1e-9)+fr*np.log(self.A[i2]+1e-9))
         ph=self.P[i] if fr<0.5 else self.P[i2]
-        sg=self._strike_gain() if art!='side' else 1.0; self.strike_pos=pos_save   # strike position has no meaning for a side stick
+        sg=self._strike_gain() if art!='side' else 1.0; r_hit=self.strike_pos; self.strike_pos=pos_save   # strike position has no meaning for a side stick
+        if art=='head' and self.EA is not None and not self.is_kick and self.edge_rim_db!=0.0:
+            # the whole hit edge_rim_db quieter at the rim, by the edge tones' weight (none at and round r0)
+            gain*=10**(self.edge_rim_db*float(np.clip((r_hit-(self.r0+EDGE_DEAD))/(0.95-(self.r0+EDGE_DEAD)),0.0,1.0))/20)
         if tilt: amp=amp*10**(tilt*np.log2(np.maximum(self.LF[i]/(2*self.f_main),1.0))/20)
         b_=gain*amp*sg*np.exp(1j*ph)
         if self.lug>0 and len(self.lugS):
@@ -268,6 +304,13 @@ class ModalDrum:
             self.zt+=b_[S]*np.sin(dl); b_=b_.copy(); b_[S]=b_[S]*np.cos(dl)
         self.z+=b_
         self.F=(1-fr)*self.LF[i]+fr*self.LF[i2]; self.D=(1-fr)*self.LD[i]+fr*self.LD[i2]
+        if art=='head' and self.EA is not None and not self.is_kick:
+            # strike position's edge tones and the low modes' shorter ring (EDGE_DEAD above)
+            w_=float(np.clip((r_hit-(self.r0+EDGE_DEAD))/(0.95-(self.r0+EDGE_DEAD)),0.0,1.0))
+            if w_>0:
+                ea=np.exp((1-fr)*np.log(self.EA[i]+1e-12)+fr*np.log(self.EA[i2]+1e-12)); ea[(self.EA[i]==0)|(self.EA[i2]==0)]=0.0
+                self.z=self.z+gain*w_*ea*np.exp(1j*ph)
+                low=self.F<3.6*self.f_main; self.D=self.D.copy(); self.D[low]*=1+self.edge_alpha*w_
         self.gw=(1-fr)*self.GW[i]+fr*self.GW[i2] if self.GW is not None else None
         gt=((1-fr)*self.Gs[i]+fr*self.Gs[i2])*self.gamt; self.tau=(1-fr)*self.T[i]+fr*self.T[i2]
         # glide accumulates on re-strikes (roll), capped; scaled by how loud this hit is vs a full hit
@@ -289,11 +332,32 @@ class ModalDrum:
                 B1=np.array(tri['burst']); B2=np.array(tri2['burst'])
                 pk=np.exp((1-fr)*np.log(B1[:,0]+1e-12)+fr*np.log(B2[:,0]+1e-12))
                 self.bursts.append([gain*self.cmix*pk,(1-fr)*B1[:,1]+fr*B2[:,1],(1-fr)*B1[:,2]+fr*B2[:,2],0])
+        if self.stereo: self._strike_r(gain,i,i2,fr)
         # modelled rim click (hoop resonances), added on top of the sampled-residual click; 0 = as sampled
         if self.arts and self.click_gain.get(art,0)>0:
             cm=self._art_tables[art]['CM'][i if fr<0.5 else i2]
             if cm is not None: self.transients.append([cm,gain*self.click_gain[art],0])
+    def _strike_r(self,gain,i,i2,fr):
+        """the R channel's noise layer and contact transient for this hit (as L's in strike())"""
+        npk=np.exp((1-fr)*np.log(self.NPkR[i]+1e-12)+fr*np.log(self.NPkR[i2]+1e-12))
+        self.envR+=gain*npk*self.nmix; self.ndR=(1-fr)*self.NDkR[i]+fr*self.NDkR[i2]
+        if self.use_click and self.cmix>0:
+            for w_,j_ in ((1-fr,i),(fr,i2)):
+                tr=self.TRr[j_]
+                if w_<1e-6 or not tr: continue
+                if tr.get('modes'): self.transientsR.append([np.array(tr['modes']),gain*self.cmix*w_,0])
+                for t0_,wd_,a_ in tr.get('pulses',[]): self.pulsesR.append([t0_,wd_,gain*self.cmix*w_*a_,0])
+            tri,tri2=self.TRr[i],self.TRr[i2]
+            if tri and tri2 and tri.get('burst') and tri2.get('burst'):
+                B1=np.array(tri['burst']); B2=np.array(tri2['burst'])
+                pk=np.exp((1-fr)*np.log(B1[:,0]+1e-12)+fr*np.log(B2[:,0]+1e-12))
+                self.burstsR.append([gain*self.cmix*pk,(1-fr)*B1[:,1]+fr*B2[:,1],(1-fr)*B1[:,2]+fr*B2[:,2],0])
+    def render2(self,n):
+        """L and R. A mono drum gives its one output in both."""
+        if not self.stereo: y=self.render(n); return y,y.copy()
+        return self._render_st(n)
     def render(self,n):
+        if getattr(self,'stereo',False): L,R=self._render_st(n); return 0.5*(L+R)
         out=np.zeros(n); k=0
         while k<n:
             b=min(BLK,n-k)
@@ -356,6 +420,71 @@ class ModalDrum:
                 out+=nz*envs[j]*self.bbnorm[j]
             self.bursts=[bu for bu in self.bursts if bu[3]<0.12*SR]
         return out
+    def _render_st(self,n):
+        outL=np.zeros(n); outR=np.zeros(n); k=0
+        while k<n:
+            b=min(BLK,n-k)
+            gam=self.gam+self.gam2 if self.gam2 else self.gam
+            self.gam*=np.exp(-b/(self.tau*SR))
+            if self.gam2: self.gam2*=np.exp(-b/(self.tau2*SR))
+            if self.gw is not None:
+                p=np.exp((-self.D*self._dmul(self.F)*self.sf+2j*np.pi*self.F*self.tune*self.sf*self.tubefac*(1+gam*self.gw))/SR)
+            else:
+                p=np.exp((-self.D*self._dmul(self.F)*self.sf+2j*np.pi*self.F*self.tune*self.sf*self.tubefac*(1+gam))/SR)
+            if self.lug>0 and len(self.lugS):
+                dl=self._lug_delta(); S=self.lugS; ph_=np.angle(p)
+                pt=np.abs(p[S])*np.exp(1j*ph_[S]*(1-dl[S]))
+                p=np.abs(p)*np.exp(1j*ph_*(1+dl))
+                pwt=pt[:,None]**np.arange(1,b+1)[None,:]
+                if self.rm_left>0 and self.zrmt is not None:
+                    self.zt=self.zt-self.zrmt*(min(b,self.rm_left)/self.rm_tot); self.zrmt=self.zrmt*pwt[:,-1]
+                zbt=self.zt[:,None]*pwt; outL[k:k+b]+=np.real(self.uL[S]@zbt); outR[k:k+b]+=np.real(self.uR[S]@zbt); self.zt=zbt[:,-1]
+            pw=p[:,None]**np.arange(1,b+1)[None,:]
+            if self.rm_left>0:
+                fr_=min(b,self.rm_left)/self.rm_tot; self.z=self.z-self.zrm*fr_; self.zrm=self.zrm*pw[:,-1]; self.rm_left-=b
+            zb=self.z[:,None]*pw
+            outL[k:k+b]+=np.real(self.uL@zb); outR[k:k+b]+=np.real(self.uR@zb)
+            self.z=zb[:,-1]
+            k+=b
+        t=np.arange(n)
+        for out,sosl,env,nd,zi,rng,bnorm,fc in ((outL,self.sos,self.env,self.nd,self.zi,self.rng,self.bnorm,self.bandfc),
+                                                 (outR,self.sosR,self.envR,self.ndR,self.ziR,self.rngR,self.bnormR,self.bandfcR)):
+            bmul=self._dmul(fc)
+            for j,sos in enumerate(sosl):
+                if env[j]<1e-7: continue
+                e=env[j]*np.exp(-nd[j]*bmul[j]*t/SR)
+                nz,zi[j]=sosfilt(sos,rng.standard_normal(n),zi=zi[j])
+                out+=nz*e*bnorm[j]
+                env[j]=e[-1]*np.exp(-nd[j]*bmul[j]/SR)
+        for out,trs in ((outL,self.transients),(outR,self.transientsR)):
+            for tr in trs:
+                cm,g_,pos=tr[0],tr[1],tr[2]; tt=(pos+np.arange(n))/SR; idx=pos+np.arange(n)
+                ramps=[(np.clip((idx-p0)/ns,0,1),fac) for p0,ns,fac in tr[3:]]
+                for q,(f_,d_,a_,p_) in enumerate(cm):
+                    y_=g_*a_*np.exp(-d_*tt)*np.cos(2*np.pi*f_*self.tune*tt+p_)
+                    for rmp,fac in ramps: y_=y_*(1-rmp*(1-fac[q]))
+                    out+=y_
+                tr[2]+=n
+        self.transients=[tr for tr in self.transients if tr[2]<0.25*SR]; self.transientsR=[tr for tr in self.transientsR if tr[2]<0.25*SR]
+        for out,pls in ((outL,self.pulses),(outR,self.pulsesR)):
+            for pu in pls:
+                tc_,fp_,a_,pos=pu; tt=(pos+np.arange(n))/SR-tc_; u=(np.pi*fp_*tt)**2
+                out+=a_*(1-2*u)*np.exp(-u)
+                pu[3]+=n
+        self.pulses=[pu for pu in self.pulses if pu[3]/SR<pu[0]+3.0/pu[1]]; self.pulsesR=[pu for pu in self.pulsesR if pu[3]/SR<pu[0]+3.0/pu[1]]
+        for out,bus,bzi,brng in ((outL,self.bursts,self.bzi,self.brng),(outR,self.burstsR,self.bziR,self.brngR)):
+            if not bus: continue
+            envs=np.zeros((len(BURST_BANDS),n))
+            for bu in bus:
+                pk,tp,dd,pos=bu; tt=(pos+np.arange(n))/SR
+                envs+=pk[:,None]*np.where(tt[None,:]<tp[:,None],tt[None,:]/np.maximum(tp[:,None],1e-4),np.exp(-dd[:,None]*np.maximum(tt[None,:]-tp[:,None],0)))
+                bu[3]+=n
+            for j,sos in enumerate(self.bsos):
+                if envs[j].max()<1e-9: continue
+                nz,bzi[j]=sosfilt(sos,brng.standard_normal(n),zi=bzi[j])
+                out+=nz*envs[j]*self.bbnorm[j]
+        self.bursts=[bu for bu in self.bursts if bu[3]<0.12*SR]; self.burstsR=[bu for bu in self.burstsR if bu[3]<0.12*SR]
+        return outL,outR
 def sequence(drums, events, dur, sr=SR):
     """events: list of (time_s, drum_name, vel). renders by splitting at event times."""
     N=int(dur*sr); out=np.zeros(N)

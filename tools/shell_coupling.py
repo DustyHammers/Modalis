@@ -22,7 +22,7 @@ from scipy.signal import lfilter
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RULE = ["snare1", "snare2", "snare4", "snare4_off", "tom1", "tom2", "tom3", "tom4", "tom5", "tom6",
         "snare3", "snare3_off",
-        "snarecu", "snarecu_off"]
+        "snarecu", "snarecu_off", "tom15"]
 COPPER_DB = -15.0
 
 

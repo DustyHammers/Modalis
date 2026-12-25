@@ -17,7 +17,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'prototype'))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import engine as E  # noqa: E402
-from bake_kit import KIT, NO_SYM  # noqa: E402
+from bake_kit import KIT, NO_SYM, model_file  # noqa: E402
 
 SR = E.SR
 
@@ -48,19 +48,28 @@ def sequence():
 
 DRUM_PARAMS = {
     'tom2': {'lug_detune': 1.0}, 'snare4_off': {'lug_detune': 0.6, 'tune_semi': -1.0}, 'kick2': {'tune_semi': 1.5},
-    'octo3': {'lug_detune': 0.8}, 'gong': {'lug_detune': 0.5, 'tune_semi': 0.7},
+    'octo3': {'lug_detune': 0.8}, 'gong': {'lug_detune': 0.5, 'tune_semi': 0.7, 'strike_pos': 0.8},   # 0.8: its edge tones and rim level drop
     'tom4': {'decay': 1.8}, 'tom5': {'strike_pos': 0.7}, 'snare4': {'decay': 0.6, 'strike_pos': 0.15},
     'octo1': {'size_in': 8.0}, 'tom1': {'size_in': 9.0, 'decay': 2.5},
 }
 
 
+def own_range(model):
+    """The kit's 24 dB velocity range, or a model's own: the layers that keep their recorded level steps play at
+    the 30 dB they were set for, whatever the kit's (bake_kit.py vel_range_db; Drum::setVelRangeDb)."""
+    m = json.load(open(os.path.join(ROOT, 'resources', 'models', model + '.json')))
+    return 30.0 if m.get('levels_kept') else 24.0
+
+
 def python_render(ev, dur, noise):
     drums = {}
     for key, model in KIT:
-        p = dict(vel_range_db=24, variation=False)
+        p = dict(vel_range_db=own_range(model), variation=False)
         p.update({k: v for k, v in DRUM_PARAMS.get(key, {}).items()})
-        d = E.ModalDrum(os.path.join(ROOT, 'resources', 'models', model + '.json'), **p)
-        if not noise: d.rng = Silent(); d.brng = Silent()
+        d = E.ModalDrum(model_file(key, model), **p)   # as baked (STEADY_IMAGE)
+        if not noise:
+            d.rng = Silent(); d.brng = Silent()
+            if d.stereo: d.rngR = Silent(); d.brngR = Silent()   # a stereo drum's R channel's noise too
         drums[key] = d
     kit = E.Kit(drums, snare_buzz=0.5)
     for k in NO_SYM:                 # as baked: no sympathetic bank (tools/bake_kit.py NO_SYM)
@@ -70,15 +79,37 @@ def python_render(ev, dur, noise):
     return kit.sequence([tuple(e) for e in ev], dur)
 
 
-def cpp_render(exe, ev, dur, noise):
+def python_side_diff(ev, dur):
+    """L - R of the stereo drums alone (a mono drum and the snare buzz add the same to both sides): each stereo
+    drum's render2 over its own hits, noise silenced, as cpp_render's --raw-stereo with every drum centred."""
+    N = int(dur * SR); out = np.zeros(N)
+    for key, model in KIT:
+        p = dict(vel_range_db=own_range(model), variation=False); p.update(DRUM_PARAMS.get(key, {}))
+        d = E.ModalDrum(model_file(key, model), **p)   # as baked (STEADY_IMAGE)
+        if not d.stereo: continue
+        d.rng = Silent(); d.brng = Silent(); d.rngR = Silent(); d.brngR = Silent()
+        mine = sorted([e for e in ev if e[1] == key], key=lambda e: e[0]); cur = 0
+        for e in mine + [[dur, None, 0, 'head']]:
+            nxt = min(int(e[0] * SR), N)
+            if nxt > cur: l, r = d.render2(nxt - cur); out[cur:nxt] += l - r; cur = nxt
+            if e[1] is not None: d.strike(e[2], art=e[3] if len(e) > 3 else 'head')
+    return out
+
+
+def cpp_render(exe, ev, dur, noise, stereo=False):
     drums = {k: dict(vel_range_db=24, **DRUM_PARAMS.get(k, {})) for k, _ in KIT}
     seq = {'sample_rate': SR, 'duration': dur, 'variation': False, 'noiseless': not noise, 'snare_buzz': 0.5,
            'drums': drums, 'events': ev}
     with tempfile.TemporaryDirectory() as td:
         sp = os.path.join(td, 'seq.json'); rp = os.path.join(td, 'out.f64')
         json.dump(seq, open(sp, 'w'))
-        subprocess.run([exe, '--bake', os.path.join(ROOT, 'resources', 'bake'), '--seq', sp, '--raw', rp, '--one-call'], check=True)
-        return np.fromfile(rp, dtype=np.float64)
+        cmd = [exe, '--bake', os.path.join(ROOT, 'resources', 'bake'), '--seq', sp, '--raw', rp, '--one-call']
+        if stereo: cmd += ['--raw-stereo', rp + '.st']
+        subprocess.run(cmd, check=True)
+        y = np.fromfile(rp, dtype=np.float64)
+        if not stereo: return y
+        st = np.fromfile(rp + '.st', dtype=np.float64); h = len(st) // 2
+        return y, st[:h], st[h:]
 
 
 def band_db(x):
@@ -164,7 +195,9 @@ def main():
     else:
         yp = python_render(ev, dur, a.noise)
         if a.cache: np.save(a.cache, yp)
-    yc = cpp_render(a.render, ev, dur, a.noise)
+    stereo = any(json.load(open(os.path.join(ROOT, 'resources', 'models', m + '.json'))).get('stereo') for _, m in KIT)
+    if stereo and not a.noise: yc, ycl, ycr = cpp_render(a.render, ev, dur, a.noise, stereo=True)
+    else: yc = cpp_render(a.render, ev, dur, a.noise)
     n = min(len(yp), len(yc)); yp, yc = yp[:n], yc[:n]
     pk = np.max(np.abs(yp))
     if not a.noise:
@@ -172,7 +205,14 @@ def main():
         print(f'peak {pk:.4f}; max |C++ - Python| / peak = {err:.2e} ({20 * np.log10(err + 1e-300):.1f} dB)')
         # per-hit-window report of the worst spot
         i = int(np.argmax(np.abs(yp - yc))); print(f'worst at {i / SR:.3f} s')
-        sys.exit(0 if err < 1e-6 else 1)
+        ok = err < 1e-6
+        if stereo:
+            # the stereo drums' sides: L - R, Python against C++ (relative to the mono mix's peak)
+            dp = python_side_diff(ev, dur)[:n]; dc = (ycl - ycr)[:n]
+            e2 = np.max(np.abs(dp - dc)) / pk
+            print(f'stereo drums, L - R: peak {np.max(np.abs(dp)):.4f}; max |C++ - Python| / peak = {e2:.2e} ({20 * np.log10(e2 + 1e-300):.1f} dB)')
+            ok = ok and e2 < 1e-6
+        sys.exit(0 if ok else 1)
     else:
         bp, bc = band_db(yp), band_db(yc)
         d = bc - bp

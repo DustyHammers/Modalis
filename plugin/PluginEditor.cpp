@@ -2683,7 +2683,7 @@ void Content::showPage (int pg, bool repaintAll)
     headsRow->setVisible (tuneP && headsShown);
     tomHoopsRow->setVisible (tuneP && tomHoopsShown);
     beaterRow->setVisible (tuneP && ! processor.drumInfo (drum).strikePos);
-    kickSizeRow->setVisible (tuneP && ! processor.drumInfo (drum).strikePos);
+    kickSizeRow->setVisible (tuneP && ! processor.drumInfo (drum).strikePos && processor.drumInfo (drum).sizeIn < 23.0);   // the 22" kicks only
     for (auto& r : kitTuneRows)
         r->setVisible (tuneP);
     resetDrumButton->setVisible (tuneP);
@@ -4278,6 +4278,8 @@ const std::vector<AddEntry>& addEntries()
         { 18, "16\" FLOOR TOM", "tom5", false },    { 19, "18\" FLOOR TOM", "tom6", false },
         { 20, "8\" ROTO-TOM", "roto8", false },     { 21, "10\" ROTO-TOM", "roto10", false },     { 22, "12\" ROTO-TOM", "roto12", false },
         { 23, "14\" COPPER SNARE", "snarecu", false },
+        { 24, "15\" RACK TOM", "tom15", false },
+        { 25, "24\" BASS DRUM  KICK 3", "kick3", false }, { 26, "24\" BASS DRUM  KICK 4", "kick4", false },
     };
     return e;
 }
@@ -4298,6 +4300,10 @@ GroupedList::Group addGroup (const char* header, int from, int to)
 }
 // SNARE DRUM by size: the 14", the copper snare (Kris, 2026-12-12), the 13" piccolo (Kris, 2026-12-13), the Popcorn Snare
 GroupedList::Group snareGroup() { return addGroup ("SNARE DRUM", { 2, 23, 3, 4 }); }
+// BASS DRUM by size: the 22" and 18" (Kick 1 and 2), then the 24" Kick 3 and Kick 4 (Kris, 2026-12-24)
+GroupedList::Group bassGroup() { return addGroup ("BASS DRUM", { 0, 1, 25, 26 }); }
+// RACK TOM by size, the 15" (Kris, 2026-12-20) after the 14"
+GroupedList::Group rackGroup() { return addGroup ("RACK TOM", { 10, 11, 12, 13, 14, 24 }); }
 
 // A slot's entry (its type and Size switch), or -1.
 int entryOf (const TympanisProcessor& p, int d)
@@ -4317,11 +4323,11 @@ int entryOf (const TympanisProcessor& p, int d)
 // place too, which + ADD doesn't offer).
 std::vector<GroupedList::Group> kindGroups (int entry)
 {
-    if (entry <= 1) return { addGroup ("BASS DRUM", 0, 1) };
+    if (entry <= 1 || entry == 25 || entry == 26) return { bassGroup() };
     if (entry <= 4 || entry == 23) return { snareGroup() };
     if (entry <= 8) return { addGroup ("OCTOBAN", 5, 8) };
     if (entry == 9) return { addGroup ("PERCUSSION", 9, 9) };
-    if (entry <= 14) return { addGroup ("RACK TOM", 10, 14) };
+    if (entry <= 14 || entry == 24) return { rackGroup() };
     if (entry <= 19) return { addGroup ("FLOOR TOM", 15, 19) };
     return { addGroup ("ROTO-TOM", 20, 22) };
 }
@@ -5089,7 +5095,7 @@ public:
         // FLOOR TOM: the 16" and 18" only (Kris, 2026-12-11); the 12", 13" and 14" in a floor tom's place come by
         // replacing a floor tom (SELECTED's list), taking its position. PERCUSSION: the octobans, the gong drum and the
         // roto-toms (Kris, 2026-12-14). The toms below the snares (Kris, 2026-12-16)
-        std::vector<GroupedList::Group> c1 { addGroup ("BASS DRUM", 0, 1), snareGroup(), addGroup ("RACK TOM", 10, 14),
+        std::vector<GroupedList::Group> c1 { bassGroup(), snareGroup(), rackGroup(),
                                              addGroup ("FLOOR TOM", 18, 19), addGroup ("PERCUSSION", { 5, 6, 7, 8, 9, 20, 21, 22 }) };
         for (auto& g : c1)
             g.on = ! drumsFull;

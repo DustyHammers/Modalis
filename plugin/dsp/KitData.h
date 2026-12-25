@@ -6,6 +6,8 @@
 #include "Json.h"
 
 #include <array>
+#include <complex>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -22,6 +24,7 @@ struct Layer
 {
     std::vector<double> freq, decay, amp, phase;
     std::vector<double> glideW;            // empty: every slot glides fully (weight 1)
+    std::vector<double> edge;              // strike position's edge tones (head layers; empty: none)
     double glideG = 0, glideTau = 0.05, glideG2 = 0, glideTau2 = 1.0;
     std::vector<double> noisePeak, noiseDecay;              // per noise band
     std::vector<std::array<double, 4>> trModes;             // modelled contact transient: f, d, a, phase
@@ -50,6 +53,11 @@ struct DrumData
     DrumKind kind = DrumKind::Tom;
     int K = 0;
     double nativeIn = 14, fMain = 100, fref = 200, r0 = 0.35, glideGmax = 0;
+    // > 0: the model's layers carry its recorded level steps, matched to this velocity range (the redone toms: 30 dB);
+    // the drum plays at it whatever the kit's range (Drum::setVelRangeDb). 0: the kit's range sets the dynamics.
+    double velRangeDb = 0;
+    double edgeAlpha = 0;                   // the low modes' shorter ring toward the rim (with the edge tones)
+    double edgeRimDb = 0;                   // the whole hit this much quieter at the rim, by the edge weight (the gong drum)
     std::vector<std::array<double, 2>> bands;          // noise bands lo, hi
     std::vector<double> bandNormCorr;
     std::array<std::vector<Layer>, kNumArts> arts;     // empty vector: articulation not available
@@ -60,6 +68,19 @@ struct DrumData
     std::vector<std::vector<double>> shape2Grid;       // [radius index][slot]
     bool hasSym = false;
     SymBank sym;
+    // A stereo drum (the redone toms, 2026-12-20; prototype/engine.py's stereo drums): one mode bank heard in L
+    // and R. This DrumData's layers hold the bank in its basis (each slot as its louder channel hears it, the
+    // shared amplitude times that channel's image weight) and its L channel's noise layer and contact transient;
+    // bankOutL / bankOutR read each slot's state into L and R (the louder channel's weight exactly 1, the
+    // other's at most 1 in size). `right` is the R channel: its own noise layer and transient, and its slot
+    // amplitudes as R hears them (for R's per-hit calculations only: it rings no bank of its own). Everything
+    // derived (lug twins, strike and shape grids, f_main) is shared. Null / empty: a mono drum.
+    std::shared_ptr<const DrumData> right;
+    // A snare's Wire Tension target (the Snare, Kris 2026-12-22): its wires-off sound on this model's slots and layers
+    // (bake "wire_target"; Drum::setWireContact), null for the others
+    std::shared_ptr<const DrumData> wireTarget;
+    std::vector<std::complex<double>> bankOutL, bankOutR;
+    std::vector<double> bankScale;          // a stereo drum: each slot's |u_dom| (the layers' amplitudes = shared x it)
 
     bool hasArt(Art a) const { return ! arts[(size_t) a].empty(); }
 };
