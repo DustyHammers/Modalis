@@ -2688,11 +2688,6 @@ Content::Content (TympanisProcessor& p)
     velMapWindow->setBounds (420, 104, 740, 636);
     velMapWindow->onClose = [this] { setVelocityMapOpen (false); };
     addChildComponent (*velMapWindow);
-    lugsButton = std::make_unique<FooterButton> (assets, "LUGS  >");
-    lugsButton->setBounds (1410, 212, 80, 25);
-    lugsButton->setFont (12.0f, 2.2f);
-    lugsButton->onClick = [this] { setLugsOpen (true); };
-    addChildComponent (*lugsButton);
     lugsPage = std::make_unique<LugsPage> (assets, processor);
     lugsPage->setBounds (440, 100, 1060, 840);
     lugsPage->onClose = [this] { setLugsOpen (false); };
@@ -2855,6 +2850,12 @@ Content::Content (TympanisProcessor& p)
     resetAllButton->setBounds (1300, kButtonsY, 160, 34);
     resetAllButton->onClick = [this] { resetParams (true); };
     addChildComponent (*resetAllButton);
+    // LUGS  > on the LUG DETUNE row: added after the rows, so above them (a row takes clicks across its width)
+    lugsButton = std::make_unique<FooterButton> (assets, "LUGS  >");
+    lugsButton->setBounds (1410, 212, 80, 25);
+    lugsButton->setFont (12.0f, 2.2f);
+    lugsButton->onClick = [this] { setLugsOpen (true); };
+    addChildComponent (*lugsButton);
 
     addMouseListener (this, true); // a click anywhere cancels MIDI learn
     const int savedPage = processor.editorPage();

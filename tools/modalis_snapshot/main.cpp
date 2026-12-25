@@ -167,6 +167,7 @@ int main (int argc, char** argv)
     // The heads' grid (HeadGrid.h): the drum heads on every page, heads-*.png
     if (argc > 2 && juce::String (argv[2]) == "heads")
     {
+        bool failed = false;
         for (const char* key : { "tom3", "kick1", "octo1", "snare1" })
         {
             { auto e = open (Content::drumPage, drumOf (key)); save (*e, dir.getChildFile (juce::String ("heads-drum-") + key + ".png")); }
@@ -179,7 +180,26 @@ int main (int argc, char** argv)
                 if (auto* prm = processor.parameter (id)) prm->setValueNotifyingHost (prm->convertTo0to1 (v));
             processor.solveLugsNow();
             auto e = open (Content::tuningPage, drumOf ("tom3"));
+            {   // a click on LUGS  > reaches the button (not the LUG DETUNE row under it)
+                const auto* hit = e->content().getComponentAt (juce::Point<int> (1450, 224));
+                const bool ok = hit != nullptr && hit->getBounds() == juce::Rectangle<int> (1410, 212, 80, 25);
+                std::cout << "LUGS button takes its click: " << (ok ? "yes" : "NO") << "\n";
+                if (! ok) failed = true;
+            }
             e->content().setLugsOpenForTest (true);
+            {   // the open page takes the clicks on its drum, a lug's number, EVEN, the tabs and the X
+                auto& c = e->content();
+                const juce::Point<int> pts[] = { { 970, 528 }, { 970, 528 - 334 }, { 1390, 117 }, { 560, 160 }, { 1461, 117 } };
+                for (const auto pt : pts)
+                {
+                    const auto* hit = c.getComponentAt (pt);
+                    while (hit != nullptr && hit->getParentComponent() != &c)
+                        hit = hit->getParentComponent();
+                    const bool ok = hit != nullptr && hit->getBounds() == juce::Rectangle<int> (440, 100, 1060, 840);
+                    std::cout << "LUGS page takes its click at " << pt.x << ", " << pt.y << ": " << (ok ? "yes" : "NO") << "\n";
+                    if (! ok) failed = true;
+                }
+            }
             save (*e, dir.getChildFile ("heads-lugs-page.png"));
             save2x (*e, dir.getChildFile ("heads-lugs-page-2x.png"));
             e->content().setLugsOpenForTest (false);
@@ -204,7 +224,7 @@ int main (int argc, char** argv)
         const int d = processor.addDrum ("kick3");
         { auto e = open (Content::drumPage, d); save (*e, dir.getChildFile ("heads-drum-kick3.png")); }
         processor.removeDrum (d);
-        return 0;
+        return failed ? 1 : 0;
     }
 
     // The roto-toms (Kris, 2026-12-11, mockup RT_B): added to the kit, on the DRUM, TUNING, KIT and SETTINGS pages
