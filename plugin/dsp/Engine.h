@@ -19,6 +19,7 @@
 #include "Filters.h"
 #include "KitData.h"
 
+#include <atomic>
 #include <memory>
 
 #include <cmath>
@@ -31,6 +32,7 @@ namespace dhpool { class JobPool; } // third_party/dhpool (a copy of Cymbalis's 
 
 namespace tympanis
 {
+namespace lugs { struct Tones; }   // Lugs.h
 
 struct DrumParams
 {
@@ -81,6 +83,14 @@ public:
     // (1 - 0.85 (1 - (1 - u)^2.37)); the strike angle's wander 0.15 + 0.45 u rad. At 0 every factor
     // is exactly 1: bit-identical.
     void setLugCharacter(double u);
+    // Per-lug tuning (Kris, 2026-12-25; Lugs.h, docs/LUGS.md): each slot's tones with the drum's lugs turned, worked out
+    // off the audio thread (lugs::Model::solve) for this drum's data. From the next hit on: each slot's main tone at its
+    // pitch, decay and level factors, and its extra tones in the twins' place, the hit shared between them at its
+    // stick angle (Hit Variation's wander); what still rings from before keeps ringing, the old twins cleared. Null:
+    // as recorded (the old Lug Detune twins again; bit-identical with Lug Detune at 0). The caller keeps the tones
+    // alive until lugTonesApplied() has moved past them (it is read off the audio thread). Stereo: passed on to R.
+    void setLugTones(const lugs::Tones* tones);
+    const lugs::Tones* lugTonesApplied() const noexcept { return lugApplied_.p.load(std::memory_order_acquire); }
     // Blending between velocity layers (plugin only, not in the prototype; Kris, 2026-11-27). Off,
     // as the prototype: each mode's amplitude is blended in log between the two layers and its
     // phase is the nearer layer's. On: each mode's start state is the straight blend of the two
@@ -487,9 +497,25 @@ private:
     bool hasGw_ = false, bankActive_ = false, zrmValid_ = false;
     int rmLeft_ = 0, rmTot_ = 1;
     double gam_ = 0, gam2_ = 0, tau_ = 0.05, tau2_ = 1.0;
-    // lug twins
+    // lug twins: the old Lug Detune's (DrumData::lug) or the lug tones' extra tones (setLugTones), twN_ of them, each
+    // on its slot twSlot_; capacity for lugs::kMaxExtraTones made at init
     std::vector<C> zt_, zrmt_;
     bool twinActive_ = false, zrmtValid_ = false;
+    std::vector<int> twSlot_;
+    int twN_ = 0;
+    // the lug tones (setLugTones): applied at the next hit
+    const lugs::Tones* lugT_ = nullptr;
+    const lugs::Tones* lugPending_ = nullptr;
+    bool lugHasPending_ = false;
+    struct AppliedPtr   // the tones applied, read off the audio thread (an atomic the drums' vector can still move)
+    {
+        std::atomic<const lugs::Tones*> p { nullptr };
+        AppliedPtr() = default;
+        AppliedPtr(AppliedPtr&& o) noexcept : p(o.p.load()) {}
+        AppliedPtr& operator=(AppliedPtr&& o) noexcept { p.store(o.p.load()); return *this; }
+    } lugApplied_;
+    std::vector<double> lugFac_, twFac_, magX_;   // per slot: the hit's main-tone factor; per twin: its; per slot: the decay exponent
+    void applyLugTones();
     // scratch
     std::vector<C> pblk_, ptw_;
     std::vector<double> wblk_, mag_, gr_, gi_, hr_, hi_;
