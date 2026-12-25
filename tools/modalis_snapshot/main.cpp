@@ -73,6 +73,7 @@
 // The plugin is built without JUCE's splash logo (JUCE_DISPLAY_SPLASH_SCREEN=0).
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
+#include "ui/FaceOn.h"
 #include "CymbalView.h" // Cymbalis's (shared/cymbal_ui)
 #include "CymbalSpec.h" // Cymbalis's (shared/cymbal)
 
@@ -162,6 +163,31 @@ int main (int argc, char** argv)
     auto timing = [] (const char* what, tympanis::ui::WireView* v) {
         std::printf ("  %s: still %.1f ms, moving frame %.1f ms\n", what, v->lastStillMs(), v->lastFrameMs());
     };
+
+    // The heads' grid (HeadGrid.h): the drum heads on every page, heads-*.png
+    if (argc > 2 && juce::String (argv[2]) == "heads")
+    {
+        for (const char* key : { "tom3", "kick1", "octo1", "snare1" })
+        {
+            { auto e = open (Content::drumPage, drumOf (key)); save (*e, dir.getChildFile (juce::String ("heads-drum-") + key + ".png")); }
+        }
+        { auto e = open (Content::tuningPage, drumOf ("snare1")); save (*e, dir.getChildFile ("heads-tuning-snare1.png")); }
+        { auto e = open (Content::tuningPage, drumOf ("tom3")); save (*e, dir.getChildFile ("tuning-tom3.png")); }
+        // Tom 3 straight on at the LUGS mockup's size (radius 150), its light as alpha
+        {
+            const auto f = tympanis::ui::drawFaceOn (drumOf ("tom3"), 150.0f, 1.0f, false, false);
+            juce::FileOutputStream os (dir.getChildFile ("faceon-tom3-150.png"));
+            os.setPosition (0); os.truncate();
+            juce::PNGImageFormat().writeImageToStream (f.image, os);
+            std::printf ("faceon-tom3-150.png at %.1f, %.1f (%.0f x %.0f) about the head's centre\n", f.area.getX(), f.area.getY(), f.area.getWidth(), f.area.getHeight());
+        }
+        { auto e = open (Content::kitPage, drumOf ("tom3")); save (*e, dir.getChildFile ("heads-kit-1536.png")); save2x (*e, dir.getChildFile ("heads-kit-1536-2x.png")); }
+        { auto e = open (Content::kitPage, drumOf ("tom3"), 1104); save (*e, dir.getChildFile ("heads-kit-1104.png")); }
+        const int d = processor.addDrum ("kick3");
+        { auto e = open (Content::drumPage, d); save (*e, dir.getChildFile ("heads-drum-kick3.png")); }
+        processor.removeDrum (d);
+        return 0;
+    }
 
     // The roto-toms (Kris, 2026-12-11, mockup RT_B): added to the kit, on the DRUM, TUNING, KIT and SETTINGS pages
     // The pedals close up (Kris, 2026-12-15: the bass drum pedal's direct drive and the hi-hat's remote cable pedal):

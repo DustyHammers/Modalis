@@ -1,4 +1,5 @@
 #include "DrumModel.h"
+#include "HeadGrid.h"
 #include "../KitMap.h"
 
 #include <memory>
@@ -92,6 +93,9 @@ constexpr Rgb kRingFill { 92, 90, 88 };    // the calftone bass drum head's blac
 constexpr Rgb kRingEdge { 210, 206, 200 };
 constexpr Rgb kWool { 238, 234, 226 };     // the felt beater's fleece
 constexpr double kRingIn = 0.84, kRingOut = 0.985;   // the ring's edges, fractions of the head's radius
+// the head grid: the spokes' tone of the rings', and the edge's (brighter and wider: the LUGS mockup's rim)
+constexpr double kSpokeTone = 0.8, kEdgeTone = 1.6;
+constexpr float kEdgeWidth = 1.4f;
 
 const V3 kLight = normalised ({ 0.2, -0.5, 0.85 });
 
@@ -372,43 +376,21 @@ const std::array<Mode, 15>& modes()
     return table;
 }
 
-// The mesh's ring radii: 24 from 0.04 to 0.965, and the edge.
-const std::array<double, HeadMesh::kRings>& ringRadii()
+// The modes' shapes at the mesh's radii: J_m(z r), each divided by its largest magnitude over the head (from
+// 0.04 of the radius out, as the old mesh's rings), so a mode moves a head by the same amount whatever its rings.
+std::vector<double> modeShapesAt (const std::vector<double>& radii)
 {
-    static const auto table = [] {
-        std::array<double, HeadMesh::kRings> t {};
-        for (int i = 0; i < 24; ++i)
-            t[(size_t) i] = 0.04 + (0.965 - 0.04) * i / 23.0;
-        t[24] = 1.0;
-        return t;
-    }();
-    return table;
-}
-
-// The modes' shapes on the mesh: J_m(z r) for each ring, divided by its largest magnitude.
-struct ModeShapes
-{
-    std::array<std::array<double, HeadMesh::kRings>, 15> j {};
-    ModeShapes()
+    const size_t nr = radii.size();
+    std::vector<double> out (modes().size() * nr);
+    for (size_t k = 0; k < modes().size(); ++k)
     {
-        const auto& rr = ringRadii();
-        for (size_t k = 0; k < 15; ++k)
-        {
-            double mx = 1e-6;
-            for (size_t i = 0; i < rr.size(); ++i)
-            {
-                j[k][i] = besselJ (modes()[k].m, modes()[k].z * rr[i]);
-                mx = std::max (mx, std::abs (j[k][i]));
-            }
-            for (auto& x : j[k])
-                x /= mx;
-        }
+        double mx = 1e-6;
+        for (int i = 0; i <= 200; ++i)
+            mx = std::max (mx, std::abs (besselJ (modes()[k].m, modes()[k].z * (0.04 + 0.96 * i / 200.0))));
+        for (size_t i = 0; i < nr; ++i)
+            out[k * nr + i] = besselJ (modes()[k].m, modes()[k].z * radii[i]) / mx;
     }
-};
-const ModeShapes& modeShapes()
-{
-    static const ModeShapes s;
-    return s;
+    return out;
 }
 
 // Convex hull (Andrew's monotone chain), counter-clockwise in screen coordinates.
@@ -1918,21 +1900,27 @@ struct DrumBuilder
         h.v = v;
         h.r = rh;
         h.clear = s.kind == Kind::kick || s.kind == Kind::roto;
-        h.firstRing = s.kind == Kind::roto ? 4 : 0;   // from 0.2 of the radius: nothing reads as a dot
         h.bright = bright;
-        h.ringStep = h.pointStep = s.kind == Kind::octo ? 2 : 1;
         h.calf = s.calf;
         h.ring = s.calf && s.kind == Kind::kick;
-        const auto& rr = ringRadii();
-        h.rest.resize ((size_t) (HeadMesh::kRings * HeadMesh::kPoints));
+        // the grid (HeadGrid.h): rings 0.72" apart, the first at 1 / divisions of the radius, the edge the last
+        h.divisions = HeadGrid::divisions (rh);
+        h.spokesFrom = HeadGrid::spokesFrom (h.divisions, s.kind == Kind::kick);
+        const int nr = (h.divisions - 1) * HeadMesh::kRadialSub + 1;
+        h.radii.resize ((size_t) nr);
+        for (int i = 0; i < nr; ++i)
+            h.radii[(size_t) i] = (1.0 + (double) i / HeadMesh::kRadialSub) / h.divisions;
+        h.radii.back() = 1.0;
+        h.shapes = modeShapesAt (h.radii);
+        h.rest.resize ((size_t) (nr * HeadMesh::kPoints));
         h.restScreen.resize (h.rest.size());
         h.x0 = h.y0 = 1e9f;
         h.x1 = h.y1 = -1e9f;
-        for (int i = 0; i < HeadMesh::kRings; ++i)
+        for (int i = 0; i < nr; ++i)
             for (int j = 0; j < HeadMesh::kPoints; ++j)
             {
                 const double t = 2 * kPi * j / HeadMesh::kPoints;
-                const V3 P = Ch + rh * rr[(size_t) i] * normalAt (t);
+                const V3 P = Ch + rh * h.radii[(size_t) i] * normalAt (t);
                 const size_t k = (size_t) (i * HeadMesh::kPoints + j);
                 h.rest[k] = P;
                 h.restScreen[k] = cam.project (P);
@@ -1941,12 +1929,13 @@ struct DrumBuilder
                 h.y0 = std::min (h.y0, h.restScreen[k].y);
                 h.y1 = std::max (h.y1, h.restScreen[k].y);
             }
-        // how far the flex can move a point on the screen, per unit of displacement
+        // how far the flex can move a point on the screen, per unit of displacement (at half the radius)
         const double k = 0.35 * rh / 7;
+        const size_t mid = (size_t) (nr / 2);
         float reach = 0;
         for (int j = 0; j < HeadMesh::kPoints; j += 8)
         {
-            const V3 P = h.rest[(size_t) (12 * HeadMesh::kPoints + j)];
+            const V3 P = h.rest[mid * HeadMesh::kPoints + (size_t) j];
             const Pt p0 = cam.project (P), p1 = cam.project (P + k * a);
             reach = std::max (reach, std::hypot (p1.x - p0.x, p1.y - p0.y));
         }
@@ -2474,63 +2463,12 @@ void addKickPedal (DrumDrawing& out, const DrumSpec& kick, const Camera& cam, do
 }
 
 // =====================================================================================
-// The rings drawn (every ringStep-th from firstRing, those closer than minRingGap at rest left out, the edge always)
-// and, for each, the spokes' step to the next one out: doubled while the spokes at that ring would sit closer than
-// minGap on screen at rest (the widest gap round the ring, so a ring seen edge-on keeps its spokes).
-void HeadMesh::meshPlan (std::vector<int>& drawn, std::vector<int>& spokeStep) const
-{
-    constexpr int NR = kRings, NT = kPoints;
-    drawn.clear();
-    spokeStep.clear();
-    if (restScreen.size() < (size_t) (NR * NT))
-        return;
-    // the closest two rings come on screen at rest (where the head is seen most edge-on)
-    auto ringGap = [&] (int i0, int i1) {
-        float g = 1e9f;
-        for (int j = 0; j < NT; j += 4)
-        {
-            const Pt a0 = restScreen[(size_t) (i0 * NT + j)], a1 = restScreen[(size_t) (i1 * NT + j)];
-            g = std::min (g, std::hypot (a1.x - a0.x, a1.y - a0.y));
-        }
-        return g;
-    };
-    for (int i = firstRing; i < NR - 1;)
-    {
-        drawn.push_back (i);
-        int next = i + ringStep;
-        while (minRingGap > 0 && next < NR - 1 && ringGap (i, next) < minRingGap)
-            next += ringStep;
-        i = next;
-    }
-    // the edge always; the ring before it left out if the two would sit too close
-    if (minRingGap > 0 && drawn.size() > 1 && ringGap (drawn.back(), NR - 1) < minRingGap)
-        drawn.pop_back();
-    drawn.push_back (NR - 1);
-    spokeStep.assign (drawn.size(), 2 * pointStep);
-    if (minGap > 0)
-        for (size_t k = 0; k + 1 < drawn.size(); ++k)
-        {
-            int st = 2 * pointStep;
-            while (st < NT / 6)
-            {
-                float widest = 0;
-                for (int j = 0; j < NT; j += st)
-                {
-                    const Pt a0 = restScreen[(size_t) (drawn[k] * NT + j)], a1 = restScreen[(size_t) (drawn[k] * NT + (j + st) % NT)];
-                    widest = std::max (widest, std::hypot (a1.x - a0.x, a1.y - a0.y));
-                }
-                if (widest >= minGap)
-                    break;
-                st *= 2;
-            }
-            spokeStep[k] = st;
-        }
-}
-
 void HeadMesh::draw (const Hit* hits, int numHits, std::vector<Segment>& out, std::vector<Flash>& flashes) const
 {
-    constexpr int NR = kRings, NT = kPoints;
-    const auto& shapes = modeShapes();
+    constexpr int NT = kPoints, SUB = kRadialSub;
+    const int NR = (int) radii.size();
+    if (NR < 2 || rest.size() != (size_t) (NR * NT))
+        return;
     static thread_local std::vector<double> disp, glow;
     static thread_local std::vector<Pt> sp;
     disp.assign ((size_t) (NR * NT), 0.0);
@@ -2572,7 +2510,7 @@ void HeadMesh::draw (const Hit* hits, int numHits, std::vector<Segment>& out, st
             const auto& s = trig[(size_t) (2 * md.m + 1)];
             for (int i = 0; i < NR; ++i)
             {
-                const double ai = amp * shapes.j[k][(size_t) i];
+                const double ai = amp * shapes[k * (size_t) NR + (size_t) i];
                 double* row = disp.data() + i * NT;
                 for (int j = 0; j < NT; ++j)
                     row[j] += ai * (c[(size_t) j] * ca + s[(size_t) j] * sa);
@@ -2601,56 +2539,38 @@ void HeadMesh::draw (const Hit* hits, int numHits, std::vector<Segment>& out, st
         ybot = std::max (ybot, p.y);
     }
     const double span = std::max (1.0f, ybot - ytop);
+    // lit from the top, a clear head dimmer
     const double b0 = clear ? 0.14 : 0.22, b1 = clear ? 0.16 : 0.34;
-    const auto& rr = ringRadii();
     // a calftone bass drum head: the mesh stops at its ring (the ring is drawn below)
-    auto inRing = [&] (size_t p) { return ring && rr[p / (size_t) NT] >= kRingIn; };
-    auto col = [&] (size_t p, size_t q) {
+    auto inRing = [&] (size_t p) { return ring && radii[p / (size_t) NT] >= kRingIn; };
+    auto col = [&] (size_t p, size_t q, double tone) {
         const double ytl = 1 - (0.5 * (sp[p].y + sp[q].y) - ytop) / span;
         // a calftone head is opaque: lit as the coated heads, the bass drums' too
-        const Rgb base = calf ? kCalf * ((0.22 + 0.34 * ytl) * bright) : kHead * ((b0 + b1 * ytl) * bright);
+        const Rgb base = (calf ? kCalf * ((0.22 + 0.34 * ytl) * bright) : kHead * ((b0 + b1 * ytl) * bright)) * tone;
         const double gg = 0.5 * (glow[p] + glow[q]);
         return base + (kHot - base) * gg;
     };
-    // the rings drawn and the spokes' step between each and the next one out (meshPlan; or the plan given)
-    static thread_local std::vector<int> drawn, spokeStep;
-    if (! rings.empty() && spokeSteps.size() == rings.size() && rings.back() == NR - 1)
+    // the rings: every SUB-th radius, the first ring to the edge; the edge brighter and wider (the mockup's rim)
+    for (int i = 0; i < NR; i += SUB)
     {
-        drawn = rings;
-        spokeStep = spokeSteps;
-    }
-    else
-        meshPlan (drawn, spokeStep);
-    const float lw = std::max (0.25f, lineWidth);
-    for (int i : drawn)
-        for (int j = 0; j < NT; j += pointStep)
-        {
-            const size_t p = (size_t) (i * NT + j), q = (size_t) (i * NT + (j + pointStep) % NT);
-            if (inRing (p))
-                continue;
-            out.push_back ({ sp[p], sp[q], col (p, q), lw, false });
-        }
-    // with the spokes thinned, the ones left at the innermost ring run on to the centre (no hole there)
-    if (minGap > 0 && ! drawn.empty() && drawn[0] == 0)
-    {
-        Pt c {};
+        const bool edge = i == NR - 1;
         for (int j = 0; j < NT; ++j)
         {
-            c.x += sp[(size_t) j].x / (float) NT;
-            c.y += sp[(size_t) j].y / (float) NT;
+            const size_t p = (size_t) (i * NT + j), q = (size_t) (i * NT + (j + 1) % NT);
+            if (inRing (p))
+                continue;
+            out.push_back ({ sp[p], sp[q], col (p, q, edge ? kEdgeTone : 1.0), edge ? kEdgeWidth : 1.0f, false });
         }
-        for (int j = 0; j < NT; j += spokeStep[0])
-            out.push_back ({ c, sp[(size_t) j], col ((size_t) j, (size_t) j), lw, false });
     }
-    for (int j = 0; j < NT; j += 2 * pointStep)
-        for (size_t k = 0; k + 1 < drawn.size(); ++k)
+    // the 36 spokes, from their ring (HeadGrid::spokesFrom) to the edge
+    const int spoke0 = (spokesFrom - 1) * SUB;
+    for (int j = 0; j < NT; j += kPointsPerSpoke)
+        for (int i = spoke0; i + 1 < NR; ++i)
         {
-            if (j % spokeStep[k] != 0)
-                continue;
-            const size_t p = (size_t) (drawn[k] * NT + j), q = (size_t) (drawn[k + 1] * NT + j);
+            const size_t p = (size_t) (i * NT + j), q = (size_t) ((i + 1) * NT + j);
             if (inRing (q))
-                continue;
-            out.push_back ({ sp[p], sp[q], col (p, q), lw, false });
+                break;
+            out.push_back ({ sp[p], sp[q], col (p, q, kSpokeTone), 1.0f, false });
         }
     if (ring)
     {
@@ -2658,15 +2578,15 @@ void HeadMesh::draw (const Hit* hits, int numHits, std::vector<Segment>& out, st
         // a dark grey that reads on the black background, the plastic's edges light; it flexes with
         // the head (its rings follow the mesh)
         auto ringAt = [&] (double fr, Rgb c) {
-            const double fi = (fr - rr[0]) / (rr[1] - rr[0]);
+            const double fi = (fr - radii[0]) / (radii[1] - radii[0]);
             const int i0 = std::clamp ((int) fi, 0, NR - 2);
             const double t = std::clamp (fi - i0, 0.0, 1.0);
             auto P = [&] (int jj) {
                 const Pt a0 = sp[(size_t) (i0 * NT + jj % NT)], a1 = sp[(size_t) ((i0 + 1) * NT + jj % NT)];
                 return Pt { (float) (a0.x + t * (a1.x - a0.x)), (float) (a0.y + t * (a1.y - a0.y)) };
             };
-            for (int j = 0; j < NT; j += pointStep)
-                out.push_back ({ P (j), P (j + pointStep), c, 1, false });
+            for (int j = 0; j < NT; ++j)
+                out.push_back ({ P (j), P (j + 1), c, 1, false });
         };
         for (int k = 1; k < 14; ++k)
             ringAt (kRingIn + (kRingOut - kRingIn) * k / 14.0, kRingFill * ((k % 3 == 0 ? 0.8 : 0.55) * bright));
@@ -2674,9 +2594,9 @@ void HeadMesh::draw (const Hit* hits, int numHits, std::vector<Segment>& out, st
         ringAt (kRingIn + 0.012, kRingEdge * (0.40 * bright));
         ringAt (kRingOut, kRingEdge * (0.65 * bright));
         // the head's own edge, outside the ring
-        for (int j = 0; j < NT; j += pointStep)
+        for (int j = 0; j < NT; ++j)
         {
-            const size_t p = (size_t) ((NR - 1) * NT + j), q = (size_t) ((NR - 1) * NT + (j + pointStep) % NT);
+            const size_t p = (size_t) ((NR - 1) * NT + j), q = (size_t) ((NR - 1) * NT + (j + 1) % NT);
             out.push_back ({ sp[p], sp[q], kCalf * ((0.22 + 0.34) * bright * 0.6), 1, false });
         }
     }
@@ -2934,6 +2854,27 @@ Framed frameDrum (int drum, Pt centre, double maxW, double maxH, double depthOff
     cam.cx = centre.x - k * 0.5 * (probe.x0 + probe.x1);
     cam.cy = centre.y - k * 0.5 * (probe.y0 + probe.y1);
     fr.cam = cam;
+    return fr;
+}
+
+Framed faceOnDrum (int drum, Pt centre, double headRadius, bool woodHoops, bool calf)
+{
+    Framed fr;
+    Camera page;
+    pageDrum (drum, fr.spec, page, 0.0);
+    setWoodHoops (fr.spec, woodHoops);
+    setHeads (fr.spec, calf, false);
+    fr.spec.axis = { 0, 0, 1 };   // its batter head up, the camera straight above it
+    const double hr = fr.spec.headR > 0 ? fr.spec.headR : fr.spec.r;
+    Camera& c = fr.cam;
+    c.pos = fr.spec.C + V3 { 0, 0, 400 };
+    c.f = { 0, 0, -1 };
+    c.r = { 1, 0, 0 };
+    c.u = { 0, 1, 0 };
+    c.ortho = 400;
+    c.F = 400 * headRadius / hr;
+    c.cx = centre.x;
+    c.cy = centre.y;
     return fr;
 }
 

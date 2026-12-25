@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "ui/CymbalTab.h"
+#include "ui/FaceOn.h"
 #include "VelocityMapWindow.h" // Cymbalis's (shared/cymbal_ui)
 #include "CymbalSpec.h"       // Cymbalis's (shared/cymbal): the cymbals' spec rows
 
@@ -308,8 +309,10 @@ public:
 
     // strike: Strike Position's slider (0 .. 0.95 of the radius) or, on a bass drum, Beater Height's (-2 .. 0");
     // variation: Hit Variation's (none on a bass drum)
-    void setDrum (int lugCount, bool isKick, double diameterIn, juce::Slider* strike, juce::Slider* variation)
+    void setDrum (int drumIdx, bool woodHoops, bool calftone, int lugCount, bool isKick, double diameterIn, juce::Slider* strike,
+                  juce::Slider* variation)
     {
+        drumIndex = drumIdx; wood = woodHoops; calf = calftone;
         lugs = lugCount; kick = isKick; sizeIn = diameterIn; strikeSlider = strike; varSlider = variation;
         hits.clear();
         repaint();
@@ -345,31 +348,13 @@ public:
     void paint (juce::Graphics& g) override
     {
         const auto c = centre();
-        // the head's mesh: rings and spokes, the hoop (two rings), the lugs' ears
-        const juce::Colour mesh (0xff9c8e7a);
-        for (int i = 1; i <= 12; ++i)
-        {
-            const float r = kR * (float) i / 13.0f;
-            g.setColour (mesh.withAlpha (0.32f)); g.drawEllipse (c.x - r, c.y - r, 2 * r, 2 * r, 0.6f);
-        }
-        g.setColour (mesh.withAlpha (0.22f));
-        for (int k = 0; k < 48; ++k)
-        {
-            const float a = juce::degreesToRadians (7.5f * (float) k);
-            g.drawLine (c.x + 0.08f * kR * std::sin (a), c.y - 0.08f * kR * std::cos (a), c.x + kR * std::sin (a), c.y - kR * std::cos (a), 0.6f);
-        }
-        g.setColour (juce::Colours::white.withAlpha (0.85f));
-        for (const float r : { kR + 2.0f, kR + 7.0f })
-            g.drawEllipse (c.x - r, c.y - r, 2 * r, 2 * r, 1.2f);
-        for (int k = 0; k < lugs; ++k)
-        {
-            const float a = juce::MathConstants<float>::twoPi / (float) lugs * ((float) k + 0.5f);
-            const auto t = juce::AffineTransform::rotation (a, c.x, c.y);
-            juce::Path ear;
-            ear.addRectangle (c.x - 4.5f, c.y - kR - 15.0f, 9.0f, 8.0f);
-            ear.addEllipse (c.x - 1.6f, c.y - kR - 12.6f, 3.2f, 3.2f);
-            g.strokePath (ear, juce::PathStrokeType (1.0f), t);
-        }
+        // the drum straight on, as the wireframe drums are drawn (FaceOn.h): its die-cast (or wood) hoop, its lugs and
+        // its head's grid, the same as on every page
+        const float ppu = g.getInternalContext().getPhysicalPixelScaleFactor();
+        if (face.drum != drumIndex || std::abs (face.pixelsPerUnit - ppu) > 1e-3f || face.woodHoops != wood || face.calf != calf)
+            face = drawFaceOn (drumIndex, kR, ppu, wood, calf);
+        g.setOpacity (1.0f);
+        g.drawImage (face.image, face.area.translated (c.x, c.y));
         const auto endFont = assets.font (kRowSize - 2.1f, 2.2f);
         const auto leader = [&] (float y, const juce::String& text) {
             g.setColour (palette::secondary.withAlpha (0.7f));
@@ -511,6 +496,9 @@ private:
 
     const Assets& assets;
     int lugs = 6;
+    int drumIndex = 0;
+    bool wood = false, calf = false;
+    FaceOnImage face;
     bool kick = false;
     double sizeIn = 13.0;
     juce::Slider* strikeSlider = nullptr;
@@ -2819,7 +2807,7 @@ void Content::placeHeadControl()
             if (juce::String (knobSpecs[i].suffix) == sfx) return knobs[i].get();
         return nullptr;
     };
-    headControl->setDrum (look.lugs, kick, look.diameter, knobFor (kick ? "beater_height" : "strike_pos"), kick ? nullptr : knobFor ("hit_variation"));
+    headControl->setDrum (drum, shownWoodHoops[(size_t) drum], shownCalf[(size_t) drum], look.lugs, kick, look.diameter, knobFor (kick ? "beater_height" : "strike_pos"), kick ? nullptr : knobFor ("hit_variation"));
     headControl->setBounds (HeadControl::boundsFor (kick ? juce::Point<float> (787.0f, 872.0f) : juce::Point<float> (787.0f, 815.0f)));
 }
 
@@ -3229,6 +3217,7 @@ void Content::refresh()
         drumView->setWoodHoops (wood);
         kitView->setWoodHoops (wood);
         smallView->setWoodHoops (wood);
+        placeHeadControl();
     }
     // HEADS and BEATER: calftone heads and the felt beater drawn on every page
     std::array<bool, kMaxDrums> calf {}, felt {};
@@ -3247,6 +3236,7 @@ void Content::refresh()
         drumView->setHeads (calf, felt);
         kitView->setHeads (calf, felt);
         smallView->setHeads (calf, felt);
+        placeHeadControl();
     }
     {
         // the bass drums' Beater Height: the KIT page's pedals follow it

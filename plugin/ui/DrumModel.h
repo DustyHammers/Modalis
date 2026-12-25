@@ -105,12 +105,13 @@ struct Hit
     double angle; // radians, about the axis, from u
 };
 
-// The batter head's mesh (25 rings x 96 points), which flexes in its membrane modes after hits.
-// A small head (the octobans' 6") draws every other ring and point, so its lines stay apart.
+// The batter head's mesh (HeadGrid.h: rings 0.72" apart from the first to the edge, 36 spokes from the first
+// ring out), which flexes in its membrane modes after hits. Each ring is kPoints points round; between two rings
+// the spokes have kRadialSub - 1 more points, so they bend smoothly with the flex.
 class HeadMesh
 {
 public:
-    static constexpr int kRings = 25, kPoints = 96;
+    static constexpr int kPointsPerSpoke = 4, kPoints = 36 * kPointsPerSpoke, kRadialSub = 2;
 
     // Lines of the mesh for these hits (none: at rest) into `out`; and the flash spots, as
     // centre (design units), radius and strength.
@@ -129,21 +130,8 @@ public:
     float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
     // On screen, the flex moves a point at most this far (design units) per unit of displacement.
     float flexReach = 0;
-    // The spokes (the lines between rings) kept at least this far apart on screen at rest (design
-    // units; 0: all drawn): toward the centre, between rings where they fall closer, every other one
-    // stops, then every other of those, so they never knot at the centre (the view sets it).
-    float minGap = 0;
-    // The rings kept at least this far apart on screen at rest (design units, where they are closest:
-    // across a head seen at an angle; 0: every ringStep-th drawn): every other one, or more, left out.
-    float minRingGap = 0;
-    // The mesh's plan as minRingGap and minGap choose it: the rings drawn (ring indices, the edge last) and the
-    // spokes' step (in points) from each to the next one out.
-    void meshPlan (std::vector<int>& rings, std::vector<int>& spokeSteps) const;
-    // If given (the same length, the edge last): this plan drawn instead, and the mesh's lines this wide (design
-    // units). The DRUM and TUNING pages take the KIT page's plan and its lines scaled up with the head, so a drum's
-    // head is meshed alike on every page (Kris, 2026-12-19).
-    std::vector<int> rings, spokeSteps;
-    float lineWidth = 1;
+    // The rings drawn, the edge included (HeadGrid::divisions of the head's radius).
+    int rings() const noexcept { return divisions; }
 
 private:
     friend struct DrumBuilder;
@@ -152,12 +140,14 @@ private:
     double r = 1;
     bool clear = false;
     double bright = 1;
-    int ringStep = 1, pointStep = 1;
-    int firstRing = 0;  // the first ring drawn (a roto-tom's clear head: none near the centre, no dot)
     bool calf = false;  // a CALFTONE head: the mesh in kCalf (Kris, 2026-12-05)
     bool ring = false;  // a calftone bass drum head's black felt and plastic ring round its edge
     double near = 0, up = 1.5707963267948966;
-    std::vector<V3> rest; // kRings x kPoints
+    int divisions = 9;
+    int spokesFrom = 2;     // the ring the spokes start from (HeadGrid::spokesFrom)
+    std::vector<double> radii;  // the mesh's radii, fractions of the head's: 1 / divisions .. 1, kRadialSub a step
+    std::vector<double> shapes; // the modes' shapes at those radii: 15 x radii.size()
+    std::vector<V3> rest;       // radii.size() x kPoints
     std::vector<Pt> restScreen;
 };
 
@@ -295,6 +285,10 @@ struct Framed
 };
 enum class Scale { kit, own };
 Framed frameDrum (int drum, Pt centre, double maxW, double maxH, double depthOffIn = 0, Scale scale = Scale::own, bool woodHoops = false);
+// The drum's batter head straight on (the DRUM page's head control, the LUGS window): the drum seen from straight
+// above its head, no perspective, the head's radius `headRadius` design units about `centre`: its hoop, lugs and
+// head grid as every page draws them.
+Framed faceOnDrum (int drum, Pt centre, double headRadius, bool woodHoops = false, bool calf = false);
 
 // The wood hoops (the HOOPS switches): on a snare, the maple wood hoops (Kris, 2026-11-28); on a rack or
 // floor tom, purpleheart (Kris, 2026-12-05).
