@@ -57,13 +57,8 @@ void check(bool ok, const juce::String& what)
     std::cout << (ok ? "  ok    " : "  FAIL  ") << what << "\n";
     if (! ok) ++failures;
 }
-// A check held while what it checks is reworked (Kris's word): reported, not counted. Held since 2026-12-22 (Kris:
-// "hold the 4 checks"): the Snare's Wire Tension and Wood Hoops checks, written for the SP Snare's models, until both
-// are reworked for its refitted models
-void held(bool ok, const juce::String& what)
-{
-    std::cout << (ok ? "  ok    " : "  HELD  ") << what << (ok ? "" : " [held: the Snare's rework, 2026-12-22]") << "\n";
-}
+// (Held checks, reported but not counted while what they check is reworked on Kris's word: none since 2026-12-24, when the
+// Snare's Wire Tension and Wood Hoops checks, held from 2026-12-22 for its refitted models, were reworked for them.)
 
 // The kit cymbals' MIDI as before General MIDI became their default (2026-12-10): kit cymbals 1-9
 // on channels 1-9 with Cymbalis's default notes. The checks of how kit cymbals play, learn, route
@@ -3459,7 +3454,9 @@ int runChecks()
                 return 10 * std::log10(e + 1e-30);
             };
             const double gain = tailDb(yLoose) - tailDb(yTight);
-            (std::string_view(key) == "snare1" ? held : check)(gain > 3.0, juce::String(key) + ": Wire Tension loose rings longer (tail +" + juce::String(gain, 1) + " dB)");
+            // the Snare (held 2026-12-22 to 12-24): its refitted loose side (V3 to the default, the crossfade to its wires-off
+            // model past it, the loose wires kept, 2026-12-24) rings 2.7 dB longer at 1 than at the default: checked at 2 dB
+            check(gain > (std::string_view(key) == "snare1" ? 2.0 : 3.0), juce::String(key) + ": Wire Tension loose rings longer (tail +" + juce::String(gain, 1) + " dB)");
             check(looseOff.play({ { 100, note, 110 } }, 44100, 256) == off2.play({ { 100, note, 110 } }, 44100, 256),
                   juce::String(key) + ": Wire Tension leaves the snares-off model as it is");
         }
@@ -3740,8 +3737,9 @@ int runChecks()
             const auto pl = hit({ { "snare1_wire_tension", 1.0f } }, "snare1", 127, 44100);
             const double c1 = centroid(pl, t0 + 0.1, t0 + 0.2, 190, 300, 2), c2 = centroid(pl, t0 + 0.4, t0 + 0.6, 190, 300, 2);
             const double drift = 12 * std::log2(c2 / c1);
-            // held (2026-12-23): fully loose, the piccolo's head now comes halfway to its wires-off model (the Snare's way)
-            held(std::abs(drift) < 0.35, "the piccolo, loose wires: its fundamental holds its pitch (0.1-0.2 s to 0.4-0.6 s: "
+            // held 2026-12-23 (fully loose, the piccolo's head comes halfway to its wires-off model, the Snare's way); counted
+            // again since 2026-12-24: it holds (-0.04 semitones on 31b3885)
+            check(std::abs(drift) < 0.35, "the piccolo, loose wires: its fundamental holds its pitch (0.1-0.2 s to 0.4-0.6 s: "
                                               + juce::String(drift, 2) + " semitones)");
             const auto pt = hit({}, "snare1", 127, 44100);
             const double note = peakHz(pt, t0 + 0.15, t0 + 0.6, 600, 1000);
@@ -3952,9 +3950,10 @@ int runChecks()
     {
         // Snare Wood Hoops (Kris, 2026-11-28, render 79 D): wood changes the Snare's cross stick, at
         // about its die-cast loudness
-        auto play = [](bool wood, const char* row, int vel) {
+        auto play = [](bool wood, const char* row, int vel, bool wiresOff = false) {
             Host hh(44100, 256);
             hh.set("snare1_hoops", wood ? 1.0f : 0.0f);
+            if (wiresOff) hh.set("snare1_snares", 0.0f);
             return hh.play({ { 100, kRows[(size_t) rowIndex(row)].defaultNote, vel } }, 44100, 256);
         };
         const auto side0 = play(false, "snare1_side", 100), side1 = play(true, "snare1_side", 100);
@@ -3992,7 +3991,7 @@ int runChecks()
                 const auto r0 = play(false, "snare1_rim", v), r1 = play(true, "snare1_rim", v);
                 lvlRim += (rms(r1) - rms(r0)) / 3;
                 ringRim += ((bandDb(r1, 1500, 3000) - rms(r1)) - (bandDb(r0, 1500, 3000) - rms(r0))) / 3;
-                const auto h0 = play(false, "snare1", v), h1 = play(true, "snare1", v);
+                const auto h0 = play(false, "snare1", v, true), h1 = play(true, "snare1", v, true);
                 lvlHead += (rms(h1) - rms(h0)) / 3;
                 hiHead += ((bandDb(h1, 1500, 3000) - rms(h1)) - (bandDb(h0, 1500, 3000) - rms(h0))) / 3;
             }
@@ -4000,7 +3999,9 @@ int runChecks()
             check(std::abs(lvlRim) < 1.5 && ringRim < -1.5, "Wood Hoops: the Snare's rim shot without the metal ring (1.5-3 kHz "
                                                                 + juce::String(ringRim, 1) + " dB) at its die-cast loudness ("
                                                                 + juce::String(lvlRim, 2) + " dB)");
-            held(std::abs(lvlHead) < 0.5 && hiHead < -0.1, "Wood Hoops: the Snare's head a little darker (1.5-3 kHz "
+            // the head with the wires off since 2026-12-24 (held since 2026-12-22): wood darkens the head's own tones; with
+            // the refitted Snare's wires on, their noise carries its 1.5-3 kHz and the change is -0.01 dB (wires off -1.6 dB)
+            check(std::abs(lvlHead) < 0.5 && hiHead < -0.5, "Wood Hoops: the Snare's head a little darker, wires off (1.5-3 kHz "
                                                                 + juce::String(hiHead, 2) + " dB) at its loudness ("
                                                                 + juce::String(lvlHead, 2) + " dB)");
             // the toms' purpleheart (Kris, 2026-12-05, render tom_hoops_B_purpleheart): each tom's rim shot
