@@ -6,6 +6,7 @@
 #include "KitMap.h"
 #include "VelocityMap.h"
 #include "dsp/Engine.h"
+#include "dsp/Lugs.h"
 #include "JobPool.h"
 
 // The cymbals: Cymbalis's instrument layer (third_party/cymbalis/shared/cymbal)
@@ -272,6 +273,12 @@ public:
     dhpool::JobPool& renderPoolForTesting() { return renderPool; }
     // Test only: the loaded kit's data (read only), for engine-level checks.
     const tympanis::KitData* kitDataForTesting() const { return kitData.get(); }
+    // Per-lug tuning (docs/LUGS.md): a slot's lugs a head (0: it has no lug model: not a tom), the fundamental's move its
+    // lugs make (cents, the LUGS page's PITCH FROM LUGS); solveLugsNow: the turns solved and posted now (the solver does
+    // it within 40 ms on its own; host test renders call it after setting turns)
+    int lugCount(int d) const;
+    float lugFundCents(int d) const;
+    void solveLugsNow();
     double drumGlideForTesting(int d) const { return kit->drum(slots[(size_t) d].engine).glideAmt(); }
     // Test only: the cymbals' shared preset library, and a kit cymbal's instrument (its hit events,
     // which the processor never reads, and its state between blocks).
@@ -287,6 +294,7 @@ private:
     void makeSlotSettings(size_t d);                  // slot d's settings, for its type, under its key
     void bindSlot(size_t d);                          // drumParams[d] from its settings
     juce::String pid(size_t d, const char* what) const { return juce::String(slots[d].key) + "_" + what; }
+    juce::String pid(size_t d, const juce::String& what) const { return juce::String(slots[d].key) + "_" + what; }
     std::vector<tympanis::DrumInfo> activeDrums() const;
     int rimRow(int d) const;                          // drum d's rim shot row, or -1
     void configureKit(tympanis::Kit& kk);             // the engine kit's fixed settings for its drums
@@ -317,6 +325,30 @@ private:
 
     std::unique_ptr<tympanis::KitData> kitData;
     std::unique_ptr<tympanis::Kit> kit;   // swapped whole when the kit's drums change (rebuildKit)
+    // Per-lug tuning (Kris, 2026-12-25; plugin/dsp/Lugs.h, docs/LUGS.md): each tom's lug model (made with the kit), its
+    // lugs' turns (settings <key>_lug_top_N, _lug_bottom_N) and LUG DETUNE's random turns solved off the audio thread
+    // (LugSolver: lugSolvePass), the tones posted per slot and handed to its drum by the audio thread (applyParameters)
+    struct LugSlot
+    {
+        tympanis::lugs::Model model;
+        std::string modelName;
+        int lugs = 0, engine = -1;
+        // its settings' values (taken at the kit's build: the solver reads nothing else of the slot)
+        std::atomic<float>* detune = nullptr;
+        std::array<std::atomic<float>*, tympanis::lugs::kMaxLugs> top {}, bottom {};
+        std::vector<double> lastIn;
+        bool lastValid = false;
+        std::vector<std::unique_ptr<tympanis::lugs::Tones>> keep;   // alive until the drum has moved past them
+        std::atomic<const tympanis::lugs::Tones*> post { nullptr };
+        std::atomic<bool> fresh { false };
+        std::atomic<float> fundCents { 0.0f };
+    };
+    std::array<LugSlot, tympanis::kMaxDrums> lugSlots;
+    std::mutex lugLock;   // held by the solver's pass and by the kit's swap (rebuildKit; after structureLock)
+    class LugSolver;
+    std::unique_ptr<LugSolver> lugSolver;
+    void lugSolvePass();
+    void rebuildLugModels();   // with lugLock held: each slot's model for the slots now
     dhpool::JobPool renderPool;       // the drums' pool: only with setRenderThreadsForTesting
     int testThreads = 1, testTimingSamples = 0;
     bool kitLoaded = false;

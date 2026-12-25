@@ -445,6 +445,15 @@ const Drum::WireContact& popcornContact()
     }();
     return c;
 }
+// Per-lug tuning's lug counts (docs/LUGS.md): the toms, as drawn (plugin/ui/DrumModel.cpp drumLook); 0: no lug model
+int lugCountOf(const DrumInfo& d)
+{
+    const auto t = typeKey(d);
+    if (t == "tom1" || t == "tom2" || t == "tom3" || t == "tom4" || t == "floor12" || t == "floor13" || t == "floor14") return 6;
+    if (t == "tom5" || t == "tom6" || t == "tom15") return 8;
+    if (t == "tom8") return 4;
+    return 0;
+}
 double lugShare(const char* key)
 {
     const juce::String k(key);
@@ -540,6 +549,24 @@ const void* findCymbalPack(const std::string& packName, std::size_t& size)
 // Builds the kit cymbals' next cymbals and frees retired ones (each instrument's loaderTick), off
 // the audio thread, every 10 ms, as Cymbalis's loader thread does. It polls: the audio thread only
 // stores atomics and never wakes it.
+// The lug solver (docs/LUGS.md): every 40 ms, each tom whose lug turns or LUG DETUNE changed solved again (lugSolvePass)
+class TympanisProcessor::LugSolver final : public juce::Thread
+{
+public:
+    explicit LugSolver(TympanisProcessor& p) : juce::Thread("Modalis lug solver"), owner(p) {}
+    void run() override
+    {
+        while (! threadShouldExit())
+        {
+            owner.lugSolvePass();
+            wait(40);
+        }
+    }
+
+private:
+    TympanisProcessor& owner;
+};
+
 class TympanisProcessor::CymbalLoader final : public juce::Thread
 {
 public:
@@ -594,6 +621,14 @@ void TympanisProcessor::makeSlotSettings(size_t d)
             juce::NormalisableRange<float>(-tr, tr, 0.01f), 0.0f, A().withLabel("st")));
         drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "lug_detune"), 1 }, name + " Lug Detune",
             juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.0f));
+        // Per-lug tuning (Kris, 2026-12-25; docs/LUGS.md): each lug of the top and bottom heads, whole turns, 8 either way
+        // (+ tighter); the toms only. Saved with the session and the kit file, as every drum setting (not host parameters)
+        if (const int n = lugCountOf(slots[d]); n > 0)
+            for (const char* head : { "top", "bottom" })
+                for (int i = 1; i <= n; ++i)
+                    drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, juce::String("lug_") + head + "_" + juce::String(i)), 1 },
+                        name + (juce::String(head) == "top" ? " Lug Top " : " Lug Bottom ") + juce::String(i),
+                        juce::NormalisableRange<float>(-8.0f, 8.0f, 1.0f), 0.0f));
         juce::NormalisableRange<float> decay(0.25f, 4.0f, 0.01f);
         decay.setSkewForCentre(1.0f);
         drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "decay"), 1 }, name + " Decay",
@@ -721,12 +756,104 @@ TympanisProcessor::TympanisProcessor()
         if (const int k = c.preset.load(); k >= 0) c.instrument->setPreset(k); // built at prepareToPlay
     cymbalLoader = std::make_unique<CymbalLoader>(*this);
     cymbalLoader->startThread();
+    lugSolver = std::make_unique<LugSolver>(*this);
+    lugSolver->startThread();
 }
 
 TympanisProcessor::~TympanisProcessor()
 {
-    // the loader stops before the instruments go
+    // the loader stops before the instruments go; the lug solver before the kit
+    if (lugSolver != nullptr) lugSolver->stopThread(2000);
     if (cymbalLoader != nullptr) cymbalLoader->stopThread(2000);
+}
+
+int TympanisProcessor::lugCount(int d) const
+{
+    return d >= 0 && d < kMaxDrums && slotActive[(size_t) d] ? lugCountOf(slots[(size_t) d]) : 0;
+}
+
+float TympanisProcessor::lugFundCents(int d) const
+{
+    return d >= 0 && d < kMaxDrums ? lugSlots[(size_t) d].fundCents.load() : 0.0f;
+}
+
+void TympanisProcessor::solveLugsNow() { lugSolvePass(); }
+
+void TympanisProcessor::rebuildLugModels()
+{
+    // the new kit's drums start as recorded: every slot's tones posted again for them
+    for (size_t d = 0; d < (size_t) kMaxDrums; ++d)
+    {
+        auto& L = lugSlots[d];
+        L.post.store(nullptr);
+        L.fresh.store(false);
+        L.keep.clear();
+        L.lastValid = false;
+        L.fundCents.store(0.0f);
+        const int n = slotActive[d] ? lugCountOf(slots[d]) : 0;
+        const DrumInfo* type = slotActive[d] ? findDrumType(typeKey(slots[d])) : nullptr;
+        const int model = type != nullptr ? type->engine : -1;
+        L.engine = slots[d].engine;
+        if (n <= 0 || model < 0 || kitData == nullptr || (size_t) model >= kitData->drums.size())
+        {
+            L.model = lugs::Model {};
+            L.lugs = 0;
+            L.modelName.clear();
+            continue;
+        }
+        L.detune = drumSettings.raw(pid(d, "lug_detune"));
+        for (int i = 0; i < lugs::kMaxLugs; ++i)
+        {
+            L.top[(size_t) i] = i < n ? drumSettings.raw(pid(d, "lug_top_" + juce::String(i + 1))) : nullptr;
+            L.bottom[(size_t) i] = i < n ? drumSettings.raw(pid(d, "lug_bottom_" + juce::String(i + 1))) : nullptr;
+        }
+        const DrumData& dd = kitData->drums[(size_t) model];
+        if (L.lugs == n && L.modelName == dd.model && L.model.valid()) continue;   // the same model: kept
+        L.model.build(dd, n);
+        L.lugs = L.model.valid() ? n : 0;
+        L.modelName = dd.model;
+    }
+}
+
+void TympanisProcessor::lugSolvePass()
+{
+    const std::lock_guard<std::mutex> lock(lugLock);
+    if (kit == nullptr) return;
+    for (size_t d = 0; d < (size_t) kMaxDrums; ++d)
+    {
+        auto& L = lugSlots[d];
+        if (L.lugs <= 0 || ! L.model.valid() || L.engine < 0) continue;
+        const int n = L.lugs;
+        // the turns: each lug's own and LUG DETUNE's random pattern times its amount (lugs::kDetuneMaxTurns at 1)
+        std::vector<double> in((size_t) (2 * n), 0.0);
+        const double u = L.detune != nullptr ? L.detune->load() : 0.0;
+        const double* pt = lugs::detunePattern(L.modelName, n, false);
+        const double* pb = lugs::detunePattern(L.modelName, n, true);
+        for (int i = 0; i < n; ++i)
+        {
+            const auto* t = L.top[(size_t) i];
+            const auto* b = L.bottom[(size_t) i];
+            in[(size_t) i] = (t != nullptr ? t->load() : 0.0) + (pt != nullptr ? u * lugs::kDetuneMaxTurns * pt[i] : 0.0);
+            in[(size_t) (n + i)] = (b != nullptr ? b->load() : 0.0) + (pb != nullptr ? u * lugs::kDetuneMaxTurns * pb[i] : 0.0);
+        }
+        if (! (L.lastValid && in == L.lastIn))
+        {
+            lugs::Info info;
+            auto tones = L.model.solve(in.data(), in.data() + n, &info);
+            L.lastIn = in;
+            L.lastValid = true;
+            L.fundCents.store((float) info.fundCents);
+            L.post.store(tones.get(), std::memory_order_release);
+            L.fresh.store(true, std::memory_order_release);
+            if (tones != nullptr) L.keep.push_back(std::move(tones));
+        }
+        // the tones no longer needed: neither posted nor what the drum plays
+        const auto* applied = kit->drum(L.engine).lugTonesApplied();
+        const auto* posted = L.post.load();
+        L.keep.erase(std::remove_if(L.keep.begin(), L.keep.end(),
+                                    [&](const std::unique_ptr<lugs::Tones>& t) { return t.get() != applied && t.get() != posted; }),
+                     L.keep.end());
+    }
 }
 
 void TympanisProcessor::bindSlot(size_t d)
@@ -1186,9 +1313,11 @@ void TympanisProcessor::rebuildKit()
     std::unique_ptr<Kit> old;
     {
         const std::lock_guard<std::recursive_mutex> lock(structureLock);
+        const std::lock_guard<std::mutex> lugs(lugLock);
         old = std::move(kit);
         kit = std::move(nk);
         slots = newSlots;
+        rebuildLugModels();
         rowsNow = std::move(newRows);
         rowText.swap(newText);
         for (auto& p : drumParams)
@@ -1413,9 +1542,16 @@ void TympanisProcessor::applyParameters()
         };
         if (const float v = p.tune->load(); changed(0, v)) each([&](Drum& dr) { dr.setTune(v); });
         // Lug Detune: the splits and their character together (see kLugDetuneScale)
+        // the lug tones solved for this slot (lugSolvePass), handed to its drum from its next hit
+        if (lugSlots[d].fresh.exchange(false, std::memory_order_acq_rel))
+        {
+            const auto* t = lugSlots[d].post.load(std::memory_order_acquire);
+            each([&](Drum& dr) { dr.setLugTones(t); });
+        }
         if (const float v = p.lug->load(); changed(1, v))
         {
-            const double u = v * lugShare(std::string(typeKey(slots[d])).c_str());
+            // a tom with a lug model: LUG DETUNE turns its lugs (lugSolvePass), the old splits off
+            const double u = lugSlots[d].lugs > 0 ? 0.0 : v * lugShare(std::string(typeKey(slots[d])).c_str());
             each([&](Drum& dr) {
                 dr.setLugDetune(kLugDetuneScale * u);
                 dr.setLugCharacter(u);
