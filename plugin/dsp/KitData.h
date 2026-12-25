@@ -50,6 +50,10 @@ struct SymBank                              // snares: the head modes the other 
 struct DrumData
 {
     std::string key, model;
+    // the model whose name seeds this drum's noise, burst noise and hit variation (Engine.cpp), when not its own: the
+    // main Snare's shared-bank models keep their source models' (tools/fit/main_snare_shared/share_bank.py)
+    std::string seedModel;
+    const std::string& seedName() const { return seedModel.empty() ? model : seedModel; }
     DrumKind kind = DrumKind::Tom;
     int K = 0;
     double nativeIn = 14, fMain = 100, fref = 200, r0 = 0.35, glideGmax = 0;
