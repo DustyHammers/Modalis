@@ -111,7 +111,7 @@ struct Hit
 class HeadMesh
 {
 public:
-    static constexpr int kPointsPerSpoke = 4, kPoints = 36 * kPointsPerSpoke, kRadialSub = 2;
+    static constexpr int kPointsPerSpoke = 3, kPoints = 36 * kPointsPerSpoke, kRadialSub = 2;
 
     // Lines of the mesh for these hits (none: at rest) into `out`; and the flash spots, as
     // centre (design units), radius and strength.

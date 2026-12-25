@@ -173,13 +173,17 @@ int main (int argc, char** argv)
         }
         { auto e = open (Content::tuningPage, drumOf ("snare1")); save (*e, dir.getChildFile ("heads-tuning-snare1.png")); }
         { auto e = open (Content::tuningPage, drumOf ("tom3")); save (*e, dir.getChildFile ("tuning-tom3.png")); }
-        // Tom 3 straight on at the LUGS mockup's size (radius 150), its light as alpha
+        // Tom 3 straight on for the LUGS mockups (head radius 150 and 250), its light as alpha
+        for (const int radius : { 150, 250 })
         {
-            const auto f = tympanis::ui::drawFaceOn (drumOf ("tom3"), 150.0f, 1.0f, false, false);
-            juce::FileOutputStream os (dir.getChildFile ("faceon-tom3-150.png"));
+            const double t0 = juce::Time::getMillisecondCounterHiRes();
+            const auto f = tympanis::ui::drawFaceOn (drumOf ("tom3"), (float) radius, 1.0f, false, false);
+            std::printf ("  Tom 3 straight on, head radius %d: drawn in %.1f ms\n", radius, juce::Time::getMillisecondCounterHiRes() - t0);
+            const auto name = "faceon-tom3-" + juce::String (radius) + ".png";
+            juce::FileOutputStream os (dir.getChildFile (name));
             os.setPosition (0); os.truncate();
             juce::PNGImageFormat().writeImageToStream (f.image, os);
-            std::printf ("faceon-tom3-150.png at %.1f, %.1f (%.0f x %.0f) about the head's centre\n", f.area.getX(), f.area.getY(), f.area.getWidth(), f.area.getHeight());
+            std::printf ("%s at %.1f, %.1f (%.0f x %.0f) about the head's centre\n", name.toRawUTF8(), f.area.getX(), f.area.getY(), f.area.getWidth(), f.area.getHeight());
         }
         { auto e = open (Content::kitPage, drumOf ("tom3")); save (*e, dir.getChildFile ("heads-kit-1536.png")); save2x (*e, dir.getChildFile ("heads-kit-1536-2x.png")); }
         { auto e = open (Content::kitPage, drumOf ("tom3"), 1104); save (*e, dir.getChildFile ("heads-kit-1104.png")); }

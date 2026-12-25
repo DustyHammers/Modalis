@@ -378,17 +378,34 @@ const std::array<Mode, 15>& modes()
 
 // The modes' shapes at the mesh's radii: J_m(z r), each divided by its largest magnitude over the head (from
 // 0.04 of the radius out, as the old mesh's rings), so a mode moves a head by the same amount whatever its rings.
+// Tabulated once on a fine grid of radii and read off it (linear), so building a head costs next to nothing.
 std::vector<double> modeShapesAt (const std::vector<double>& radii)
 {
+    constexpr int kGrid = 1024;
+    static const std::vector<double> table = [] {
+        std::vector<double> t (modes().size() * (kGrid + 1));
+        for (size_t k = 0; k < modes().size(); ++k)
+        {
+            double mx = 1e-6;
+            for (int i = 0; i <= 200; ++i)
+                mx = std::max (mx, std::abs (besselJ (modes()[k].m, modes()[k].z * (0.04 + 0.96 * i / 200.0))));
+            for (int i = 0; i <= kGrid; ++i)
+                t[k * (kGrid + 1) + (size_t) i] = besselJ (modes()[k].m, modes()[k].z * i / (double) kGrid) / mx;
+        }
+        return t;
+    }();
     const size_t nr = radii.size();
     std::vector<double> out (modes().size() * nr);
-    for (size_t k = 0; k < modes().size(); ++k)
+    for (size_t i = 0; i < nr; ++i)
     {
-        double mx = 1e-6;
-        for (int i = 0; i <= 200; ++i)
-            mx = std::max (mx, std::abs (besselJ (modes()[k].m, modes()[k].z * (0.04 + 0.96 * i / 200.0))));
-        for (size_t i = 0; i < nr; ++i)
-            out[k * nr + i] = besselJ (modes()[k].m, modes()[k].z * radii[i]) / mx;
+        const double x = std::clamp (radii[i], 0.0, 1.0) * kGrid;
+        const int i0 = std::min ((int) x, kGrid - 1);
+        const double f = x - i0;
+        for (size_t k = 0; k < modes().size(); ++k)
+        {
+            const double* row = table.data() + k * (kGrid + 1);
+            out[k * nr + i] = row[i0] + f * (row[i0 + 1] - row[i0]);
+        }
     }
     return out;
 }
