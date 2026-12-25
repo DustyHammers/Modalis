@@ -301,7 +301,7 @@ jobs:
   engine:
     runs-on: ubuntu-24.04
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.build_only) }}
-    timeout-minutes: 45
+    timeout-minutes: 90   # the port check alone ran 18-31 min on PR #116 (2026-12-24), the burst check about 10 more
     steps:
       - name: Checkout
         uses: actions/checkout@v4
