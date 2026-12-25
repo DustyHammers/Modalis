@@ -575,6 +575,21 @@ std::unique_ptr<Tones> Model::solve(const double* top, const double* bottom, Inf
         eps[(size_t) k] = lugTension((top != nullptr ? top[k] : 0.0) * kTurnQ);
         epsB[(size_t) k] = lugTension((bottom != nullptr ? bottom[k] : 0.0) * kTurnQ);
     }
+    // the slack (below): only lugs looser than as recorded (the head sits loose on the bearing edge there); the tight
+    // term: each head's lugs' mean turns tighter
+    std::vector<double> slackT((size_t) N), slackB((size_t) N);
+    bool anySlackT = false, anySlackB = false;
+    double tightT = 0, tightB = 0;
+    for (int k = 0; k < N; ++k)
+    {
+        slackT[(size_t) k] = std::min(eps[(size_t) k], 0.0);
+        slackB[(size_t) k] = std::min(epsB[(size_t) k], 0.0);
+        anySlackT = anySlackT || slackT[(size_t) k] < 0;
+        anySlackB = anySlackB || slackB[(size_t) k] < 0;
+        tightT += std::max(top != nullptr ? top[k] : 0.0, 0.0) / N;
+        tightB += std::max(bottom != nullptr ? bottom[k] : 0.0, 0.0) / N;
+    }
+    const auto gTight = [](double turns) { return kTightMax * (1 - std::exp(-turns / kTightTurns)); };
     // the batter: K = diag(om^2) + om G om, its modes (perlug.Membrane.solve)
     double c0;
     std::vector<double> cr, ci, cq((size_t) kNt), sq((size_t) kNt);
@@ -701,10 +716,10 @@ std::unique_ptr<Tones> Model::solve(const double* top, const double* bottom, Inf
     if (kSlackQuarter > 0 && m.i01 >= 0 && m.xq > 0)
     {
         x0 = -m.xq / std::log(1 - kSlackQuarter / kSlackMax);
-        if (anyTop)
+        if (anySlackT)
         {
             std::vector<double> Gu;
-            m.unevenGram(eps, Gu);
+            m.unevenGram(slackT, Gu);
             for (int e = 0; e < B; ++e)
             {
                 double s = 0;
@@ -719,10 +734,10 @@ std::unique_ptr<Tones> Model::solve(const double* top, const double* bottom, Inf
                 expo[(size_t) e] = s;
             }
         }
-        if (anyBottom && m.pair)
+        if (anySlackB && m.pair)
         {
             std::vector<double> Gu;
-            m.unevenGram(epsB, Gu, m.i01);
+            m.unevenGram(slackB, Gu, m.i01);
             xb = Gu[(size_t) m.i01 * (size_t) B + (size_t) m.i01];
         }
         double sh = 0;
@@ -766,6 +781,9 @@ std::unique_ptr<Tones> Model::solve(const double* top, const double* bottom, Inf
             dn *= 1 + ex;
             if (xb > 0 && (inG1[k] || inG2[k])) dn *= 1 + (inG1[k] ? std::pow(std::sin(th2), 2.0) : std::pow(std::cos(th2), 2.0)) * eb;
         }
+        // the tight term: the top head's lugs on every tone, the bottom head's on the pair by its share
+        dn *= 1 - gTight(tightT);
+        if (tightB > 0 && m.pair && (inG1[k] || inG2[k])) dn *= 1 - (inG1[k] ? std::pow(std::sin(th2), 2.0) : std::pow(std::cos(th2), 2.0)) * gTight(tightB);
         dq = d > 0 ? dn / d : 1.0;
     };
     for (size_t k = 0; k < K; ++k)

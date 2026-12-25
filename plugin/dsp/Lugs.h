@@ -33,6 +33,10 @@ constexpr int kMaxExtraTones = 64;   // the cap: at most this many tones more th
 constexpr double kKeep = 0.03;       // a tone kept when its share reaches this at some stick angle
 constexpr double kTurnQ = 0.5;       // one turn = half the calibration's quarter turn (about 10 % of that lug's tension)
 constexpr double kSlackQuarter = 0.15, kSlackMax = 1.0;   // the slack term, as rendered (set by ear)
+// the tight term: a head rings longer where its lugs are tighter than as recorded (pressed onto the bearing edge: less
+// loss there), every tone's decay rate down by kTightMax (1 - exp(-T / kTightTurns)), T the head's lugs' mean turns
+// tighter (looser lugs count 0): 5 % more ring with every lug a turn up, 8 % at 2, 11 % at 4 (a little exaggerated)
+constexpr double kTightMax = 0.11, kTightTurns = 1.76;
 constexpr double kStrikeAngle = 3.141592653589793;        // the stick toward 6 o'clock (lugs from 12, clockwise)
 constexpr double kAngleWander = 0.15;                      // each hit's angle wanders this much (rad, sd)
 constexpr double kDetuneMaxTurns = 4.0;                    // LUG DETUNE at 1: its pattern's largest lug this many turns
