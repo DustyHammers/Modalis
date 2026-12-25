@@ -11,7 +11,7 @@ them). Each slot becomes the new modes it projects onto, in proportion to its sh
 hears it there, with the slot's energy kept (modes at one frequency are one tone, so at 0 the slot is exactly itself).
 
 Usage (library): build(model_json, lugs_turns, strike_angle, ...) -> expanded model dict."""
-import json, copy, numpy as np
+import json, copy, zlib, numpy as np
 from scipy.special import jv, jvp, jn_zeros
 
 J01 = 2.404825557695773
@@ -126,7 +126,7 @@ def unevenness(mem, eps, ang, N):
 
 
 def build(m, turns, strike_angle, strike_r, lug_offset=0.0, keep=0.03, fund_upto=1.4, maxratio=12.0, cap=64,
-          bottom=True, slack_quarter=0.0, slack_max=1.0):
+          bottom=True, slack_quarter=0.0, slack_max=1.0, bottom_turns=None):
     """the model m (dict, a stereo or mono drum) with the batter's lugs turned by `turns` (quarter turns per lug,
     + tighter, lug 1 at lug_offset rad, counted the way angles run), struck at (strike_r, strike_angle).
     - each new tone rings with the decay of what it is made of (its share of each mode family's ring);
@@ -136,7 +136,12 @@ def build(m, turns, strike_angle, strike_r, lug_offset=0.0, keep=0.03, fund_upto
     - slack: every new mode's decay rate x (1 + g(x)), x its exposure to the head's unevenness (the unevenness field
       weighted by where the mode moves), g = slack_max (1 - exp(-x / x0)) rising gently and levelling off at slack_max,
       x0 set so the fundamental's rate goes up slack_quarter with one lug a quarter turn off: set by ear (none at 0);
-    - cap: at most this many tones more than the model has, the weakest folded back into their slot's main tone."""
+    - cap: at most this many tones more than the model has, the weakest folded back into their slot's main tone;
+    - bottom_turns: the bottom head's own lugs (whole turns per lug, at the batter's lugs' places; Kris, 2026-12-25).
+      The bottom head is in the model only as the fundamental's coupled partner, so its lugs act there: their mean
+      tension (its (0,1) mode in the stress they set up, as the batter's) moves the bottom head's own pitch, which
+      moves the pair, and their unevenness damps the pair's modes by their bottom head share (the slack term, as the
+      batter's). None or all 0: exactly what the batter alone gives (the top head is unchanged)."""
     global QT
     if QT is None: QT = calibrate()
     arts = m.get('articulations') or {'head': {'layers': m['layers']}}
@@ -196,11 +201,20 @@ def build(m, turns, strike_angle, strike_r, lug_offset=0.0, keep=0.03, fund_upto
             # the batter's own (0,1) move: the (0,1) family's new mode it projects onto most
             e01 = raw[g1[int(np.argmax(E[g1]))]][0][0]
             sb = w[e01] / (2 * np.pi * ff[fi[(0, 1)]])
-            fb2 = fb * sb; mc2 = (fb2 + fr) / 2; half2 = np.sqrt(((fr - fb2) / 2) ** 2 + kap ** 2)
+            fb2 = fb * sb
+            sr, eps_b = 1.0, None
+            if bottom_turns is not None and np.any(np.asarray(bottom_turns, float) != 0):
+                # the bottom head's lugs: its (0,1) mode in the stress they set up (its lugs where the batter's are)
+                eps_b = lug_tension(list(np.asarray(bottom_turns, float) * TURN_Q))
+                m01 = Membrane([(0, 1)])
+                sr = float(m01.solve(np.array([1.0]), m01.field(eps_b, ang, N))[0][0])
+            fr = fr * sr
+            mc2 = (fb2 + fr) / 2; half2 = np.sqrt(((fr - fb2) / 2) ** 2 + kap ** 2)
             th2 = 0.5 * np.arctan2(2 * kap, fr - fb2)
             a1, a2 = np.cos(th2) ** 2 / np.cos(th) ** 2, np.sin(th2) ** 2 / np.sin(th) ** 2
             nrm = np.sqrt((A1 ** 2 + A2 ** 2) / (a1 ** 2 * A1 ** 2 + a2 ** 2 * A2 ** 2))   # the pair's energy kept
-            pair = dict(g1=g1, g2=g2, r1=(mc2 - half2) / f1, r2=(mc2 + half2) / f2, th=th, th2=th2, a1=a1 * nrm, a2=a2 * nrm)
+            pair = dict(g1=g1, g2=g2, r1=(mc2 - half2) / f1, r2=(mc2 + half2) / f2, th=th, th2=th2, a1=a1 * nrm, a2=a2 * nrm,
+                        sr=sr, eps_b=eps_b)
     # each new mode's exposure to the unevenness (the basis is orthonormal in gradient energy)
     expo = np.zeros(len(w)); gsat = lambda x: 0.0
     if slack_quarter:
@@ -213,6 +227,12 @@ def build(m, turns, strike_angle, strike_r, lug_offset=0.0, keep=0.03, fund_upto
         xq = float(np.sum(w1 * (mem.Dr[i01] ** 2 + mem.Dt[i01] ** 2)))
         x0 = -xq / np.log(1 - slack_quarter / slack_max)
         gsat = lambda x: slack_max * (1 - np.exp(-x / x0))
+    xb = 0.0
+    if slack_quarter and pair and pair['eps_b'] is not None:
+        # the bottom head's (0,1) exposure to its own lugs' unevenness, as the batter's fundamental's
+        Ub = unevenness(mem, pair['eps_b'], ang, N); wb = mem.w * Ub
+        i01b = [i for i in range(len(vfam)) if vfam[i] == fi[(0, 1)]][0]
+        xb = float(np.sum(wb * (mem.Dr[i01b] ** 2 + mem.Dt[i01b] ** 2)))
     hi_fams = [fi[f] for f in fams[-10:]]
     e_hi = [e for e in range(len(w)) if np.argmax(comp[:, e]) in hi_fams]
     expo_hi = float(np.mean(expo[e_hi])) if e_hi else 0.0
@@ -264,6 +284,9 @@ def build(m, turns, strike_angle, strike_r, lug_offset=0.0, keep=0.03, fund_upto
                 if slack_quarter:
                     ex = expo[e01] if g in ('g1', 'g2') else (expo_hi if g is None else expo[g])
                     d = d * (1 + gsat(ex))
+                    if xb > 0 and g in ('g1', 'g2'):   # the pair's mode by its share of the bottom head
+                        share_b = np.sin(pair['th2']) ** 2 if g == 'g1' else np.cos(pair['th2']) ** 2
+                        d = d * (1 + share_b * gsat(xb))
                 L['decay'].append(float(d))
     if 'stereo' in out:
         out['stereo'] = {u: [out['stereo'][u][k] for k, _ in order] for u in ('uL', 'uR')}
@@ -276,5 +299,16 @@ def build(m, turns, strike_angle, strike_r, lug_offset=0.0, keep=0.03, fund_upto
                 fund_cents=round(float(1200 * np.log2(T[(kf, 0)][0])), 1))
     if pair:
         info['pair'] = dict(cents1=round(float(1200 * np.log2(pair['r1'])), 1), cents2=round(float(1200 * np.log2(pair['r2'])), 1),
-                            share2_db=round(float(10 * np.log10(np.tan(pair['th2']) ** 2 / np.tan(pair['th']) ** 2)), 1))
+                            share2_db=round(float(10 * np.log10(np.tan(pair['th2']) ** 2 / np.tan(pair['th']) ** 2)), 1),
+                            bottom_cents=round(float(1200 * np.log2(pair['sr'])), 1), bottom_damp=round(float(gsat(xb)) if xb > 0 else 0.0, 3))
     return out, info
+
+
+def random_turns(key, N, amount, max_turns=4.0, head='top'):
+    """LUG DETUNE as random lug turns (Kris, 2026-12-25): every lug of a head turned by a fixed random pattern, its own
+    per drum and head (seeded from the drum's key and the head), zero mean in turns (the head's even tension, so its
+    pitch, stays near where Tune puts it), its largest lug at max_turns; the slider (amount, 0..1) scales it. Turns
+    may be fractions here: the slider is continuous (the LUGS page's own turns are whole)."""
+    r = np.random.default_rng(zlib.crc32((key + ':' + head).encode())).uniform(-1.0, 1.0, N)
+    r = r - r.mean(); r = r / np.max(np.abs(r))
+    return list(amount * max_turns * r)
