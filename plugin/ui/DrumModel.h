@@ -9,6 +9,7 @@
 // bloom looks for lines brighter than 140; the final image clips at 255), as in the mockup.
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -149,7 +150,32 @@ private:
     std::vector<double> shapes; // the modes' shapes at those radii: 15 x radii.size()
     std::vector<V3> rest;       // radii.size() x kPoints
     std::vector<Pt> restScreen;
+    // the lugs' tint (LugTurns): the LUGS page's tension field at a mesh point is tintR[ring] x tintA[angle], its angular
+    // part per mesh angle (6 o'clock: the screen's down on the head) and r^1.6 per radius, made with the drawing;
+    // empty: no tint
+    std::vector<float> tintA, tintR;
 };
+
+// A tom's top head lugs' turns as its head grid is tinted by them (the LUGS page's turns plus LUG DETUNE's pattern;
+// Kris, 2026-12-25, mockup LUGTINT B): n lugs, 0 none.
+struct LugTurns
+{
+    int n = 0;
+    std::array<float, 10> t {};
+    bool any() const noexcept
+    {
+        for (int i = 0; i < n; ++i)
+            if (std::abs (t[(size_t) i]) > 1.0e-6f) return true;
+        return false;
+    }
+};
+inline bool sameTurns (const LugTurns& a, const LugTurns& b) noexcept
+{
+    if (a.n != b.n) return false;
+    for (int i = 0; i < a.n; ++i)
+        if (std::abs (a.t[(size_t) i] - b.t[(size_t) i]) > 1.0e-6f) return false;
+    return true;
+}
 
 // A drum as the mockup's Drum: C the batter head's centre (the gong drum: its shell's top
 // edge), the axis out of the batter head, radius r and depth d of the shell (inches), lugs per
@@ -169,6 +195,7 @@ struct DrumSpec
     bool felt = false;      // a kick: its BEATER at FELT, the fleece beater on its pedal
     double beaterDrop = 0;  // a kick: its pedal's beater lowered this far (inches; its Beater Height)
     double riser = 0;       // a kick: raised this far off the floor, its pedal on the floor (the 18": 2", its centre as the 22"'s)
+    LugTurns lugTurns;      // a tom: its top head lugs' turns, tinting its head grid (setLugTurns)
 };
 
 // A kick's beater on its batter head: how far from the centre it lands (a fraction of the head's
@@ -295,6 +322,8 @@ Framed faceOnDrum (int drum, Pt centre, double headRadius, bool woodHoops = fals
 void setWoodHoops (DrumSpec& spec, bool on);
 // The drum's HEADS and a kick's BEATER (Kris, 2026-12-05): calftone heads, the felt beater.
 void setHeads (DrumSpec& spec, bool calf, bool felt);
+// A rack or floor tom's lug turns (LugTurns): its head grid tinted bronze where tighter, slate where looser.
+void setLugTurns (DrumSpec& spec, const LugTurns& turns);
 
 // The KIT page: the drums drawn, in the approved layout (the octobans since 2026-12-07).
 struct KitItem

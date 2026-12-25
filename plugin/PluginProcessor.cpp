@@ -777,6 +777,24 @@ float TympanisProcessor::lugFundCents(int d) const
     return d >= 0 && d < kMaxDrums ? lugSlots[(size_t) d].fundCents.load() : 0.0f;
 }
 
+int TympanisProcessor::lugTurnsShown(int d, float* turns) const
+{
+    const int n = lugCount(d);
+    if (n <= 0 || kitData == nullptr) return 0;
+    const DrumInfo* type = findDrumType(typeKey(slots[(size_t) d]));
+    const int model = type != nullptr ? type->engine : -1;
+    const double* pat = model >= 0 && (size_t) model < kitData->drums.size()
+                            ? lugs::detunePattern(kitData->drums[(size_t) model].model, n, false) : nullptr;
+    const auto* u = drumSettings.raw(pid((size_t) d, "lug_detune"));
+    for (int i = 0; i < n; ++i)
+    {
+        const auto* t = drumSettings.raw(pid((size_t) d, "lug_top_" + juce::String(i + 1)));
+        turns[i] = (t != nullptr ? t->load() : 0.0f)
+                   + (pat != nullptr && u != nullptr ? (float) (u->load() * lugs::kDetuneMaxTurns * pat[i]) : 0.0f);
+    }
+    return n;
+}
+
 void TympanisProcessor::solveLugsNow() { lugSolvePass(); }
 
 void TympanisProcessor::rebuildLugModels()

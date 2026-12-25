@@ -317,6 +317,13 @@ public:
         hits.clear();
         repaint();
     }
+    // the drum's lug turns: its head grid tinted (mockup LUGTINT B)
+    void setLugTurns (const wire::LugTurns& t)
+    {
+        if (wire::sameTurns (t, turns)) return;
+        turns = t;
+        repaint();
+    }
 
     // a head hit: where it landed (radius / the head's) and how far round from where it was aimed (rad)
     void addHit (float rpos, float angle)
@@ -351,8 +358,9 @@ public:
         // the drum straight on, as the wireframe drums are drawn (FaceOn.h): its die-cast (or wood) hoop, its lugs and
         // its head's grid, the same as on every page
         const float ppu = g.getInternalContext().getPhysicalPixelScaleFactor();
-        if (face.drum != drumIndex || std::abs (face.pixelsPerUnit - ppu) > 1e-3f || face.woodHoops != wood || face.calf != calf)
-            face = drawFaceOn (drumIndex, kR, ppu, wood, calf);
+        if (face.drum != drumIndex || std::abs (face.pixelsPerUnit - ppu) > 1e-3f || face.woodHoops != wood || face.calf != calf
+            || ! wire::sameTurns (face.lugTurns, turns))
+            face = drawFaceOn (drumIndex, kR, ppu, wood, calf, turns);
         g.setOpacity (1.0f);
         g.drawImage (face.image, face.area.translated (c.x, c.y));
         const auto endFont = assets.font (kRowSize - 2.1f, 2.2f);
@@ -498,6 +506,7 @@ private:
     int lugs = 6;
     int drumIndex = 0;
     bool wood = false, calf = false;
+    wire::LugTurns turns;
     FaceOnImage face;
     bool kick = false;
     double sizeIn = 13.0;
@@ -3553,6 +3562,26 @@ void Content::refresh()
         kitView->setHeads (calf, felt);
         smallView->setHeads (calf, felt);
         placeHeadControl();
+    }
+    // the toms' lug turns (the LUGS page's and LUG DETUNE's): their head grids tinted on every page (Kris, 2026-12-25,
+    // mockup LUGTINT B)
+    {
+        std::array<wire::LugTurns, kMaxDrums> turns {};
+        for (size_t d = 0; d < (size_t) kMaxDrums; ++d)
+            if (processor.drumActive ((int) d))
+                turns[d].n = processor.lugTurnsShown ((int) d, turns[d].t.data());
+        bool same = true;
+        for (size_t d = 0; d < turns.size() && same; ++d)
+            same = wire::sameTurns (turns[d], shownLugTurns[d]);
+        if (! same)
+        {
+            shownLugTurns = turns;
+            drumView->setLugTurns (turns);
+            kitView->setLugTurns (turns);
+            smallView->setLugTurns (turns);
+        }
+        if (drum >= 0 && drum < kMaxDrums)
+            headControl->setLugTurns (shownLugTurns[(size_t) drum]);
     }
     {
         // the bass drums' Beater Height: the KIT page's pedals follow it

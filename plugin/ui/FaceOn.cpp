@@ -9,7 +9,7 @@
 namespace tympanis::ui
 {
 
-FaceOnImage drawFaceOn (int drum, float headRadius, float pixelsPerUnit, bool woodHoops, bool calf)
+FaceOnImage drawFaceOn (int drum, float headRadius, float pixelsPerUnit, bool woodHoops, bool calf, const wire::LugTurns& lugTurns)
 {
     FaceOnImage out;
     out.drum = drum;
@@ -17,7 +17,9 @@ FaceOnImage drawFaceOn (int drum, float headRadius, float pixelsPerUnit, bool wo
     out.pixelsPerUnit = pixelsPerUnit;
     out.woodHoops = woodHoops;
     out.calf = calf;
-    const auto fr = wire::faceOnDrum (drum, { 0.0f, 0.0f }, headRadius, woodHoops, calf);
+    out.lugTurns = lugTurns;
+    auto fr = wire::faceOnDrum (drum, { 0.0f, 0.0f }, headRadius, woodHoops, calf);
+    wire::setLugTurns (fr.spec, lugTurns);
     const auto dr = wire::drawDrum (fr.spec, fr.cam);
     // its bounds with room for the widest line's edge, whole pixels
     const float pad = 3.0f;

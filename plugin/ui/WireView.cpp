@@ -178,6 +178,26 @@ void WireView::setHeads (const std::array<bool, wire::kDrumCount>& calfIn, const
     repaint();
 }
 
+// The lugs' tint: as the HEADS switch, a rebuild where the drum shown or the kit changes.
+void WireView::setLugTurns (const std::array<wire::LugTurns, wire::kDrumCount>& turnsIn)
+{
+    bool same = true, shownChanged = false;
+    const auto sd = (size_t) juce::jlimit (0, wire::kDrumCount - 1, shownDrum);
+    for (size_t d = 0; d < turnsIn.size(); ++d)
+        if (! wire::sameTurns (turnsIn[d], lugTurns[d]))
+        {
+            same = false;
+            shownChanged = shownChanged || d == sd;
+        }
+    if (same)
+        return;
+    lugTurns = turnsIn;
+    if (mode != Mode::kit && ! shownChanged)
+        return;
+    needsBuild = true;
+    repaint();
+}
+
 void WireView::strike (int d, float velocity, double rpos, double ageSeconds, bool beater, double angleDev)
 {
     if (mode == Mode::small)
@@ -902,6 +922,7 @@ void WireView::build (float scale)
             spec.snaresOff = snaresOff[(size_t) layout[k].drum];
             wire::setWoodHoops (spec, woodHoops[(size_t) layout[k].drum]);
             wire::setHeads (spec, calfHeads[(size_t) layout[k].drum], feltBeaters[(size_t) layout[k].drum]);
+            wire::setLugTurns (spec, lugTurns[(size_t) layout[k].drum]);
             // its drawn size (the kit builder; Kris, 2026-12-14): about its place, a piece on the floor about the floor
             const auto icam = itemCamera (layout[k]);
             it.drawing = wire::drawDrum (spec, icam, 0.0, finish);
@@ -981,6 +1002,7 @@ void WireView::build (float scale)
         wire::setWoodHoops (spec, woodHoops[(size_t) juce::jlimit (0, wire::kDrumCount - 1, shownDrum)]);
         const auto sdi = (size_t) juce::jlimit (0, wire::kDrumCount - 1, shownDrum);
         wire::setHeads (spec, calfHeads[sdi], feltBeaters[sdi]);
+        wire::setLugTurns (spec, lugTurns[sdi]);
         it.drawing = wire::drawDrum (spec, fr.cam, 0.0, finish);
         if (big && spec.kind == wire::Kind::kick)
         {
@@ -1194,6 +1216,7 @@ void WireView::applySelection()
         spec.snaresOff = snaresOff[(size_t) kit.drum];
         wire::setWoodHoops (spec, woodHoops[(size_t) kit.drum]);
         wire::setHeads (spec, calfHeads[(size_t) kit.drum], feltBeaters[(size_t) kit.drum]);
+        wire::setLugTurns (spec, lugTurns[(size_t) kit.drum]);
         selDrawing = wire::drawDrum (spec, itemCamera (kit), 1.0, finish);
         if (kit.spec.kind == wire::Kind::kick)
         {

@@ -219,6 +219,18 @@ int main (int argc, char** argv)
             juce::PNGImageFormat().writeImageToStream (f.image, os);
             std::printf ("%s at %.1f, %.1f (%.0f x %.0f) about the head's centre\n", name.toRawUTF8(), f.area.getX(), f.area.getY(), f.area.getWidth(), f.area.getHeight());
         }
+        // the lugs' tint (mockup LUGTINT B): Tom 3 as the LUGS page's shot on the DRUM page, every tom at LUG DETUNE 1 on the KIT page
+        {
+            auto set = [&processor] (const char* id, float v) { if (auto* prm = processor.parameter (id)) prm->setValueNotifyingHost (prm->convertTo0to1 (v)); };
+            set ("tom3_lug_top_3", -2.0f); set ("tom3_lug_top_6", 1.0f);
+            { auto e = open (Content::drumPage, drumOf ("tom3")); save (*e, dir.getChildFile ("heads-lugtint-drum.png")); save2x (*e, dir.getChildFile ("heads-lugtint-drum-2x.png")); }
+            { auto e = open (Content::tuningPage, drumOf ("tom3")); save (*e, dir.getChildFile ("heads-lugtint-tuning.png")); }
+            set ("tom3_lug_top_3", 0.0f); set ("tom3_lug_top_6", 0.0f);
+            for (const char* id : { "tom1_lug_detune", "tom2_lug_detune", "tom3_lug_detune", "tom4_lug_detune", "tom5_lug_detune", "tom6_lug_detune" }) set (id, 1.0f);
+            { auto e = open (Content::kitPage, drumOf ("tom3")); save (*e, dir.getChildFile ("heads-lugtint-kit.png")); save2x (*e, dir.getChildFile ("heads-lugtint-kit-2x.png")); }
+            for (const char* id : { "tom1_lug_detune", "tom2_lug_detune", "tom3_lug_detune", "tom4_lug_detune", "tom5_lug_detune", "tom6_lug_detune" }) set (id, 0.0f);
+            processor.solveLugsNow();
+        }
         { auto e = open (Content::kitPage, drumOf ("tom3")); save (*e, dir.getChildFile ("heads-kit-1536.png")); save2x (*e, dir.getChildFile ("heads-kit-1536-2x.png")); }
         { auto e = open (Content::kitPage, drumOf ("tom3"), 1104); save (*e, dir.getChildFile ("heads-kit-1104.png")); }
         const int d = processor.addDrum ("kick3");

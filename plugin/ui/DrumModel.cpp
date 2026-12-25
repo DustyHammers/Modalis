@@ -79,6 +79,7 @@ constexpr Rgb kBrass { 214, 170, 84 };     // the air vents' grommets
 constexpr Rgb kRubber { 96, 92, 90 };      // the throw-off lever's grip
 constexpr Rgb kChromeD { 156, 152, 150 };
 constexpr Rgb kHead { 222, 204, 178 };     // coated head, pale cream
+constexpr Rgb kLugTight { 200, 140, 72 }, kLugSlack { 92, 128, 168 };   // the lugs' tint: tighter, looser (mockup LUGTINT B)
 constexpr Rgb kHot { 255, 238, 215 };
 // the wood hoops (Kris, 2026-12-05, mockups on scratch/wood-hoops-2): the Snare's segmented maple
 // blocks in two tones and the toms' purpleheart (shade B, darker and browner)
@@ -1929,6 +1930,34 @@ struct DrumBuilder
             h.radii[(size_t) i] = (1.0 + (double) i / HeadMesh::kRadialSub) / h.divisions;
         h.radii.back() = 1.0;
         h.shapes = modeShapesAt (h.radii);
+        // the lugs' tint (Kris, 2026-12-25, mockup LUGTINT B): the LUGS page's field, each turned lug's lobe from the rim
+        // in, at the mesh's clock angles seen from above the head (6 o'clock the screen's down on it, where the stick
+        // lands; clockwise, the mesh's angles run the other way; lug 1 half a gap past 12, as the lug model's)
+        h.tintA.clear();
+        h.tintR.clear();
+        if (s.lugTurns.any())
+        {
+            const V3 down = -1.0 * cam.u;
+            const double six = std::atan2 (dot (down, v), dot (down, u));
+            const int nl = s.lugTurns.n;
+            h.tintA.resize ((size_t) HeadMesh::kPoints);
+            for (int j = 0; j < HeadMesh::kPoints; ++j)
+            {
+                const double th = kPi - (2 * kPi * j / HeadMesh::kPoints - six);
+                double sum = 0;
+                for (int i = 0; i < nl; ++i)
+                {
+                    const double t = s.lugTurns.t[(size_t) i];
+                    if (std::abs (t) < 1.0e-9) continue;
+                    const double da = std::remainder (th - 2 * kPi * (i + 0.5) / nl, 2 * kPi) / 0.55;
+                    sum += t * std::exp (-da * da);
+                }
+                h.tintA[(size_t) j] = (float) (sum / 1.6);
+            }
+            h.tintR.resize (h.radii.size());
+            for (size_t i = 0; i < h.radii.size(); ++i)
+                h.tintR[i] = (float) std::pow (h.radii[i], 1.6);
+        }
         h.rest.resize ((size_t) (nr * HeadMesh::kPoints));
         h.restScreen.resize (h.rest.size());
         h.x0 = h.y0 = 1e9f;
@@ -2560,10 +2589,26 @@ void HeadMesh::draw (const Hit* hits, int numHits, std::vector<Segment>& out, st
     const double b0 = clear ? 0.14 : 0.22, b1 = clear ? 0.16 : 0.34;
     // a calftone bass drum head: the mesh stops at its ring (the ring is drawn below)
     auto inRing = [&] (size_t p) { return ring && radii[p / (size_t) NT] >= kRingIn; };
+    // the lugs' tint (mockup LUGTINT B): bronze where tighter, slate where looser, at the line's own light, and lit
+    // up to 1.9 times by how far off it is
+    const bool tinted = ! tintA.empty() && tintR.size() == (size_t) NR;
+    const auto tensionAt = [&] (size_t p) {
+        return std::clamp ((double) tintR[p / (size_t) NT] * (double) tintA[p % (size_t) NT], -1.0, 1.0);
+    };
     auto col = [&] (size_t p, size_t q, double tone) {
         const double ytl = 1 - (0.5 * (sp[p].y + sp[q].y) - ytop) / span;
         // a calftone head is opaque: lit as the coated heads, the bass drums' too
-        const Rgb base = (calf ? kCalf * ((0.22 + 0.34 * ytl) * bright) : kHead * ((b0 + b1 * ytl) * bright)) * tone;
+        Rgb base = (calf ? kCalf * ((0.22 + 0.34 * ytl) * bright) : kHead * ((b0 + b1 * ytl) * bright)) * tone;
+        if (tinted)
+        {
+            const double d = 0.5 * (tensionAt (p) + tensionAt (q)), k = std::min (1.0, std::abs (d) * 1.15);
+            if (k > 0)
+            {
+                const Rgb hue = d > 0 ? kLugTight : kLugSlack;
+                const auto lum = [] (Rgb c) { return 0.3 * c.r + 0.59 * c.g + 0.11 * c.b; };
+                base = (base * (1 - k) + hue * (lum (base) / lum (hue) * k)) * (1 + 0.9 * k);
+            }
+        }
         const double gg = 0.5 * (glow[p] + glow[q]);
         return base + (kHot - base) * gg;
     };
@@ -2832,6 +2877,11 @@ void setHeads (DrumSpec& spec, bool calf, bool felt)
 {
     spec.calf = calf;
     spec.felt = felt && spec.kind == Kind::kick;
+}
+
+void setLugTurns (DrumSpec& spec, const LugTurns& turns)
+{
+    spec.lugTurns = (spec.kind == Kind::tom || spec.kind == Kind::floor) ? turns : LugTurns {};
 }
 
 Framed frameDrum (int drum, Pt centre, double maxW, double maxH, double depthOffIn, Scale scale, bool woodHoops)

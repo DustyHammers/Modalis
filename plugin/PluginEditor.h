@@ -370,6 +370,7 @@ private:
     std::array<bool, tympanis::kMaxDrums> shownSnaresOff {};  // the SNARES switches off (all on to start)
     std::array<bool, tympanis::kMaxDrums> shownWoodHoops {};  // HOOPS on wood (the Snare, the toms)
     std::array<bool, tympanis::kMaxDrums> shownCalf {}, shownFelt {};  // HEADS at CALFTONE, BEATER at FELT
+    std::array<wire::LugTurns, tympanis::kMaxDrums> shownLugTurns {};  // the toms' lug turns, tinting their heads
     int kitHitDrum = -1; // the KIT page: the drum last played since the last refresh()
     int shownLearn = -1;
     double learnStartMs = 0.0;

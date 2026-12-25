@@ -278,6 +278,9 @@ public:
     // it within 40 ms on its own; host test renders call it after setting turns)
     int lugCount(int d) const;
     float lugFundCents(int d) const;
+    // drum d's top head lugs' turns as the views tint them (its own turns plus LUG DETUNE's pattern times its amount);
+    // returns the lug count (0: no per-lug model). Message thread.
+    int lugTurnsShown(int d, float* turns) const;
     void solveLugsNow();
     double drumGlideForTesting(int d) const { return kit->drum(slots[(size_t) d].engine).glideAmt(); }
     // Test only: the cymbals' shared preset library, and a kit cymbal's instrument (its hit events,
