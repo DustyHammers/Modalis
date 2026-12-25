@@ -80,7 +80,7 @@ void Drum::init(const DrumData* data, const KitData* kit, bool restrikeDamp, boo
     effEnv_.assign(nb, 0); effR_.assign(nb, 0);
     nAdd_.assign(nb, 0); nAddEff_.assign(nb, 0);
     env2_.assign(nb, 0); nd2_.assign(nb, 0); eff2_.assign(nb, 0); effR2_.assign(nb, 0);
-    noiseSeed_ = 7 + crc32(d_->model) + salt + chanSeed;
+    noiseSeed_ = 7 + crc32(d_->seedName()) + salt + chanSeed;
     noise_.resize((int) nb, noiseSeed_);
     for (size_t j = 0; j < nb; ++j) bandfc_[j] = std::sqrt(d_->bands[j][0] * d_->bands[j][1]);
     tr_.assign(kMaxTransients, Transient {});
@@ -96,12 +96,12 @@ void Drum::init(const DrumData* data, const KitData* kit, bool restrikeDamp, boo
         }
     bbp_.assign(nbb, BandPass {});
     bbnorm_.assign(nbb, 0);
-    burstSeed_ = 11 + crc32(d_->model) + salt + chanSeed;
+    burstSeed_ = 11 + crc32(d_->seedName()) + salt + chanSeed;
     burstNoise_.resize((int) nbb, burstSeed_);
     share_ = false;
     maxBlock_ = maxBlock;
     benv_.assign(nbb * (size_t) kBurstBlock, 0);
-    vrng_.reseed(crc32(d_->model + ".json") + salt);
+    vrng_.reseed(crc32(d_->seedName() + ".json") + salt);
     // a stereo drum's R channel: a Drum of its own on R's data, the same hit variation, its own noise
     r_.reset();
     if (data->right)
