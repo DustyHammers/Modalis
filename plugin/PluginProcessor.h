@@ -338,14 +338,17 @@ private:
     {
         tympanis::lugs::Model model;
         std::string modelName;
-        int lugs = 0, engine = -1, engineOff = -1;   // a snare's wires-off engine plays the same tones
+        int lugs = 0, engine = -1, engineOff = -1;   // a snare's wires-off engine plays the same tones (or modelOff's)
+        // a snare's wires-off model solved on its own when its recording has the batter / snare-side pair and the
+        // wires-on one doesn't (the main Snare): the shared slots can't be the pair's for one and not the other
+        tympanis::lugs::Model modelOff;
         // its settings' values (taken at the kit's build: the solver reads nothing else of the slot)
         std::atomic<float>* detune = nullptr;
         std::array<std::atomic<float>*, tympanis::lugs::kMaxLugs> top {}, bottom {};
         std::vector<double> lastIn;
         bool lastValid = false;
         std::vector<std::unique_ptr<tympanis::lugs::Tones>> keep;   // alive until the drum has moved past them
-        std::atomic<const tympanis::lugs::Tones*> post { nullptr };
+        std::atomic<const tympanis::lugs::Tones*> post { nullptr }, postOff { nullptr };   // postOff: modelOff's
         std::atomic<bool> fresh { false };
         std::atomic<float> fundCents { 0.0f };
     };

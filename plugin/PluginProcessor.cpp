@@ -824,6 +824,7 @@ void TympanisProcessor::rebuildLugModels()
     {
         auto& L = lugSlots[d];
         L.post.store(nullptr);
+        L.postOff.store(nullptr);
         L.fresh.store(false);
         L.keep.clear();
         L.lastValid = false;
@@ -836,6 +837,7 @@ void TympanisProcessor::rebuildLugModels()
         if (n <= 0 || model < 0 || kitData == nullptr || (size_t) model >= kitData->drums.size())
         {
             L.model = lugs::Model {};
+            L.modelOff = lugs::Model {};
             L.lugs = 0;
             L.modelName.clear();
             continue;
@@ -852,6 +854,14 @@ void TympanisProcessor::rebuildLugModels()
         const int offModel = type->engineOff;
         const DrumData* off = offModel >= 0 && (size_t) offModel < kitData->drums.size() ? &kitData->drums[(size_t) offModel] : nullptr;
         L.model.build(dd, n, off);
+        // its wires-off model on its own when only that recording has the pair (the main Snare: wires off, the second
+        // tone holds 49 % of the fundamental's energy, wires on 5 %); else both play the wires-on model's tones
+        L.modelOff = lugs::Model {};
+        if (off != nullptr && L.model.valid() && ! L.model.hasPair())
+        {
+            lugs::Model own;
+            if (own.build(*off, n) && own.hasPair()) L.modelOff = std::move(own);
+        }
         L.lugs = L.model.valid() ? n : 0;
         L.modelName = dd.model;
     }
@@ -885,17 +895,22 @@ void TympanisProcessor::lugSolvePass()
             L.lastIn = in;
             L.lastValid = true;
             L.fundCents.store((float) info.fundCents);
+            std::unique_ptr<lugs::Tones> tonesOff;
+            if (L.modelOff.valid()) tonesOff = L.modelOff.solve(in.data(), in.data() + n, nullptr);
+            L.postOff.store(tonesOff.get(), std::memory_order_release);
             L.post.store(tones.get(), std::memory_order_release);
             L.fresh.store(true, std::memory_order_release);
             if (tones != nullptr) L.keep.push_back(std::move(tones));
+            if (tonesOff != nullptr) L.keep.push_back(std::move(tonesOff));
         }
         // the tones no longer needed: neither posted nor what the drum plays
         // (a snare's wires-off model plays them too: kept while either drum does)
         const auto* applied = kit->drum(L.engine).lugTonesApplied();
         const auto* appliedOff = L.engineOff >= 0 ? kit->drum(L.engineOff).lugTonesApplied() : nullptr;
         const auto* posted = L.post.load();
+        const auto* postedOff = L.postOff.load();
         L.keep.erase(std::remove_if(L.keep.begin(), L.keep.end(),
-                                    [&](const std::unique_ptr<lugs::Tones>& t) { return t.get() != applied && t.get() != appliedOff && t.get() != posted; }),
+                                    [&](const std::unique_ptr<lugs::Tones>& t) { return t.get() != applied && t.get() != appliedOff && t.get() != posted && t.get() != postedOff; }),
                      L.keep.end());
     }
 }
@@ -1591,8 +1606,12 @@ void TympanisProcessor::applyParameters()
         // the lug tones solved for this slot (lugSolvePass), handed to its drum from its next hit
         if (lugSlots[d].fresh.exchange(false, std::memory_order_acq_rel))
         {
-            const auto* t = lugSlots[d].post.load(std::memory_order_acquire);
-            each([&](Drum& dr) { dr.setLugTones(t); });
+            const auto& L = lugSlots[d];
+            const auto* t = L.post.load(std::memory_order_acquire);
+            // a snare's wires-off model plays its own tones when it has them (modelOff), else the same
+            const auto* tOff = L.modelOff.valid() ? L.postOff.load(std::memory_order_acquire) : t;
+            if (engines[0] >= 0) kit->drum(engines[0]).setLugTones(t);
+            if (engines[1] >= 0) kit->drum(engines[1]).setLugTones(tOff);
         }
         if (const float v = p.lug->load(); changed(1, v))
         {

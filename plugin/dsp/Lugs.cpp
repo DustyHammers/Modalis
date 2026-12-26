@@ -383,6 +383,7 @@ Model::~Model() = default;
 Model::Model(Model&&) noexcept = default;
 Model& Model::operator=(Model&&) noexcept = default;
 bool Model::valid() const noexcept { return p != nullptr; }
+bool Model::hasPair() const noexcept { return p != nullptr && p->pair; }
 int Model::lugs() const noexcept { return p ? p->N : 0; }
 
 bool Model::build(const DrumData& d, int lugs, const DrumData* off)

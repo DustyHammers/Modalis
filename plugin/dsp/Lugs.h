@@ -89,6 +89,8 @@ public:
     // energy of the two, so a tone the wires-off model sounds more splits too
     bool build(const DrumData& d, int lugs, const DrumData* off = nullptr);
     bool valid() const noexcept;
+    // the fundamental taken as the batter and the bottom head's coupled pair (its recording has the second tone: kPairShare)
+    bool hasPair() const noexcept;
     int lugs() const noexcept;
     // The tones for these turns (lugs() each, top and bottom heads; may be fractions); null when every turn is 0.
     std::unique_ptr<Tones> solve(const double* top, const double* bottom, Info* info = nullptr) const;
