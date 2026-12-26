@@ -458,7 +458,16 @@ int lugCountOf(const DrumInfo& d)
     // the snares (Kris, 2026-12-25): as drawn, the Snare, the Popcorn Snare and the piccolo 8, the copper 10
     if (t == "snare1" || t == "snare4" || t == "snarepic") return 8;
     if (t == "snarecu") return 10;
+    // the single-headed drums (Kris, 2026-12-26): as drawn, the gong drum 8, the octobans 4
+    if (t == "gong") return 8;
+    if (t == "octo1" || t == "octo2" || t == "octo3" || t == "octo4") return 4;
     return 0;
+}
+// a drum with one head (the gong drum, the octobans): its lugs on the top head only
+bool lugSingleHeadOf(const DrumInfo& d)
+{
+    const auto t = typeKey(d);
+    return t == "gong" || t.rfind("octo", 0) == 0;
 }
 double lugShare(const char* key)
 {
@@ -628,10 +637,11 @@ void TympanisProcessor::makeSlotSettings(size_t d)
         drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "lug_detune"), 1 }, name + " Lug Detune",
             juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.0f));
         // Per-lug tuning (Kris, 2026-12-25; docs/LUGS.md): each lug of the top and bottom heads, whole turns, 8 either way
-        // (+ tighter); the toms and the snares. Saved with the session and the kit file, as every drum setting (not host parameters)
+        // (+ tighter); the toms and the snares, and the gong drum's and the octobans' one head (Kris, 2026-12-26: top only).
+        // Saved with the session and the kit file, as every drum setting (not host parameters)
         if (const int n = lugCountOf(slots[d]); n > 0)
             for (const char* head : { "top", "bottom" })
-                for (int i = 1; i <= n; ++i)
+                for (int i = 1; i <= n && (juce::String(head) == "top" || ! lugSingleHeadOf(slots[d])); ++i)
                     drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, juce::String("lug_") + head + "_" + juce::String(i)), 1 },
                         name + (juce::String(head) == "top" ? " Lug Top " : " Lug Bottom ") + juce::String(i),
                         juce::NormalisableRange<float>(-8.0f, 8.0f, 1.0f), 0.0f));
@@ -778,6 +788,11 @@ int TympanisProcessor::lugCount(int d) const
     return d >= 0 && d < kMaxDrums && slotActive[(size_t) d] ? lugCountOf(slots[(size_t) d]) : 0;
 }
 
+bool TympanisProcessor::lugSingleHead(int d) const
+{
+    return d >= 0 && d < kMaxDrums && lugSingleHeadOf(slots[(size_t) d]);
+}
+
 float TympanisProcessor::lugFundCents(int d) const
 {
     return d >= 0 && d < kMaxDrums ? lugSlots[(size_t) d].fundCents.load() : 0.0f;
@@ -853,7 +868,7 @@ void TympanisProcessor::rebuildLugModels()
         // a snare's wires-off model shares its slots (and its tones: both play them), its energies ranking the extra tones
         const int offModel = type->engineOff;
         const DrumData* off = offModel >= 0 && (size_t) offModel < kitData->drums.size() ? &kitData->drums[(size_t) offModel] : nullptr;
-        L.model.build(dd, n, off);
+        L.model.build(dd, n, off, lugSingleHeadOf(slots[d]));
         // its wires-off model on its own when only that recording has the pair (the main Snare: wires off, the second
         // tone holds 49 % of the fundamental's energy, wires on 5 %); else both play the wires-on model's tones
         L.modelOff = lugs::Model {};

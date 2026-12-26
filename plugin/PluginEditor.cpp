@@ -1550,6 +1550,8 @@ private:
 // or slacker (slate) than even (a sketch: a lobe in from each turned lug), each lug's turns outside its ear: the
 // selected one bronze with its arrows (a turn a step); drag a number up or down; double-click it: 0. TOP HEAD / BOTTOM
 // HEAD; EVEN: the head shown back to even; PITCH FROM LUGS: the fundamental's move (TympanisProcessor::lugFundCents).
+// A drum with one head (the gong drum, the octobans; Kris, 2026-12-26): HEAD alone, and the numbers out past the
+// octobans' large lug casings; the gong drum's selected ear ringed where its ears are drawn, in over the head's edge.
 class LugsPage final : public juce::Component, private juce::Timer
 {
 public:
@@ -1560,6 +1562,7 @@ public:
     {
         drum = d;
         lugs = processor.lugCount (d);
+        if (processor.lugSingleHead (d)) bottom = false;
         sel = juce::jlimit (0, juce::jmax (0, lugs - 1), sel);
         face = {};
         shadeKey.clear();
@@ -1585,9 +1588,10 @@ public:
         g.drawLine (1028.0f, 10.0f, 1014.0f, 24.0f, 1.6f);
         // TOP HEAD / BOTTOM HEAD
         const auto tabFont = assets.font (kRowSize - 2.1f, 2.4f);
-        for (int t = 0; t < 2; ++t)
+        const bool one = processor.lugSingleHead (drum);
+        for (int t = 0; t < (one ? 1 : 2); ++t)
         {
-            const juce::String name (t == 0 ? "TOP HEAD" : "BOTTOM HEAD");
+            const juce::String name (one ? "HEAD" : t == 0 ? "TOP HEAD" : "BOTTOM HEAD");
             const float x = t == 0 ? 19.0f : 155.0f;
             drawAt (g, tabFont, name, x, 68.0f, (t == 1) == bottom ? palette::label : palette::secondary);
             if ((t == 1) == bottom)
@@ -1615,14 +1619,14 @@ public:
         }
         // the selected lug's ear ringed, every lug's turns outside it
         {
-            const auto e = at (clock (sel), kR + earOut());
+            const auto e = at (clock (sel), earAt());
             const float er = juce::jmax (12.0f, earOut() * 0.76f);
             g.setColour (palette::bronze);
             g.drawEllipse (e.x - er, e.y - er, 2 * er, 2 * er, 1.8f);
         }
         for (int i = 0; i < lugs; ++i)
         {
-            const auto c = at (clock (i), kR + kNumOut);
+            const auto c = at (clock (i), kR + numOut());
             const int t = turns (i);
             const bool s = i == sel;
             const auto f = assets.font (s ? 19.0f : 17.0f, 0.5f);
@@ -1668,7 +1672,7 @@ public:
             for (int i = 0; i < lugs; ++i) setTurns (i, 0);
             return;
         }
-        for (int t = 0; t < 2; ++t)
+        for (int t = 0; t < (processor.lugSingleHead (drum) ? 1 : 2); ++t)
             if (juce::Rectangle<float> (t == 0 ? 10.0f : 146.0f, 56.0f, t == 0 ? 120.0f : 160.0f, 40.0f).contains (p))
             {
                 bottom = t == 1;
@@ -1678,7 +1682,7 @@ public:
             }
         // the selected lug's arrows: a turn a step
         {
-            const auto c = at (clock (sel), kR + kNumOut);
+            const auto c = at (clock (sel), kR + numOut());
             for (const float sgn : { -1.0f, 1.0f })
                 if (p.getDistanceFrom ({ c.x, c.y + sgn * 25.0f }) < 10.0f)
                 {
@@ -1688,8 +1692,8 @@ public:
         }
         for (int i = 0; i < lugs; ++i)
         {
-            const bool onNumber = p.getDistanceFrom (at (clock (i), kR + kNumOut)) < 24.0f;
-            const bool onEar = p.getDistanceFrom (at (clock (i), kR + earOut())) < juce::jmax (16.0f, earOut());
+            const bool onNumber = p.getDistanceFrom (at (clock (i), kR + numOut())) < 24.0f;
+            const bool onEar = p.getDistanceFrom (at (clock (i), earAt())) < juce::jmax (16.0f, earOut());
             if (onNumber || onEar)
             {
                 sel = i;
@@ -1709,7 +1713,7 @@ public:
     void mouseDoubleClick (const juce::MouseEvent& e) override
     {
         for (int i = 0; i < lugs; ++i)
-            if (e.position.getDistanceFrom (at (clock (i), kR + kNumOut)) < 24.0f) { setTurns (i, 0); return; }
+            if (e.position.getDistanceFrom (at (clock (i), kR + numOut())) < 24.0f) { setTurns (i, 0); return; }
     }
 
 private:
@@ -1725,6 +1729,10 @@ private:
     }
     // the hoop's ears past the head's edge (0.65" on every drum, scaled as the head is drawn)
     float earOut() const { return 0.65f * kR / (float) (0.5 * wire::drumLook (drum).diameter); }
+    // a lug's ear's distance out from the centre: the gong drum's ears sit in over its head's edge, on its hoop
+    float earAt() const { return wire::drumLook (drum).kind == wire::Kind::gong ? 0.95f * kR : kR + earOut(); }
+    // the numbers' distance out from the head: kNumOut, further on a small drum whose ears reach past it (the octobans)
+    float numOut() const { return juce::jmax (kNumOut, 2.25f * earOut()); }
     juce::String settingId (int i) const
     {
         return juce::String (processor.drumInfo (drum).key) + (bottom ? "_lug_bottom_" : "_lug_top_") + juce::String (i + 1);

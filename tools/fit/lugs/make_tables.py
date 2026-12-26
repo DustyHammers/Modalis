@@ -19,6 +19,8 @@ MODELS += [(m + '_monotuned', n) for m, n in MODELS]
 # counts they're drawn with: the Snare (its shared bank), the Popcorn Snare and the piccolo 8, the copper 10
 MODELS += [('SNRE_993_Main_on_shared', 8), ('SNRE_725_SPsnare4_shared', 8), ('SNRE_724_SPsnare3_shared', 8),
            ('SNRE_960_Copper14x7', 10)]
+# the single-headed drums (Kris, 2026-12-26; their top heads only): the gong drum 8, the octobans 4, as drawn
+MODELS += [('TOM_735_Gong22_stereo', 8)] + [('TOM_73%d_SPoctoban%d_DRY7S' % (5 + i, i), 4) for i in range(1, 5)]
 
 
 def main():

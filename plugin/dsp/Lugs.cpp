@@ -228,6 +228,7 @@ struct Model::Impl
     double xq = 0;                    // the fundamental's exposure with one lug a calibration quarter turn off
     // the fundamental's coupled pair (the batter and bottom heads)
     bool pair = false;
+    bool single = false;              // one head (build's singleHead): no two heads, no bottom lugs
     std::vector<int> g1, g2;
     double f1 = 0, f2 = 0, A1 = 0, A2 = 0, th = 0, fb = 0, fr = 0, kap = 0, mc = 0, d1 = 0, d2 = 0;
     int k01 = -1;                     // the strongest (0, 1) slot
@@ -386,7 +387,7 @@ bool Model::valid() const noexcept { return p != nullptr; }
 bool Model::hasPair() const noexcept { return p != nullptr && p->pair; }
 int Model::lugs() const noexcept { return p ? p->N : 0; }
 
-bool Model::build(const DrumData& d, int lugs, const DrumData* off)
+bool Model::build(const DrumData& d, int lugs, const DrumData* off, bool singleHead)
 {
     p.reset();
     if (! d.hasArt(Art::Head) || lugs < 2 || lugs > kMaxLugs) return false;
@@ -394,6 +395,7 @@ bool Model::build(const DrumData& d, int lugs, const DrumData* off)
     const auto& HL = d.arts[(size_t) Art::Head];
     const Layer& L = HL[HL.size() / 2];
     m->N = lugs;
+    m->single = singleHead;
     m->K = (int) L.freq.size();
     const size_t K = (size_t) m->K;
     m->F = L.freq; m->D = L.decay; m->A = L.amp;
@@ -552,6 +554,9 @@ bool Model::build(const DrumData& d, int lugs, const DrumData* off)
         const auto energy = [&](const std::vector<int>& g) { double e = 0; for (const int k : g) e += m->E[(size_t) k]; return e; };
         const double E0 = energy(g0), Eb = energy(gb), Ea = energy(ga);
         const bool above = Ea >= Eb;
+        // a drum with one head has no bottom head to couple: its tones near the fundamental (the gong drum's 1.03-1.10 x,
+        // three octobans' too) are the batter's own
+        if (m->single) g0.clear();
         const std::vector<int> g1 = above ? g0 : gb, g2 = above ? ga : g0;   // the lower group, the upper
         const double E1 = above ? E0 : Eb, E2 = above ? Ea : E0, Ep = above ? Ea : Eb;
         if (! g1.empty() && ! g2.empty() && E1 > 0 && E2 > 0 && Ep / (E0 + Ep) >= kPartnerMin)
@@ -583,6 +588,7 @@ std::unique_ptr<Tones> Model::solve(const double* top, const double* bottom, Inf
 {
     if (! p) return nullptr;
     const Impl& m = *p;
+    if (m.single) bottom = nullptr;   // one head: no bottom lugs
     const int N = m.N, B = m.B;
     const size_t K = (size_t) m.K;
     bool anyTop = false, anyBottom = false;
@@ -813,7 +819,7 @@ std::unique_ptr<Tones> Model::solve(const double* top, const double* bottom, Inf
     const auto circle = [&](int fi) { return heads && fi >= 0 && fi != m.f01 && m.fams[(size_t) fi].m == 0 && (m.fams[(size_t) fi].n == 2 || m.fams[(size_t) fi].n == 3); };
     const double rcCircle = rc / sbv;
     // no partner: the reso reaches the fundamental's tones by kResoShare (its pitch move in cents, its slack, its tight term)
-    const bool resoShared = ! heads && m.f01 >= 0;
+    const bool resoShared = ! heads && m.f01 >= 0 && ! m.single;
     const double resoRatio = resoShared ? std::pow(sr, kResoShare) : 1.0;
     const auto toneOf = [&](size_t k, const T& tn, double& ratio, double& dq) {
         const int fi = m.lab[k];
