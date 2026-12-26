@@ -2977,9 +2977,10 @@ int runChecks()
     {
         Host h(44100, 256);
         check(h.p->isKitLoaded(), "baked kit loads" + (h.p->isKitLoaded() ? juce::String() : ": " + h.p->getLoadError()));
-        check(h.p->getParameters().size() == 2 && h.p->drumSettingList().size() == 171,
-              "2 host parameters (snare buzz, main volume); 171 drum settings, not the host's (15 x tune, lug detune, decay, size, shell resonance, level, pan, velocity sensitivity; 13 x strike position, hit variation; 10 x heads; 2 x beater height, beater; "
-              "2 x snares on/off, wire tension; 7 x wood hoops (the Snare, the toms)): "
+        check(h.p->getParameters().size() == 2 && h.p->drumSettingList().size() == 307,
+              "2 host parameters (snare buzz, main volume); 307 drum settings, not the host's (15 x tune, lug detune, decay, size, shell resonance, level, pan, velocity sensitivity; 13 x strike position, hit variation; 10 x heads; 2 x beater height, beater; "
+              "2 x snares on/off, wire tension; 7 x wood hoops (the Snare, the toms); 136 lug turns: the toms 6 or 8 a head and the Snare and the Popcorn Snare 8, "
+              "both heads, the gong drum 8 and the octobans 4, one head): "
                   + juce::String(h.p->getParameters().size()) + ", " + juce::String((int) h.p->drumSettingList().size()));
         check(h.p->parameter("kick1_strike_pos") == nullptr && h.p->parameter("tom1_strike_pos") != nullptr,
               "no strike position on the bass drums");
@@ -3037,8 +3038,8 @@ int runChecks()
                 return n;
             };
             double sd0, sd25, sd100, a0, a25, a100;
-            std::vector<float> y0, y100;
-            const int n0 = landed(0.0f, sd0, a0, &y0), n25 = landed(0.25f, sd25, a25), n100 = landed(1.0f, sd100, a100, &y100);
+            std::vector<float> y0, y25, y100;
+            const int n0 = landed(0.0f, sd0, a0, &y0), n25 = landed(0.25f, sd25, a25, &y25), n100 = landed(1.0f, sd100, a100, &y100);
             check(n0 == 40 && sd0 < 1e-6 && a0 < 1e-9, "Hit Variation 0%: every Tom 3 hit lands on its Strike Position, at the same angle");
             // the same draws each run (one seed), so the spreads scale exactly: 25 % is N(0, 0.015) round
             // the Strike Position as before; 100 % N(0, 0.3 / 6.5) on the 13" (about 0.3"), and round the
@@ -3049,10 +3050,14 @@ int runChecks()
             check(n100 == 40 && std::abs(sd100 / sd25 - (0.3 / 6.5) / 0.015) < 0.01 && std::abs(a100 / a25 - 0.6 / 0.15) < 0.01,
                   "Hit Variation 100%: radius spread " + juce::String(sd100 / sd25, 3) + "x 25%'s (0.3\" on the 13\": " + juce::String((0.3 / 6.5) / 0.015, 3)
                       + "x), angle " + juce::String(a100 / a25, 3) + "x");
-            double e0 = 0, e1 = 0;
-            for (size_t i = 0; i < y0.size(); ++i) { e0 += (double) y0[i] * y0[i]; e1 += (double) y100[i] * y100[i]; }
-            check(y0 != y100 && std::abs(10 * std::log10(e1 / e0)) < 1.0,
-                  "Hit Variation changes the hits, not the level (" + juce::String(10 * std::log10(e1 / e0), 2) + " dB)");
+            // the level: at the default 25 % as without it; at 100 % the scatter (about 0.3" on the 13") lands hits off the
+            // Strike Position, where they are quieter on average (main, 2026-12-26: -2.3 dB with Lug Detune 0; until Lug Detune
+            // turned the lugs, its old character's louder split overtones made up for it at 0.5: -0.2 dB)
+            double e0 = 0, e25 = 0, e1 = 0;
+            for (size_t i = 0; i < y0.size(); ++i) { e0 += (double) y0[i] * y0[i]; e25 += (double) y25[i] * y25[i]; e1 += (double) y100[i] * y100[i]; }
+            check(y0 != y100 && std::abs(10 * std::log10(e25 / e0)) < 0.5 && std::abs(10 * std::log10(e1 / e0)) < 2.5,
+                  "Hit Variation changes the hits, not the level (25 % " + juce::String(10 * std::log10(e25 / e0), 2) + " dB, 100 % "
+                      + juce::String(10 * std::log10(e1 / e0), 2) + " dB)");
         }
         {
             // the VELOCITY MAP (Kris, 2026-12-06; plugin/VelocityMap.h): per drum, saved with the session,
@@ -4071,11 +4076,16 @@ int runChecks()
     {
         // Per-lug tuning (Kris, 2026-12-25; plugin/dsp/Lugs.h, docs/LUGS.md): each tom lug of both heads, whole turns
         Host h(44100, 256);
-        const int t3 = rowDrum("tom3"), t5 = rowDrum("tom5"), sn = rowDrum("snare1");
-        check(h.p->lugCount(t3) == 6 && h.p->lugCount(t5) == 8 && h.p->lugCount(sn) == 0 && h.p->parameter("tom3_lug_top_6") != nullptr
+        const int t3 = rowDrum("tom3"), t5 = rowDrum("tom5"), sn = rowDrum("snare1"), gd = rowDrum("gong"), o1 = rowDrum("octo1"), k1 = rowDrum("kick1");
+        check(h.p->lugCount(t3) == 6 && h.p->lugCount(t5) == 8 && h.p->lugCount(sn) == 8 && h.p->lugCount(gd) == 8 && h.p->lugCount(o1) == 4
+                  && h.p->lugCount(k1) == 0 && h.p->parameter("tom3_lug_top_6") != nullptr
                   && h.p->parameter("tom3_lug_bottom_6") != nullptr && h.p->parameter("tom3_lug_top_7") == nullptr
-                  && h.p->parameter("tom5_lug_top_8") != nullptr && h.p->parameter("snare1_lug_top_1") == nullptr,
-              "Lug turns: the toms' lugs, top and bottom heads (Tom 3 6 a head, Floor Tom 1 8; none on the Snare)");
+                  && h.p->parameter("tom5_lug_top_8") != nullptr && h.p->parameter("snare1_lug_bottom_8") != nullptr
+                  && h.p->parameter("gong_lug_top_8") != nullptr && h.p->parameter("gong_lug_bottom_1") == nullptr
+                  && h.p->parameter("octo1_lug_top_4") != nullptr && h.p->parameter("octo1_lug_bottom_1") == nullptr
+                  && h.p->lugSingleHead(gd) && h.p->lugSingleHead(o1) && ! h.p->lugSingleHead(t3) && h.p->parameter("kick1_lug_top_1") == nullptr,
+              "Lug turns: the toms' and the snares' lugs, top and bottom heads (Tom 3 6 a head, Floor Tom 1 8, the Snare 8); "
+              "the gong drum's 8 and the octobans' 4, one head; none on the bass drums");
         auto play = [](const std::vector<std::pair<const char*, float>>& set) {
             Host hh(44100, 256);
             for (const auto& [id, v] : set) hh.set(id, v);
@@ -4085,8 +4095,10 @@ int runChecks()
         check(play({ { "tom3_lug_top_3", -2.0f }, { "tom3_lug_top_3", 0.0f } }) == y0,
               "Lug turns: turned and back to 0 before a hit, Tom 3 plays bit for bit as before");
         check(play({ { "tom3_lug_top_3", -2.0f } }) != y0, "Lug turns: one of Tom 3's lugs turned changes it");
-        // the fundamental's move (the LUGS page's readout): the prototype's -20 cents for the 5 o'clock lug 2 turns down on
-        // the 13" (tools/fit/lugs, with the bottom head), -15 for the bottom head's 7 o'clock lug
+        // the fundamental's move (the LUGS page's readout): the two heads' model (Lugs.cpp, 2026-12-26, d511344; Kris by ear)
+        // -36 cents for the 5 o'clock lug 2 turns down on the 13", +13.5 for the bottom head's 7 o'clock lug (the bottom
+        // head loosened passes through the batter's pitch, so the coupled fundamental can rise). The prototype (tools/fit/lugs,
+        // one head with a flat share of the bottom) gave -20 and -15.4 until then
         h.set("tom3_lug_top_3", -2.0f);
         const float down = h.p->lugFundCents(t3);
         h.set("tom3_lug_top_3", 0.0f);
@@ -4094,8 +4106,8 @@ int runChecks()
         const float bottom = h.p->lugFundCents(t3);
         h.set("tom3_lug_bottom_4", 0.0f);
         const float none = h.p->lugFundCents(t3);
-        check(std::abs(down + 20.0f) < 3.0f && std::abs(bottom + 15.4f) < 1.0f && std::abs(none) < 1e-6f,
-              "Lug turns: Tom 3's fundamental moves as the prototype's (one top lug 2 turns down " + juce::String(down, 1)
+        check(std::abs(down + 36.1f) < 3.0f && std::abs(bottom - 13.5f) < 1.5f && std::abs(none) < 1e-6f,
+              "Lug turns: Tom 3's fundamental moves as the two heads' model gives (one top lug 2 turns down " + juce::String(down, 1)
                   + " cents, one bottom lug " + juce::String(bottom, 1) + ", none 0)");
         // LUG DETUNE on a tom: its lugs turned by its random pattern (zero mean: the pitch stays within a few cents)
         h.set("tom3_lug_detune", 1.0f);
