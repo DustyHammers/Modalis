@@ -826,6 +826,8 @@ std::unique_ptr<Tones> Model::solve(const double* top, const double* bottom, Inf
         }
     }
     t.first[K] = (int) t.slot.size();
+    for (size_t k = 0; k < K; ++k)
+        if ((inG1[k] || inG2[k]) && t.plain[k]) t.pair.push_back((int) k);
     t.fundCents = m.kf >= 0 ? 1200 * std::log2(t.ratio[(size_t) m.kf]) : 0.0;
     if (info != nullptr)
     {

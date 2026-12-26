@@ -991,6 +991,32 @@ void Drum::strike(double vel, Art art)
     // new hit's mode amplitudes; with uneven lug tension the split pairs share them by strike angle
     if (lugT_ != nullptr)
     {
+        // the coupled pair (lugs::Tones::pair, lugs::kPairHoldS): its energy over the hit's first quarter second as the
+        // recording plays it at this velocity, before its tones are moved (the cross terms count: two tones starting
+        // opposite in phase are the quiet start they make)
+        constexpr int kPairMax = 16;
+        const lugs::Tones& Tp = *lugT_;
+        const int np = std::min((int) Tp.pair.size(), kPairMax);
+        double pa[kPairMax], pp[kPairMax], pf[kPairMax], pd[kPairMax];
+        const auto pairEnergy = [&]() {
+            double e = 0;
+            for (int j = 0; j < np; ++j)
+                for (int i = 0; i < np; ++i)
+                {
+                    const C s(-(pd[j] + pd[i]), 2 * kPi * (pf[j] - pf[i]));
+                    e += std::real(std::polar(pa[j] * pa[i], pp[j] - pp[i]) * (std::exp(s * lugs::kPairHoldS) - 1.0) / s);
+                }
+            return e;
+        };
+        double pairRec = 0;
+        for (int j = 0; j < np; ++j)
+        {
+            const size_t k = (size_t) Tp.pair[(size_t) j];
+            pa[j] = amp[k]; pp[j] = ph[k];
+            pf[j] = (1 - fr) * A.freq[k] + fr * B.freq[k];
+            pd[j] = std::max((1 - fr) * A.decay[k] + fr * B.decay[k], 0.5);
+        }
+        if (np > 0) pairRec = pairEnergy();
         // the lug tones (setLugTones): each slot's hit shared between its main tone and its extra tones as the stick at
         // its angle drives each (lugs::Tones: a share c_j at this angle, the slot's energy kept: c_j / |c|)
         const lugs::Tones& T = *lugT_;
@@ -1031,6 +1057,29 @@ void Drum::strike(double vel, Art art)
             any = any || j1 > j0;
         }
         if (any) twinActive_ = true;
+        // the pair moved (its pitches, decays and levels as solved): brought back to the recording's energy over the
+        // same quarter second, so turning the lugs never takes away (or adds) a cancellation the recording starts with
+        if (np > 0 && pairRec > 0)
+        {
+            for (int j = 0; j < np; ++j)
+            {
+                const size_t k = (size_t) Tp.pair[(size_t) j];
+                pa[j] = amp[k];
+                pf[j] *= Tp.ratio[k];
+                pd[j] *= Tp.dq[k];
+            }
+            const double pairNew = pairEnergy();
+            if (pairNew > 1e-30)
+            {
+                const double g = std::sqrt(pairRec / pairNew);
+                for (int j = 0; j < np; ++j)
+                {
+                    const size_t k = (size_t) Tp.pair[(size_t) j];
+                    amp[k] *= g;
+                    lugFac_[k] *= g;
+                }
+            }
+        }
     }
     else if (lug_ > 0 && S > 0)
     {

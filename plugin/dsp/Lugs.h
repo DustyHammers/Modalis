@@ -42,6 +42,10 @@ constexpr double kTightMax = 0.11, kTightTurns = 1.76;
 // elsewhere (the snares, whose reso sits a third to a fifth up, and the other toms) its lugs move the fundamental's tones
 // by kResoShare of its own (0, 1) move (cents), and its slack and tight terms reach them by that share
 constexpr double kPairShare = 0.25, kResoShare = 0.2;
+// the pair's tones can start opposite in phase in a recording (Tom 3's layers 3-4, 148 and 176 degrees: a quiet start
+// that blooms); moving the hit onto one of them would take that cancellation away (7-10 dB louder). So each hit keeps
+// the pair's energy over its first kPairHoldS (seconds, the cross terms counted) as the recording plays it
+constexpr double kPairHoldS = 0.25;
 constexpr double kStrikeAngle = 3.141592653589793;        // the stick toward 6 o'clock (lugs from 12, clockwise)
 constexpr double kAngleWander = 0.15;                      // each hit's angle wanders this much (rad, sd)
 constexpr double kDetuneMaxTurns = 4.0;                    // LUG DETUNE at 1: its pattern's largest lug this many turns
@@ -62,6 +66,9 @@ struct Tones
     std::vector<int> slot;
     std::vector<double> tratio, tdq, tcc, tss, tcs;
     double fundCents = 0;                  // the fundamental's move (cents), for the LUGS page's readout
+    // the coupled pair's slots (the fundamental's two groups, when the model takes the pair): the engine holds their
+    // loudness over a hit's first kPairHoldS as recorded at that velocity (Drum::strike)
+    std::vector<int> pair;
 };
 
 struct Info

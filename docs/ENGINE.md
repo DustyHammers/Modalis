@@ -147,7 +147,7 @@ At 0 every factor is exactly 1: bit-identical. The busy stereo render (`kit_busy
 
 ## Per-lug tuning (plugin; Kris, 2026-12-25)
 
-`plugin/dsp/Lugs.*`: each tom lug of both heads turned on its own (`docs/LUGS.md`). `lugs::Model::solve` gives each slot's tones (`lugs::Tones`) off the audio thread; `Drum::setLugTones` plays them from the next hit (each slot's main tone at its pitch, decay and level factors, its extra tones in the Lug Detune twins' place, at most 64, the hit shared between them at its stick angle). Null: as recorded, bit for bit. On the toms LUG DETUNE turns the lugs (its random pattern, `LugTables.h`) instead of the old splits and character below.
+`plugin/dsp/Lugs.*`: each tom lug of both heads turned on its own (`docs/LUGS.md`). `lugs::Model::solve` gives each slot's tones (`lugs::Tones`) off the audio thread; `Drum::setLugTones` plays them from the next hit (each slot's main tone at its pitch, decay and level factors, its extra tones in the Lug Detune twins' place, at most 64, the hit shared between them at its stick angle; the fundamental's coupled pair, `Tones::pair`, held at the recording's energy over the hit's first quarter second, `lugs::kPairHoldS`). Null: as recorded, bit for bit. On the toms LUG DETUNE turns the lugs (its random pattern, `LugTables.h`) instead of the old splits and character below.
 
 ## Blending between velocity layers
 
