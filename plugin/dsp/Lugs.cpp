@@ -688,7 +688,7 @@ std::unique_ptr<Tones> Model::solve(const double* top, const double* bottom, Inf
         }
     }
     // the fundamental's coupled pair: the batter's own (0, 1) move, the bottom head's own lugs
-    double r1 = 1, r2 = 1, a1n = 1, a2n = 1, th2 = m.th, sr = 1, xb = 0;
+    double r1 = 1, r2 = 1, a1n = 1, a2n = 1, th2 = m.th, sr = 1, xb = 0, sbv = 1;
     // the batter's (0, 1) mode: the one the pair's strongest batter slot projects onto most (the pair), and the
     // strongest (0, 1) slot's (the slack)
     int e01 = -1, e01s = -1;
@@ -706,6 +706,7 @@ std::unique_ptr<Tones> Model::solve(const double* top, const double* bottom, Inf
     if (m.pair && e01 >= 0)
     {
         const double sb = w[(size_t) e01] / (2 * kPi * m.fams[(size_t) m.f01].ff);
+        sbv = sb;
         const double fb2 = m.fb * sb;
         const double frr = m.fr * sr;
         const double mc2 = 0.5 * (fb2 + frr), half2 = std::sqrt(std::pow(0.5 * (frr - fb2), 2.0) + m.kap * m.kap);
@@ -787,6 +788,11 @@ std::unique_ptr<Tones> Model::solve(const double* top, const double* bottom, Inf
         qm = std::clamp(ring(m.th, w1o, w2o) / ring(th2, w1n, w2n), 0.5, 2.0);
     }
     const double eHi = gsat(expoHi), e01x = e01s >= 0 ? gsat(expo[(size_t) e01s]) : 0.0, eb = gsat(xb);
+    // the circle tones, (0, 2) and (0, 3) (research item 2; Worland: they couple the two heads through the shell's air at
+    // any depth, as the fundamental does; (1, 1) only in very shallow drums, left out): the same coupling as the
+    // fundamental's, on top of the batter's own move, and the same ring rule
+    const auto circle = [&](int fi) { return heads && fi >= 0 && fi != m.f01 && m.fams[(size_t) fi].m == 0 && (m.fams[(size_t) fi].n == 2 || m.fams[(size_t) fi].n == 3); };
+    const double rcCircle = rc / sbv;
     // no partner: the reso reaches the fundamental's tones by kResoShare (its pitch move in cents, its slack, its tight term)
     const bool resoShared = ! heads && m.f01 >= 0;
     const double resoRatio = resoShared ? std::pow(sr, kResoShare) : 1.0;
@@ -804,6 +810,7 @@ std::unique_ptr<Tones> Model::solve(const double* top, const double* bottom, Inf
             for (size_t f = 0; f < NF; ++f)
                 dn += comp[f * (size_t) B + (size_t) tn.g] * (f == (size_t) fi ? d : m.fams[f].dfam);
             if (resoShared && fi == m.f01) ratio *= resoRatio;
+            if (circle(fi)) { ratio *= rcCircle; dn *= qm; }
         }
         if (x0 > 0)
         {
