@@ -4,6 +4,7 @@ add_library(modalis_engine STATIC
     Json.cpp
     KitData.cpp
     Engine.cpp
+    Lugs.cpp
 )
 
 target_include_directories(modalis_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

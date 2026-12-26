@@ -35,6 +35,7 @@ class MiniSwitch;
 class FinishButton;
 class PresetBox;
 class VelocityMapWindow;
+class LugsPage;
 class CymbalTab;
 class PoseBox;
 struct EditTarget;
@@ -205,6 +206,9 @@ private:
     void placeHeadControl();
 public:
     HeadControl& headControlForTest() { return *headControl; }
+    // STRIKE POSITION: what a press on the dot (false) or Hit Variation's handle (true) takes: 0 the dot, 1 the handle
+    int headPressForTest (bool atHandle) const;
+    void setLugsOpenForTest (bool open) { setLugsOpen (open); }
 private:
     static constexpr int kMaxRows = 3;
     std::array<std::unique_ptr<NoteBox>, kMaxRows> noteBoxes;
@@ -213,6 +217,12 @@ private:
     std::unique_ptr<FooterButton> tuneButton, velMapButton;
     std::unique_ptr<VelocityMapWindow> velMapWindow;
     bool velMapOpen = false;
+    // the LUGS page (docs/LUGS.md): LUGS  > at the end of the TUNING page's LUG DETUNE row (the toms), the page in the
+    // rows' place while open
+    std::unique_ptr<FooterButton> lugsButton;
+    std::unique_ptr<LugsPage> lugsPage;
+    bool lugsOpen = false;
+    void setLugsOpen (bool open);
 
     // SETTINGS page: the two finishes, each a box with Tom 3 drawn in it; a click chooses
     int finish = 0;
@@ -362,6 +372,7 @@ private:
     std::array<bool, tympanis::kMaxDrums> shownSnaresOff {};  // the SNARES switches off (all on to start)
     std::array<bool, tympanis::kMaxDrums> shownWoodHoops {};  // HOOPS on wood (the Snare, the toms)
     std::array<bool, tympanis::kMaxDrums> shownCalf {}, shownFelt {};  // HEADS at CALFTONE, BEATER at FELT
+    std::array<wire::LugTurns, tympanis::kMaxDrums> shownLugTurns {};  // the toms' lug turns, tinting their heads
     int kitHitDrum = -1; // the KIT page: the drum last played since the last refresh()
     int shownLearn = -1;
     double learnStartMs = 0.0;

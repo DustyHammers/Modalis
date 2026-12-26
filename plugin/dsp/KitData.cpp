@@ -103,6 +103,7 @@ DrumData parseDrum(const json::Value& v)
     DrumData d;
     d.key = v.at("key").string();
     d.model = v.at("model").string();
+    if (const auto* r = v.find("seed_model")) d.seedModel = r->string();
     d.K = (int) v.at("K").number();
     const std::string kind = v.at("kind").string();
     d.kind = kind == "kick" ? DrumKind::Kick : kind == "snare" ? DrumKind::Snare : kind == "octoban" ? DrumKind::Octoban : DrumKind::Tom;

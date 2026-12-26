@@ -92,6 +92,8 @@ public:
     // Each drum's HEADS at CALFTONE and each kick's BEATER at FELT (KitMap.h order; Kris, 2026-12-05).
     // A change redraws the still drawing (kit: the whole kit; drum, small: if the drum shown).
     void setHeads (const std::array<bool, wire::kDrumCount>& calfIn, const std::array<bool, wire::kDrumCount>& feltIn);
+    // The toms' lug turns (the LUGS page's plus LUG DETUNE's): their head grids tinted (mockup LUGTINT B)
+    void setLugTurns (const std::array<wire::LugTurns, wire::kDrumCount>& turnsIn);
     // The kicks' Beater Height: each beater lowered this far (inches), KitMap.h index (the KIT page's
     // pedals and the DRUM page's).
     void setBeaterDrops (const std::array<double, wire::kDrumCount>& dropIn);
@@ -323,6 +325,7 @@ private:
     std::array<bool, wire::kDrumCount> snaresOff {};
     std::array<bool, wire::kDrumCount> woodHoops {};
     std::array<bool, wire::kDrumCount> calfHeads {}, feltBeaters {};
+    std::array<wire::LugTurns, wire::kDrumCount> lugTurns {};
     std::array<double, wire::kDrumCount> beaterDrops {};
 
     float builtScale = 0.0f;

@@ -5,17 +5,6 @@
 #include <algorithm>
 #include <cmath>
 
-namespace
-{
-// A drum head's spokes kept at least this many device pixels apart (Kris, 2026-12-11: where the 48
-// spokes met at the centre they made a dark knot): toward the centre every other one stops, as often
-// as needed (wire::HeadMesh::minGap)
-constexpr double kHeadMinGapPx = 2.0;
-// and its rings as far apart where they are closest (across a head seen at an angle), as the KIT page's
-// cymbals keep theirs (1.2 and 1.8 tried: moire left at 1.2)
-constexpr double kHeadMinRingGapPx = 2.0;
-}
-
 namespace tympanis::ui
 {
 
@@ -183,6 +172,26 @@ void WireView::setHeads (const std::array<bool, wire::kDrumCount>& calfIn, const
     const bool shownChanged = calfIn[sd] != calfHeads[sd] || feltIn[sd] != feltBeaters[sd];
     calfHeads = calfIn;
     feltBeaters = feltIn;
+    if (mode != Mode::kit && ! shownChanged)
+        return;
+    needsBuild = true;
+    repaint();
+}
+
+// The lugs' tint: as the HEADS switch, a rebuild where the drum shown or the kit changes.
+void WireView::setLugTurns (const std::array<wire::LugTurns, wire::kDrumCount>& turnsIn)
+{
+    bool same = true, shownChanged = false;
+    const auto sd = (size_t) juce::jlimit (0, wire::kDrumCount - 1, shownDrum);
+    for (size_t d = 0; d < turnsIn.size(); ++d)
+        if (! wire::sameTurns (turnsIn[d], lugTurns[d]))
+        {
+            same = false;
+            shownChanged = shownChanged || d == sd;
+        }
+    if (same)
+        return;
+    lugTurns = turnsIn;
     if (mode != Mode::kit && ! shownChanged)
         return;
     needsBuild = true;
@@ -913,6 +922,7 @@ void WireView::build (float scale)
             spec.snaresOff = snaresOff[(size_t) layout[k].drum];
             wire::setWoodHoops (spec, woodHoops[(size_t) layout[k].drum]);
             wire::setHeads (spec, calfHeads[(size_t) layout[k].drum], feltBeaters[(size_t) layout[k].drum]);
+            wire::setLugTurns (spec, lugTurns[(size_t) layout[k].drum]);
             // its drawn size (the kit builder; Kris, 2026-12-14): about its place, a piece on the floor about the floor
             const auto icam = itemCamera (layout[k]);
             it.drawing = wire::drawDrum (spec, icam, 0.0, finish);
@@ -992,6 +1002,7 @@ void WireView::build (float scale)
         wire::setWoodHoops (spec, woodHoops[(size_t) juce::jlimit (0, wire::kDrumCount - 1, shownDrum)]);
         const auto sdi = (size_t) juce::jlimit (0, wire::kDrumCount - 1, shownDrum);
         wire::setHeads (spec, calfHeads[sdi], feltBeaters[sdi]);
+        wire::setLugTurns (spec, lugTurns[sdi]);
         it.drawing = wire::drawDrum (spec, fr.cam, 0.0, finish);
         if (big && spec.kind == wire::Kind::kick)
         {
@@ -1022,37 +1033,6 @@ void WireView::build (float scale)
         }
         items.push_back (std::move (it));
     }
-
-    // the heads' spokes thinned toward the centre where they would fall closer than kHeadMinGapPx
-    for (auto& it : items)
-        if (it.kind == ItemKind::drum)
-        {
-            it.drawing.head.minGap = (float) (kHeadMinGapPx / builtScale);
-            it.drawing.head.minRingGap = (float) (kHeadMinRingGapPx / builtScale);
-        }
-    // the DRUM and TUNING pages' head meshed as the KIT page's (Kris, 2026-12-19, mockups MOCK_MESH approved: the
-    // heads alike page to page; at the DRUM page's size the rings bunched to 2 pixels where the head is seen at a
-    // slant and read as bricks): the rings and spokes the kit's drawing of this drum keeps at the same pixels a
-    // design unit, its lines widened by how much larger the head is drawn here (1 .. 4 units)
-    if (mode != Mode::kit && ! items.empty())
-        if (const int k = wire::kitItemForDrum (shownDrum); k >= 0 && (size_t) k < wire::kitLayout().size())
-        {
-            const auto& item = wire::kitLayout()[(size_t) k];
-            const auto sdi = (size_t) juce::jlimit (0, wire::kDrumCount - 1, shownDrum);
-            auto ks = wire::kitSpec (item, depthOff[sdi]);
-            wire::setWoodHoops (ks, woodHoops[sdi]);
-            wire::setHeads (ks, calfHeads[sdi], feltBeaters[sdi]);
-            auto kitHead = wire::drawDrum (ks, wire::kitCamera().scaledAbout (
-                                                   (item.spec.kind == wire::Kind::kick || item.spec.kind == wire::Kind::floor)
-                                                       ? wire::V3 { item.spec.C.x, item.spec.C.y, 0 } : item.spec.C, item.drawScale), 0.0, finish).head;
-            kitHead.minGap = (float) (kHeadMinGapPx / builtScale);
-            kitHead.minRingGap = (float) (kHeadMinRingGapPx / builtScale);
-            auto& head = items.front().drawing.head;
-            kitHead.meshPlan (head.rings, head.spokeSteps);
-            // its lines as wide, for its size, as on the KIT page (1 unit there)
-            const float kitW = kitHead.x1 - kitHead.x0, w = head.x1 - head.x0;
-            head.lineWidth = kitW > 1.0f ? std::clamp (w / kitW, 1.0f, 4.0f) : 1.0f;
-        }
 
     // far first: each kit drum hides what is behind it, then its lines (the DRUM page's head is
     // drawn with the moving frames); a cymbal only hides here (with its rim, its hardware, the hats'
@@ -1236,9 +1216,8 @@ void WireView::applySelection()
         spec.snaresOff = snaresOff[(size_t) kit.drum];
         wire::setWoodHoops (spec, woodHoops[(size_t) kit.drum]);
         wire::setHeads (spec, calfHeads[(size_t) kit.drum], feltBeaters[(size_t) kit.drum]);
+        wire::setLugTurns (spec, lugTurns[(size_t) kit.drum]);
         selDrawing = wire::drawDrum (spec, itemCamera (kit), 1.0, finish);
-        selDrawing.head.minGap = (float) (kHeadMinGapPx / builtScale);
-        selDrawing.head.minRingGap = (float) (kHeadMinRingGapPx / builtScale);
         if (kit.spec.kind == wire::Kind::kick)
         {
             auto ks = wire::kitSpec (kit, 0.0);
