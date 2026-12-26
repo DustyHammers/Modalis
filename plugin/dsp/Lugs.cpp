@@ -688,7 +688,7 @@ std::unique_ptr<Tones> Model::solve(const double* top, const double* bottom, Inf
         }
     }
     // the fundamental's coupled pair: the batter's own (0, 1) move, the bottom head's own lugs
-    double r1 = 1, r2 = 1, a1n = 1, a2n = 1, th2 = m.th, sr = 1, xb = 0, sbv = 1;
+    double r1 = 1, r2 = 1, a1n = 1, a2n = 1, th2 = m.th, sr = 1, xb = 0, f1n = 0, f2n = 0, sbv = 1;
     // the batter's (0, 1) mode: the one the pair's strongest batter slot projects onto most (the pair), and the
     // strongest (0, 1) slot's (the slack)
     int e01 = -1, e01s = -1;
@@ -714,6 +714,7 @@ std::unique_ptr<Tones> Model::solve(const double* top, const double* bottom, Inf
         const double ca = std::pow(std::cos(th2), 2.0) / std::pow(std::cos(m.th), 2.0), sa = std::pow(std::sin(th2), 2.0) / std::pow(std::sin(m.th), 2.0);
         const double nrm = std::sqrt((m.A1 * m.A1 + m.A2 * m.A2) / (ca * ca * m.A1 * m.A1 + sa * sa * m.A2 * m.A2));
         r1 = (mc2 - half2) / m.f1; r2 = (mc2 + half2) / m.f2;
+        f1n = mc2 - half2; f2n = mc2 + half2;
         a1n = ca * nrm; a2n = sa * nrm;
     }
     // the slack: each new mode's exposure to the head's unevenness, and the bottom head's (0, 1) to its own
@@ -787,10 +788,28 @@ std::unique_ptr<Tones> Model::solve(const double* top, const double* bottom, Inf
         };
         qm = std::clamp(ring(m.th, w1o, w2o) / ring(th2, w1n, w2n), 0.5, 2.0);
     }
+    // the second tone (kTwinMax): the weaker mode's amplitude share (cos^2 t, sin^2 t) now against the recording's
+    double ytw = 0, twRatio = 1, twDq = 1;
+    if (heads)
+    {
+        const double c2n = std::pow(std::cos(th2), 2.0), c2o = std::pow(std::cos(m.th), 2.0);
+        const double qn = std::min(c2n, 1 - c2n), qo = std::min(c2o, 1 - c2o);
+        ytw = std::clamp((qn - qo) / std::max(1 - qo, 1e-9), 0.0, kTwinMax);
+        if (ytw > 1e-6)
+        {
+            const bool lowerMain = th2 < 0.25 * kPi;   // the hit drives the lower mode (the batter's side of it)
+            const double fm = lowerMain ? f1n : f2n, fp = lowerMain ? f2n : f1n;
+            twRatio = fp / fm;
+            const double s = std::sin(2 * th2);
+            const double dl = (1 - kRadShare) + kRadShare * (1 - s), du = (1 - kRadShare) + kRadShare * (1 + s);
+            twDq = lowerMain ? du / dl : dl / du;
+        }
+        else ytw = 0;
+    }
     const double eHi = gsat(expoHi), e01x = e01s >= 0 ? gsat(expo[(size_t) e01s]) : 0.0, eb = gsat(xb);
     // the circle tones, (0, 2) and (0, 3) (research item 2; Worland: they couple the two heads through the shell's air at
     // any depth, as the fundamental does; (1, 1) only in very shallow drums, left out): the same coupling as the
-    // fundamental's, on top of the batter's own move, and the same ring rule
+    // fundamental's, on top of the batter's own move, the same ring rule and second tone
     const auto circle = [&](int fi) { return heads && fi >= 0 && fi != m.f01 && m.fams[(size_t) fi].m == 0 && (m.fams[(size_t) fi].n == 2 || m.fams[(size_t) fi].n == 3); };
     const double rcCircle = rc / sbv;
     // no partner: the reso reaches the fundamental's tones by kResoShare (its pitch move in cents, its slack, its tight term)
@@ -825,6 +844,22 @@ std::unique_ptr<Tones> Model::solve(const double* top, const double* bottom, Inf
         if (tightB > 0 && resoShared && fi == m.f01) dn *= 1 - kResoShare * gTight(tightB);
         dq = d > 0 ? dn / d : 1.0;
     };
+    // the second tone's room: what the cap (kMaxExtraTones) leaves after the uneven lugs' tones, given to the
+    // fundamental's strongest tones first
+    std::vector<uint8_t> twin(K, 0);
+    if (ytw > 0)
+    {
+        size_t used = 0;
+        std::vector<std::pair<double, size_t>> fund;
+        for (size_t k = 0; k < K; ++k)
+        {
+            if (tones[k].empty()) continue;
+            used += tones[k].size() - 1;
+            if ((m.lab[k] == m.f01 || circle(m.lab[k])) && tones[k].size() == 1) fund.push_back({ m.Esel[k], k });
+        }
+        std::sort(fund.begin(), fund.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        for (size_t i = 0; i < fund.size() && used < (size_t) kMaxExtraTones; ++i, ++used) twin[fund[i].second] = 1;
+    }
     for (size_t k = 0; k < K; ++k)
     {
         t.first[k] = (int) t.slot.size();
@@ -841,6 +876,16 @@ std::unique_ptr<Tones> Model::solve(const double* top, const double* bottom, Inf
             toneOf(k, tk[j], ratio, dq);
             t.slot.push_back((int) k); t.tratio.push_back(ratio); t.tdq.push_back(dq);
             t.tcc.push_back(tk[j].pcc); t.tss.push_back(tk[j].pss); t.tcs.push_back(tk[j].pcs);
+        }
+        if (twin[k])
+        {
+            // the main tone (1 - y) and its twin (y), the same at any angle, in phase: amplitudes adding to the slot's
+            // (the engine keeps the shares' energy, so the slot's level factor is their norm)
+            t.plain[k] = 0;
+            t.pcc[k] = t.pss[k] = 1 - ytw; t.pcs[k] = 0;
+            t.amp[k] = std::sqrt((1 - ytw) * (1 - ytw) + ytw * ytw);
+            t.slot.push_back((int) k); t.tratio.push_back(t.ratio[k] * twRatio); t.tdq.push_back(t.dq[k] * twDq);
+            t.tcc.push_back(ytw); t.tss.push_back(ytw); t.tcs.push_back(0.0);
         }
     }
     t.first[K] = (int) t.slot.size();

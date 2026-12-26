@@ -52,6 +52,12 @@ constexpr double kPartnerMin = 0.005, kResoShare = 0.2;
 // fundamental's ring follows the hit's two modes' ring times, weighted by their shares. The recordings read as heads
 // fairly close in pitch (a well-tuned kit), so turning either head apart mostly shortens it a little
 constexpr double kRadShare = 0.15;
+// the second tone (Kris, 2026-12-26: "Lets see if we can do the second beating tone"): when the turns bring the two heads
+// closer in pitch than the recording has them, the weaker coupled mode gets stronger; each tone of the fundamental gets a
+// twin at that mode's pitch, starting in phase (the hit's start as recorded), beating with it. Its share: the weaker
+// mode's amplitude share now less the recording's, at most kTwinMax of the hit (about 8 dB of swell, never a null:
+// Kris, 2026-11-26, even shares "cancel out a lot of modes")
+constexpr double kTwinMax = 0.3;
 constexpr double kStrikeAngle = 3.141592653589793;        // the stick toward 6 o'clock (lugs from 12, clockwise)
 constexpr double kAngleWander = 0.15;                      // each hit's angle wanders this much (rad, sd)
 constexpr double kDetuneMaxTurns = 4.0;                    // LUG DETUNE at 1: its pattern's largest lug this many turns
