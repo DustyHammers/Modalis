@@ -535,23 +535,26 @@ bool Model::build(const DrumData& d, int lugs, const DrumData* off)
         m->unevenGram(eps1, Gu, m->i01);
         m->xq = Gu[(size_t) m->i01 * (size_t) B + (size_t) m->i01];
     }
-    // the fundamental's coupled pair
+    // the two heads: the fundamental's group and the bottom head's partner (kPartnerMin), the stronger side
     {
         double best = -1;
         for (size_t k = 0; k < K; ++k)
             if (m->lab[k] == m->f01 && m->f01 >= 0 && m->E[k] > best) { best = m->E[k]; m->kf = (int) k; }
-        std::vector<int> g1, g2;
+        std::vector<int> g0, gb, ga;   // the fundamental's, below it, above it
         for (size_t k = 0; k < K; ++k)
         {
             if (m->f01 < 0 || m->lab[k] != m->f01) continue;
             const double r = m->F[k] / m->fmain;
-            if (std::abs(r - 1) < 0.025) g1.push_back((int) k);
-            else if (r >= 1.025 && r < 1.075) g2.push_back((int) k);
+            if (std::abs(r - 1) < 0.025) g0.push_back((int) k);
+            else if (r >= 0.92 && r < 0.975) gb.push_back((int) k);
+            else if (r > 1.025 && r <= 1.10) ga.push_back((int) k);
         }
-        double E1 = 0, E2 = 0;
-        for (const int k : g1) E1 += m->E[(size_t) k];
-        for (const int k : g2) E2 += m->E[(size_t) k];
-        if (! g1.empty() && ! g2.empty() && E2 > 0 && E2 / (E1 + E2) >= kPairShare)
+        const auto energy = [&](const std::vector<int>& g) { double e = 0; for (const int k : g) e += m->E[(size_t) k]; return e; };
+        const double E0 = energy(g0), Eb = energy(gb), Ea = energy(ga);
+        const bool above = Ea >= Eb;
+        const std::vector<int> g1 = above ? g0 : gb, g2 = above ? ga : g0;   // the lower group, the upper
+        const double E1 = above ? E0 : Eb, E2 = above ? Ea : E0, Ep = above ? Ea : Eb;
+        if (! g1.empty() && ! g2.empty() && E1 > 0 && E2 > 0 && Ep / (E0 + Ep) >= kPartnerMin)
         {
             m->pair = true;
             m->g1 = g1; m->g2 = g2;
@@ -568,7 +571,7 @@ bool Model::build(const DrumData& d, int lugs, const DrumData* off)
             m->fr = m->mc + half * std::cos(2 * m->th);
             m->kap = half * std::sin(2 * m->th);
             double bk = -1;
-            for (const int k : g1)
+            for (const int k : g0)
                 if (m->E[(size_t) k] > bk) { bk = m->E[(size_t) k]; m->k01 = k; }
         }
     }
@@ -685,7 +688,7 @@ std::unique_ptr<Tones> Model::solve(const double* top, const double* bottom, Inf
         }
     }
     // the fundamental's coupled pair: the batter's own (0, 1) move, the bottom head's own lugs
-    double r1 = 1, r2 = 1, a1n = 1, a2n = 1, th2 = m.th, q1 = 1, q2 = 1, sr = 1, xb = 0;
+    double r1 = 1, r2 = 1, a1n = 1, a2n = 1, th2 = m.th, sr = 1, xb = 0;
     // the batter's (0, 1) mode: the one the pair's strongest batter slot projects onto most (the pair), and the
     // strongest (0, 1) slot's (the slack)
     int e01 = -1, e01s = -1;
@@ -711,19 +714,6 @@ std::unique_ptr<Tones> Model::solve(const double* top, const double* bottom, Inf
         const double nrm = std::sqrt((m.A1 * m.A1 + m.A2 * m.A2) / (ca * ca * m.A1 * m.A1 + sa * sa * m.A2 * m.A2));
         r1 = (mc2 - half2) / m.f1; r2 = (mc2 + half2) / m.f2;
         a1n = ca * nrm; a2n = sa * nrm;
-        // the two heads' own ring, where the batter's shares tell them apart (middle layer)
-        const double c1 = std::pow(std::cos(m.th), 2.0), s1 = std::pow(std::sin(m.th), 2.0);
-        if (std::abs(c1 - s1) > 0.3)
-        {
-            const double det = c1 * c1 - s1 * s1;
-            const double db = (c1 * m.d1 - s1 * m.d2) / det, dr = (c1 * m.d2 - s1 * m.d1) / det;
-            if (db > 0 && dr > 0)
-            {
-                const double c2 = std::pow(std::cos(th2), 2.0), s2 = std::pow(std::sin(th2), 2.0);
-                q1 = std::clamp((c2 * db + s2 * dr) / m.d1, 0.5, 2.0);
-                q2 = std::clamp((s2 * db + c2 * dr) / m.d2, 0.5, 2.0);
-            }
-        }
     }
     // the slack: each new mode's exposure to the head's unevenness, and the bottom head's (0, 1) to its own
     std::vector<double> expo((size_t) B, 0.0);
@@ -773,19 +763,39 @@ std::unique_ptr<Tones> Model::solve(const double* top, const double* bottom, Inf
     t.K = (int) K;
     t.ratio.assign(K, 1.0); t.dq.assign(K, 1.0); t.amp.assign(K, 1.0); t.m.assign(K, 0);
     t.pcc.assign(K, 1.0); t.pss.assign(K, 0.0); t.pcs.assign(K, 0.0); t.first.assign(K + 1, 0); t.plain.assign(K, 1);
-    std::vector<uint8_t> inG1(K, 0), inG2(K, 0);
-    for (const int k : m.g1) inG1[(size_t) k] = m.pair && e01 >= 0;
-    for (const int k : m.g2) inG2[(size_t) k] = m.pair && e01 >= 0;
+    // the two heads (kPartnerMin): every tone of the fundamental's family keeps its recorded level and moves together
+    // (Kris, 2026-12-26: turning the lugs mustn't make Tom 3 wider; a recording's two groups are often many tones that
+    // partly cancel, Tom 3's 13 between 118 and 128 Hz, so moving level between them changed the fundamental's level over
+    // the ring and with it the drum's width): in pitch by the two coupled modes' log mean, weighted by how the hit shares
+    // between them after the move against before (the tone the hit drives); in ring by the match (kRadShare)
+    const bool heads = m.pair && e01 >= 0;
+    double rc = 1, qm = 1, wr1 = 0;   // wr1: the bottom head's share of the hit's tones (its slack term)
+    if (heads)
+    {
+        const double E1 = m.A1 * m.A1, E2 = m.A2 * m.A2;
+        const double w1o = E1 / (E1 + E2), w2o = 1 - w1o;
+        const double n1 = a1n * a1n * E1, n2 = a2n * a2n * E2;
+        const double w1n = n1 / (n1 + n2), w2n = 1 - w1n;
+        rc = std::exp(w1n * std::log(r1 * m.f1) + w2n * std::log(r2 * m.f2) - w1o * std::log(m.f1) - w2o * std::log(m.f2));
+        wr1 = w1n * std::pow(std::sin(th2), 2.0) + w2n * std::pow(std::cos(th2), 2.0);
+        // ring times: the lower mode (heads together) radiates (cos t - sin t)^2 = 1 - sin 2t of a single head, the
+        // upper (heads apart) 1 + sin 2t
+        const auto ring = [](double t, double wl, double wu) {
+            const double s = std::sin(2 * t);
+            return wl / ((1 - kRadShare) + kRadShare * (1 - s)) + wu / ((1 - kRadShare) + kRadShare * (1 + s));
+        };
+        qm = std::clamp(ring(m.th, w1o, w2o) / ring(th2, w1n, w2n), 0.5, 2.0);
+    }
     const double eHi = gsat(expoHi), e01x = e01s >= 0 ? gsat(expo[(size_t) e01s]) : 0.0, eb = gsat(xb);
-    // no pair: the reso reaches the fundamental's tones by kResoShare (its pitch move in cents, its slack, its tight term)
-    const bool resoShared = ! (m.pair && e01 >= 0) && m.f01 >= 0;
+    // no partner: the reso reaches the fundamental's tones by kResoShare (its pitch move in cents, its slack, its tight term)
+    const bool resoShared = ! heads && m.f01 >= 0;
     const double resoRatio = resoShared ? std::pow(sr, kResoShare) : 1.0;
     const auto toneOf = [&](size_t k, const T& tn, double& ratio, double& dq) {
         const int fi = m.lab[k];
         const double d = m.D[k];
         double dn = d;
-        if (inG1[k]) { ratio = r1; dn = d * q1; }
-        else if (inG2[k]) { ratio = r2; dn = d * q2; }
+        const bool fund = heads && fi == m.f01;   // the fundamental's family, moving as one
+        if (fund) { ratio = rc; dn = d * qm; }
         else if (tn.g < 0 || fi < 0) { ratio = 1.0; }
         else
         {
@@ -797,14 +807,14 @@ std::unique_ptr<Tones> Model::solve(const double* top, const double* bottom, Inf
         }
         if (x0 > 0)
         {
-            const double ex = (inG1[k] || inG2[k]) ? e01x : (tn.g < 0 || fi < 0) ? eHi : gsat(expo[(size_t) tn.g]);
+            const double ex = fund ? e01x : (tn.g < 0 || fi < 0) ? eHi : gsat(expo[(size_t) tn.g]);
             dn *= 1 + ex;
-            if (xb > 0 && (inG1[k] || inG2[k])) dn *= 1 + (inG1[k] ? std::pow(std::sin(th2), 2.0) : std::pow(std::cos(th2), 2.0)) * eb;
+            if (xb > 0 && fund) dn *= 1 + wr1 * eb;
             if (xb > 0 && resoShared && fi == m.f01) dn *= 1 + kResoShare * eb;
         }
-        // the tight term: the top head's lugs on every tone, the bottom head's on the pair by its share
+        // the tight term: the top head's lugs on every tone (the bottom head's ring comes from the match, or by
+        // kResoShare without a partner)
         dn *= 1 - gTight(tightT);
-        if (tightB > 0 && m.pair && (inG1[k] || inG2[k])) dn *= 1 - (inG1[k] ? std::pow(std::sin(th2), 2.0) : std::pow(std::cos(th2), 2.0)) * gTight(tightB);
         if (tightB > 0 && resoShared && fi == m.f01) dn *= 1 - kResoShare * gTight(tightB);
         dq = d > 0 ? dn / d : 1.0;
     };
@@ -814,7 +824,7 @@ std::unique_ptr<Tones> Model::solve(const double* top, const double* bottom, Inf
         const auto& tk = tones[k];
         if (tk.empty()) continue;
         t.m[k] = m.lab[k] >= 0 ? m.fams[(size_t) m.lab[k]].m : 0;
-        t.amp[k] = inG1[k] ? a1n : inG2[k] ? a2n : 1.0;
+        t.amp[k] = 1.0;
         toneOf(k, tk[0], t.ratio[k], t.dq[k]);
         t.pcc[k] = tk[0].pcc; t.pss[k] = tk[0].pss; t.pcs[k] = tk[0].pcs;
         t.plain[k] = tk.size() == 1 ? 1 : 0;

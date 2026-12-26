@@ -37,11 +37,21 @@ constexpr double kSlackQuarter = 0.15, kSlackMax = 1.0;   // the slack term, as 
 // loss there), every tone's decay rate down by kTightMax (1 - exp(-T / kTightTurns)), T the head's lugs' mean turns
 // tighter (looser lugs count 0): 5 % more ring with every lug a turn up, 8 % at 2, 11 % at 4 (a little exaggerated)
 constexpr double kTightMax = 0.11, kTightTurns = 1.76;
-// the reso (bottom head; Kris, 2026-12-25): taken as the fundamental's coupled partner (the pair) only where the recording
-// has it, the fundamental's tones at about 1.05 x holding at least kPairShare of the two groups' energy (Tom 1 and Tom 3);
-// elsewhere (the snares, whose reso sits a third to a fifth up, and the other toms) its lugs move the fundamental's tones
-// by kResoShare of its own (0, 1) move (cents), and its slack and tight terms reach them by that share
-constexpr double kPairShare = 0.25, kResoShare = 0.2;
+// the two heads (Kris, 2026-12-26, research item 1, every drum with lugs): the batter and the bottom head coupled by the
+// shell's air (the two-mass model; Rossing). Each recording shows the bottom head's partner tone close to the fundamental
+// (0.92-1.10 x, the stronger side; at least kPartnerMin of the two groups' energy): the toms 1.03-1.09 x above, the piccolo
+// and the copper about 0.95-0.97 x below, the main Snare 1.05 x wires off. From the two groups' pitches and levels: each
+// head's own pitch and their coupling. Lugs move each head's own pitch; the fundamental's tones move together, by the two
+// coupled modes' pitches weighted by how the hit shares between them (levels as recorded), and ring by the match
+// (kRadShare). A drum with no partner: the bottom head reaches the fundamental by kResoShare of its own move (cents)
+constexpr double kPartnerMin = 0.005, kResoShare = 0.2;
+// the ring from the match (Yamaha: the heads at one pitch ring longest, either way shorter): in the lower mode the heads
+// move together, so the drum radiates as a dipole, (cos t - sin t)^2 of a single head's breathing; in the upper mode
+// apart, (cos t + sin t)^2. kRadShare: the share of a single head's (0, 1) damping that is radiation (set by ear; 0.5
+// shortened the fundamental's tail up to 13 dB on one batter turn, 0 leaves the ring to the tight and slack terms); the
+// fundamental's ring follows the hit's two modes' ring times, weighted by their shares. The recordings read as heads
+// fairly close in pitch (a well-tuned kit), so turning either head apart mostly shortens it a little
+constexpr double kRadShare = 0.15;
 constexpr double kStrikeAngle = 3.141592653589793;        // the stick toward 6 o'clock (lugs from 12, clockwise)
 constexpr double kAngleWander = 0.15;                      // each hit's angle wanders this much (rad, sd)
 constexpr double kDetuneMaxTurns = 4.0;                    // LUG DETUNE at 1: its pattern's largest lug this many turns
