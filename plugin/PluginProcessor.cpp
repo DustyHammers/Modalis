@@ -42,6 +42,9 @@ const std::vector<double> kCopperRangeT { 0.000, 0.042, 0.078, 0.110, 0.137, 0.1
 // way to the target (its long rings capped at the bake), the wires' noise split at the head's range (below 1 .. 3 kHz it gives way to
 // the target's as they loosen; the rattle above at the default's balance), each hit's level held at the default's (snareContact).
 constexpr double kSnareWireDefault = 0.15, kSnareRangeLooseDb = 7.0, kSnareRangeKept = 0.3;
+// a snare's snare-side head (Kris, 2026-12-25): Wire Tension as the wires feel it moves by this a turn of its lugs' mean
+// (tighter, toward the tight end; looser, toward the loose end): 2 turns slack moves the default 0.15 to 0.21
+constexpr double kResoWire = 0.03;
 constexpr double kSnareShareRho0 = 0.9, kSnareShareRho1 = 0.03, kSnareShareTau = 0.01, kSnareShareRhoB = 1.0;
 const std::vector<double> kSnareTightT0 { 0.000, 0.057, 0.108, 0.153, 0.193, 0.229, 0.259, 0.284, 0.305, 0.322, 0.335, 0.343, 0.348 };
 // The main Snare's Wire Tension crossfade (Kris, 2026-12-24): its levels, measured through the plugin
@@ -445,6 +448,18 @@ const Drum::WireContact& popcornContact()
     }();
     return c;
 }
+// Per-lug tuning's lug counts (docs/LUGS.md): the toms, as drawn (plugin/ui/DrumModel.cpp drumLook); 0: no lug model
+int lugCountOf(const DrumInfo& d)
+{
+    const auto t = typeKey(d);
+    if (t == "tom1" || t == "tom2" || t == "tom3" || t == "tom4" || t == "floor12" || t == "floor13" || t == "floor14") return 6;
+    if (t == "tom5" || t == "tom6" || t == "tom15") return 8;
+    if (t == "tom8") return 4;
+    // the snares (Kris, 2026-12-25): as drawn, the Snare, the Popcorn Snare and the piccolo 8, the copper 10
+    if (t == "snare1" || t == "snare4" || t == "snarepic") return 8;
+    if (t == "snarecu") return 10;
+    return 0;
+}
 double lugShare(const char* key)
 {
     const juce::String k(key);
@@ -540,6 +555,24 @@ const void* findCymbalPack(const std::string& packName, std::size_t& size)
 // Builds the kit cymbals' next cymbals and frees retired ones (each instrument's loaderTick), off
 // the audio thread, every 10 ms, as Cymbalis's loader thread does. It polls: the audio thread only
 // stores atomics and never wakes it.
+// The lug solver (docs/LUGS.md): every 40 ms, each tom whose lug turns or LUG DETUNE changed solved again (lugSolvePass)
+class TympanisProcessor::LugSolver final : public juce::Thread
+{
+public:
+    explicit LugSolver(TympanisProcessor& p) : juce::Thread("Modalis lug solver"), owner(p) {}
+    void run() override
+    {
+        while (! threadShouldExit())
+        {
+            owner.lugSolvePass();
+            wait(40);
+        }
+    }
+
+private:
+    TympanisProcessor& owner;
+};
+
 class TympanisProcessor::CymbalLoader final : public juce::Thread
 {
 public:
@@ -594,6 +627,14 @@ void TympanisProcessor::makeSlotSettings(size_t d)
             juce::NormalisableRange<float>(-tr, tr, 0.01f), 0.0f, A().withLabel("st")));
         drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "lug_detune"), 1 }, name + " Lug Detune",
             juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.0f));
+        // Per-lug tuning (Kris, 2026-12-25; docs/LUGS.md): each lug of the top and bottom heads, whole turns, 8 either way
+        // (+ tighter); the toms and the snares. Saved with the session and the kit file, as every drum setting (not host parameters)
+        if (const int n = lugCountOf(slots[d]); n > 0)
+            for (const char* head : { "top", "bottom" })
+                for (int i = 1; i <= n; ++i)
+                    drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, juce::String("lug_") + head + "_" + juce::String(i)), 1 },
+                        name + (juce::String(head) == "top" ? " Lug Top " : " Lug Bottom ") + juce::String(i),
+                        juce::NormalisableRange<float>(-8.0f, 8.0f, 1.0f), 0.0f));
         juce::NormalisableRange<float> decay(0.25f, 4.0f, 0.01f);
         decay.setSkewForCentre(1.0f);
         drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "decay"), 1 }, name + " Decay",
@@ -721,12 +762,157 @@ TympanisProcessor::TympanisProcessor()
         if (const int k = c.preset.load(); k >= 0) c.instrument->setPreset(k); // built at prepareToPlay
     cymbalLoader = std::make_unique<CymbalLoader>(*this);
     cymbalLoader->startThread();
+    lugSolver = std::make_unique<LugSolver>(*this);
+    lugSolver->startThread();
 }
 
 TympanisProcessor::~TympanisProcessor()
 {
-    // the loader stops before the instruments go
+    // the loader stops before the instruments go; the lug solver before the kit
+    if (lugSolver != nullptr) lugSolver->stopThread(2000);
     if (cymbalLoader != nullptr) cymbalLoader->stopThread(2000);
+}
+
+int TympanisProcessor::lugCount(int d) const
+{
+    return d >= 0 && d < kMaxDrums && slotActive[(size_t) d] ? lugCountOf(slots[(size_t) d]) : 0;
+}
+
+float TympanisProcessor::lugFundCents(int d) const
+{
+    return d >= 0 && d < kMaxDrums ? lugSlots[(size_t) d].fundCents.load() : 0.0f;
+}
+
+int TympanisProcessor::lugTurnsShown(int d, float* turns) const
+{
+    const int n = lugCount(d);
+    if (n <= 0 || kitData == nullptr) return 0;
+    const DrumInfo* type = findDrumType(typeKey(slots[(size_t) d]));
+    const int model = type != nullptr ? type->engine : -1;
+    const double* pat = model >= 0 && (size_t) model < kitData->drums.size()
+                            ? lugs::detunePattern(kitData->drums[(size_t) model].model, n, false) : nullptr;
+    const auto* u = drumSettings.raw(pid((size_t) d, "lug_detune"));
+    for (int i = 0; i < n; ++i)
+    {
+        const auto* t = drumSettings.raw(pid((size_t) d, "lug_top_" + juce::String(i + 1)));
+        turns[i] = (t != nullptr ? t->load() : 0.0f)
+                   + (pat != nullptr && u != nullptr ? (float) (u->load() * lugs::kDetuneMaxTurns * pat[i]) : 0.0f);
+    }
+    return n;
+}
+
+void TympanisProcessor::solveLugsNow() { lugSolvePass(); }
+
+// A snare's Wire Tension as the wires feel it (Kris, 2026-12-25): its snare-side head's lugs set how its wires respond,
+// tighter crisper and looser looser, as the knob does: the knob less kResoWire a turn of their mean, in 0 .. 1
+double TympanisProcessor::wireNow(size_t d) const
+{
+    const auto& p = drumParams[d];
+    if (p.wire == nullptr) return 0.0;
+    double sum = 0;
+    int n = 0;
+    for (const auto* r : p.resoLugs)
+        if (r != nullptr) { sum += r->load(); ++n; }
+    const double knob = p.wire->load();
+    return n > 0 && sum != 0.0 ? juce::jlimit(0.0, 1.0, knob - kResoWire * sum / n) : knob;
+}
+
+void TympanisProcessor::rebuildLugModels()
+{
+    // the new kit's drums start as recorded: every slot's tones posted again for them
+    for (size_t d = 0; d < (size_t) kMaxDrums; ++d)
+    {
+        auto& L = lugSlots[d];
+        L.post.store(nullptr);
+        L.postOff.store(nullptr);
+        L.fresh.store(false);
+        L.keep.clear();
+        L.lastValid = false;
+        L.fundCents.store(0.0f);
+        const int n = slotActive[d] ? lugCountOf(slots[d]) : 0;
+        const DrumInfo* type = slotActive[d] ? findDrumType(typeKey(slots[d])) : nullptr;
+        const int model = type != nullptr ? type->engine : -1;
+        L.engine = slots[d].engine;
+        L.engineOff = slots[d].engineOff;
+        if (n <= 0 || model < 0 || kitData == nullptr || (size_t) model >= kitData->drums.size())
+        {
+            L.model = lugs::Model {};
+            L.modelOff = lugs::Model {};
+            L.lugs = 0;
+            L.modelName.clear();
+            continue;
+        }
+        L.detune = drumSettings.raw(pid(d, "lug_detune"));
+        for (int i = 0; i < lugs::kMaxLugs; ++i)
+        {
+            L.top[(size_t) i] = i < n ? drumSettings.raw(pid(d, "lug_top_" + juce::String(i + 1))) : nullptr;
+            L.bottom[(size_t) i] = i < n ? drumSettings.raw(pid(d, "lug_bottom_" + juce::String(i + 1))) : nullptr;
+        }
+        const DrumData& dd = kitData->drums[(size_t) model];
+        if (L.lugs == n && L.modelName == dd.model && L.model.valid()) continue;   // the same model: kept
+        // a snare's wires-off model shares its slots (and its tones: both play them), its energies ranking the extra tones
+        const int offModel = type->engineOff;
+        const DrumData* off = offModel >= 0 && (size_t) offModel < kitData->drums.size() ? &kitData->drums[(size_t) offModel] : nullptr;
+        L.model.build(dd, n, off);
+        // its wires-off model on its own when only that recording has the pair (the main Snare: wires off, the second
+        // tone holds 49 % of the fundamental's energy, wires on 5 %); else both play the wires-on model's tones
+        L.modelOff = lugs::Model {};
+        if (off != nullptr && L.model.valid() && ! L.model.hasPair())
+        {
+            lugs::Model own;
+            if (own.build(*off, n) && own.hasPair()) L.modelOff = std::move(own);
+        }
+        L.lugs = L.model.valid() ? n : 0;
+        L.modelName = dd.model;
+    }
+}
+
+void TympanisProcessor::lugSolvePass()
+{
+    const std::lock_guard<std::mutex> lock(lugLock);
+    if (kit == nullptr) return;
+    for (size_t d = 0; d < (size_t) kMaxDrums; ++d)
+    {
+        auto& L = lugSlots[d];
+        if (L.lugs <= 0 || ! L.model.valid() || L.engine < 0) continue;
+        const int n = L.lugs;
+        // the turns: each lug's own and LUG DETUNE's random pattern times its amount (lugs::kDetuneMaxTurns at 1)
+        std::vector<double> in((size_t) (2 * n), 0.0);
+        const double u = L.detune != nullptr ? L.detune->load() : 0.0;
+        const double* pt = lugs::detunePattern(L.modelName, n, false);
+        const double* pb = lugs::detunePattern(L.modelName, n, true);
+        for (int i = 0; i < n; ++i)
+        {
+            const auto* t = L.top[(size_t) i];
+            const auto* b = L.bottom[(size_t) i];
+            in[(size_t) i] = (t != nullptr ? t->load() : 0.0) + (pt != nullptr ? u * lugs::kDetuneMaxTurns * pt[i] : 0.0);
+            in[(size_t) (n + i)] = (b != nullptr ? b->load() : 0.0) + (pb != nullptr ? u * lugs::kDetuneMaxTurns * pb[i] : 0.0);
+        }
+        if (! (L.lastValid && in == L.lastIn))
+        {
+            lugs::Info info;
+            auto tones = L.model.solve(in.data(), in.data() + n, &info);
+            L.lastIn = in;
+            L.lastValid = true;
+            L.fundCents.store((float) info.fundCents);
+            std::unique_ptr<lugs::Tones> tonesOff;
+            if (L.modelOff.valid()) tonesOff = L.modelOff.solve(in.data(), in.data() + n, nullptr);
+            L.postOff.store(tonesOff.get(), std::memory_order_release);
+            L.post.store(tones.get(), std::memory_order_release);
+            L.fresh.store(true, std::memory_order_release);
+            if (tones != nullptr) L.keep.push_back(std::move(tones));
+            if (tonesOff != nullptr) L.keep.push_back(std::move(tonesOff));
+        }
+        // the tones no longer needed: neither posted nor what the drum plays
+        // (a snare's wires-off model plays them too: kept while either drum does)
+        const auto* applied = kit->drum(L.engine).lugTonesApplied();
+        const auto* appliedOff = L.engineOff >= 0 ? kit->drum(L.engineOff).lugTonesApplied() : nullptr;
+        const auto* posted = L.post.load();
+        const auto* postedOff = L.postOff.load();
+        L.keep.erase(std::remove_if(L.keep.begin(), L.keep.end(),
+                                    [&](const std::unique_ptr<lugs::Tones>& t) { return t.get() != applied && t.get() != appliedOff && t.get() != posted && t.get() != postedOff; }),
+                     L.keep.end());
+    }
 }
 
 void TympanisProcessor::bindSlot(size_t d)
@@ -745,6 +931,8 @@ void TympanisProcessor::bindSlot(size_t d)
     p.velSens = drumSettings.raw(pid(d, "vel_sens"));
     p.snares = slots[d].engineOff >= 0 ? drumSettings.raw(pid(d, "snares")) : nullptr;
     p.wire = slots[d].engineOff >= 0 ? drumSettings.raw(pid(d, "wire_tension")) : nullptr;
+    for (int i = 0; i < tympanis::lugs::kMaxLugs; ++i)
+        p.resoLugs[(size_t) i] = p.wire != nullptr && i < lugCountOf(slots[d]) ? drumSettings.raw(pid(d, "lug_bottom_" + juce::String(i + 1))) : nullptr;
     p.hoops = drumSettings.raw(pid(d, "hoops"));   // null but on the Snare
     p.heads = hasHeadChoice(slots[d]) ? drumSettings.raw(pid(d, "heads")) : nullptr;
     p.beaterType = slots[d].strikePos ? nullptr : drumSettings.raw(pid(d, "beater"));
@@ -1186,9 +1374,11 @@ void TympanisProcessor::rebuildKit()
     std::unique_ptr<Kit> old;
     {
         const std::lock_guard<std::recursive_mutex> lock(structureLock);
+        const std::lock_guard<std::mutex> lugs(lugLock);
         old = std::move(kit);
         kit = std::move(nk);
         slots = newSlots;
+        rebuildLugModels();
         rowsNow = std::move(newRows);
         rowText.swap(newText);
         for (auto& p : drumParams)
@@ -1413,9 +1603,20 @@ void TympanisProcessor::applyParameters()
         };
         if (const float v = p.tune->load(); changed(0, v)) each([&](Drum& dr) { dr.setTune(v); });
         // Lug Detune: the splits and their character together (see kLugDetuneScale)
+        // the lug tones solved for this slot (lugSolvePass), handed to its drum from its next hit
+        if (lugSlots[d].fresh.exchange(false, std::memory_order_acq_rel))
+        {
+            const auto& L = lugSlots[d];
+            const auto* t = L.post.load(std::memory_order_acquire);
+            // a snare's wires-off model plays its own tones when it has them (modelOff), else the same
+            const auto* tOff = L.modelOff.valid() ? L.postOff.load(std::memory_order_acquire) : t;
+            if (engines[0] >= 0) kit->drum(engines[0]).setLugTones(t);
+            if (engines[1] >= 0) kit->drum(engines[1]).setLugTones(tOff);
+        }
         if (const float v = p.lug->load(); changed(1, v))
         {
-            const double u = v * lugShare(std::string(typeKey(slots[d])).c_str());
+            // a drum with a lug model (the toms, the snares): LUG DETUNE turns its lugs (lugSolvePass), the old splits off
+            const double u = lugSlots[d].lugs > 0 ? 0.0 : v * lugShare(std::string(typeKey(slots[d])).c_str());
             each([&](Drum& dr) {
                 dr.setLugDetune(kLugDetuneScale * u);
                 dr.setLugCharacter(u);
@@ -1481,7 +1682,7 @@ void TympanisProcessor::applyParameters()
         }
         // Snare Wire Tension: the wires-on models only (the wires-off ones have no wires on them)
         if (p.wire != nullptr)
-            if (const float v = p.wire->load(); changed(5, v))
+            if (const float v = (float) wireNow(d); changed(5, v))
             {
                 kit->drum(slots[d].engine).setWireTension(v);
             }
@@ -1984,13 +2185,14 @@ void TympanisProcessor::renderDrums(juce::AudioBuffer<float>& buffer, juce::Midi
                 // the main Snare's Wire Tension past the default (Kris, 2026-12-24: "morphing the main snare model wires on
                 // to wires off, for both head and rim"): the hit plays on both models, the wires-on one x cos (pi L / 2)
                 // and the wires-off one x sin (pi L / 2), L = (knob - default) / (1 - default); fully loose the wires-off Snare
-                if (! off && snareXfade(info) && dp.wire != nullptr && dp.wire->load() > (float) kSnareWireDefault)
+                const float wireV = dp.wire != nullptr ? (float) wireNow((size_t) rowsNow[r].drum) : 0.0f;
+                if (! off && snareXfade(info) && dp.wire != nullptr && wireV > (float) kSnareWireDefault)
                 {
-                    const double L = juce::jlimit(0.0, 1.0, ((double) dp.wire->load() - kSnareWireDefault) / (1.0 - kSnareWireDefault));
+                    const double L = juce::jlimit(0.0, 1.0, ((double) wireV - kSnareWireDefault) / (1.0 - kSnareWireDefault));
                     const double gOn = std::cos(0.5 * juce::MathConstants<double>::pi * L), gOff = std::sin(0.5 * juce::MathConstants<double>::pi * L);
                     // the levels (kXfHoldDb, kXfBoostDb): as loud as the default, the loose wires as loud as the head fully loose
                     const int ai = (int) rowsNow[r].art;
-                    const double hold = juce::Decibels::decibelsToGain(xfHoldDb(ai, v, dp.wire->load()), -200.0);
+                    const double hold = juce::Decibels::decibelsToGain(xfHoldDb(ai, v, wireV), -200.0);
                     const double wb = juce::Decibels::decibelsToGain(xfBoostDb(ai, v) * L, -200.0);
                     for (const auto& [eng, g] : { std::pair<int, double> { info.engine, gOn }, { info.engineOff, gOff } })
                     {

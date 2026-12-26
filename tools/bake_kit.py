@@ -17,7 +17,7 @@ The model data itself (layers, noise, modelled transients) is copied unchanged.
 Usage: python3 tools/bake_kit.py            (writes resources/bake/)
        python3 tools/bake_kit.py --check    (fails if the committed bake differs)
 """
-import argparse, json, os, sys
+import argparse, json, os, shutil, sys
 import numpy as np
 from scipy.signal import butter, sosfilt
 
@@ -39,8 +39,10 @@ KIT = [
     # Kick 1 and Kick 2: main's ddrum SP kicks in faux stereo (Kris, 2026-12-24; tools/fit/kicks/faux_kicks.py)
     ('kick1',   'KICK_705_SPkick2_DRY7S'),
     ('kick2',   'KICK_707_SPkick2_DRY7S'),
-    ('snare1',  'SNRE_990_Main_on'),
-    ('snare2',  'SNRE_991_Main_off'),
+    # since 2026-12-25 on one bank of tones (tools/fit/main_snare_shared/share_bank.py: SNRE_990_Main_on and
+    # SNRE_991_Main_off, each its own values, slot k one mode in both)
+    ('snare1',  'SNRE_993_Main_on_shared'),
+    ('snare2',  'SNRE_994_Main_off_shared'),
     ('snare4',  'SNRE_725_SPsnare4_shared'),
     ('snare4_off', 'SNRE_725_SPsnare4_off_derived'),   # tools/snares_off.py
     # the redone toms (Kris, 2026-12-20): fitted to his own stereo head recordings, stereo drums with one image
@@ -86,10 +88,10 @@ RESERVED = []
 # The Snare's Wire Tension target (Kris, 2026-12-22, sweep S32): the wires-off recordings fitted onto the wires-on model's
 # slots (tools/fit/new_drums/onto_on.py), baked into the wires-on drum's file as "wire_target" (KitData.cpp: DrumData::
 # wireTarget); not a drum of its own
-WIRE_TARGET = {'snare1': 'SNRE_992_Main_wire_target'}
+WIRE_TARGET = {'snare1': 'SNRE_995_Main_wire_target_shared'}
 # Its long rings capped at the wires-off drum's (Kris, 2026-12-23, Wire Tension V3; tools/fit/new_drums/target_cap.py): the
 # head goes all the way to the target as the wires loosen, and its 1069 Hz rang 1.9 s, a bell. The model file stays as it is.
-WIRE_TARGET_CAP = {'snare1': 'SNRE_991_Main_off'}
+WIRE_TARGET_CAP = {'snare1': 'SNRE_994_Main_off_shared'}
 # Snares with no sympathetic head bank and wire buzz: the Popcorn Snare's wires-off model only
 # plays when hit, so the kit's buzz stays as it was (Kris, 2026-11-26).
 NO_SYM = {'snare4_off'}
@@ -212,6 +214,14 @@ def model_file(key, model):
 
 def bake_drum(key, model, path=None):
     path = path or model_file(key, model)
+    # a model that names a seed model (the main Snare's shared-bank models: their source models'): the prototype reads it
+    # under that name, so everything it draws from the name (the old Lug Detune's tension pattern) is the source's, and
+    # the engine seeds its noise and hit variation from it (DrumData::seedModel)
+    seed = json.load(open(path)).get('seed_model')
+    if seed:
+        import tempfile
+        sdir = tempfile.mkdtemp(); spath = os.path.join(sdir, seed + '.json')
+        shutil.copyfile(path, spath); path = spath
     d = E.ModalDrum(path, restrike_damp=True, variation=False)
     m = d.m
     arts = m.get('articulations') or {'head': {'layers': m['layers']}}
@@ -249,7 +259,7 @@ def bake_drum(key, model, path=None):
     corr = [float(d.bnorm[j] / exact_norm(s)) for j, s in enumerate(d.sos)]
 
     out = {
-        'key': key, 'model': model, 'K': K,
+        'key': key, 'model': model, 'K': K, **({'seed_model': seed} if seed else {}),
         'kind': 'kick' if d.is_kick else ('snare' if model.startswith('SNRE') else ('octoban' if d.is_octoban else 'tom')),
         'native_in': float(CATALOG_IN.get(key, d.D0)), 'f_main': float(d.f_main), 'fref': float(d.fref), 'r0': float(d.r0),
         'glide_gmax': float(d.gmax),

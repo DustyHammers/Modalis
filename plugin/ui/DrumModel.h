@@ -9,6 +9,7 @@
 // bloom looks for lines brighter than 140; the final image clips at 255), as in the mockup.
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -105,12 +106,13 @@ struct Hit
     double angle; // radians, about the axis, from u
 };
 
-// The batter head's mesh (25 rings x 96 points), which flexes in its membrane modes after hits.
-// A small head (the octobans' 6") draws every other ring and point, so its lines stay apart.
+// The batter head's mesh (HeadGrid.h: rings 0.72" apart from the first to the edge, 36 spokes from the first
+// ring out), which flexes in its membrane modes after hits. Each ring is kPoints points round; between two rings
+// the spokes have kRadialSub - 1 more points, so they bend smoothly with the flex.
 class HeadMesh
 {
 public:
-    static constexpr int kRings = 25, kPoints = 96;
+    static constexpr int kPointsPerSpoke = 3, kPoints = 36 * kPointsPerSpoke, kRadialSub = 2;
 
     // Lines of the mesh for these hits (none: at rest) into `out`; and the flash spots, as
     // centre (design units), radius and strength.
@@ -129,21 +131,8 @@ public:
     float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
     // On screen, the flex moves a point at most this far (design units) per unit of displacement.
     float flexReach = 0;
-    // The spokes (the lines between rings) kept at least this far apart on screen at rest (design
-    // units; 0: all drawn): toward the centre, between rings where they fall closer, every other one
-    // stops, then every other of those, so they never knot at the centre (the view sets it).
-    float minGap = 0;
-    // The rings kept at least this far apart on screen at rest (design units, where they are closest:
-    // across a head seen at an angle; 0: every ringStep-th drawn): every other one, or more, left out.
-    float minRingGap = 0;
-    // The mesh's plan as minRingGap and minGap choose it: the rings drawn (ring indices, the edge last) and the
-    // spokes' step (in points) from each to the next one out.
-    void meshPlan (std::vector<int>& rings, std::vector<int>& spokeSteps) const;
-    // If given (the same length, the edge last): this plan drawn instead, and the mesh's lines this wide (design
-    // units). The DRUM and TUNING pages take the KIT page's plan and its lines scaled up with the head, so a drum's
-    // head is meshed alike on every page (Kris, 2026-12-19).
-    std::vector<int> rings, spokeSteps;
-    float lineWidth = 1;
+    // The rings drawn, the edge included (HeadGrid::divisions of the head's radius).
+    int rings() const noexcept { return divisions; }
 
 private:
     friend struct DrumBuilder;
@@ -152,14 +141,41 @@ private:
     double r = 1;
     bool clear = false;
     double bright = 1;
-    int ringStep = 1, pointStep = 1;
-    int firstRing = 0;  // the first ring drawn (a roto-tom's clear head: none near the centre, no dot)
     bool calf = false;  // a CALFTONE head: the mesh in kCalf (Kris, 2026-12-05)
     bool ring = false;  // a calftone bass drum head's black felt and plastic ring round its edge
     double near = 0, up = 1.5707963267948966;
-    std::vector<V3> rest; // kRings x kPoints
+    int divisions = 9;
+    int spokesFrom = 2;     // the ring the spokes start from (HeadGrid::spokesFrom)
+    std::vector<double> radii;  // the mesh's radii, fractions of the head's: 1 / divisions .. 1, kRadialSub a step
+    std::vector<double> shapes; // the modes' shapes at those radii: 15 x radii.size()
+    std::vector<V3> rest;       // radii.size() x kPoints
     std::vector<Pt> restScreen;
+    // the lugs' tint (LugTurns): the LUGS page's tension field at a mesh point is tintR[ring] x tintA[angle], its angular
+    // part per mesh angle (6 o'clock: the screen's down on the head) and r^1.6 per radius, made with the drawing;
+    // empty: no tint
+    std::vector<float> tintA, tintR;
 };
+
+// A tom's top head lugs' turns as its head grid is tinted by them (the LUGS page's turns plus LUG DETUNE's pattern;
+// Kris, 2026-12-25, mockup LUGTINT B): n lugs, 0 none.
+struct LugTurns
+{
+    int n = 0;
+    std::array<float, 10> t {};
+    bool any() const noexcept
+    {
+        for (int i = 0; i < n; ++i)
+            if (std::abs (t[(size_t) i]) > 1.0e-6f) return true;
+        return false;
+    }
+};
+inline bool sameTurns (const LugTurns& a, const LugTurns& b) noexcept
+{
+    if (a.n != b.n) return false;
+    for (int i = 0; i < a.n; ++i)
+        if (std::abs (a.t[(size_t) i] - b.t[(size_t) i]) > 1.0e-6f) return false;
+    return true;
+}
 
 // A drum as the mockup's Drum: C the batter head's centre (the gong drum: its shell's top
 // edge), the axis out of the batter head, radius r and depth d of the shell (inches), lugs per
@@ -179,6 +195,7 @@ struct DrumSpec
     bool felt = false;      // a kick: its BEATER at FELT, the fleece beater on its pedal
     double beaterDrop = 0;  // a kick: its pedal's beater lowered this far (inches; its Beater Height)
     double riser = 0;       // a kick: raised this far off the floor, its pedal on the floor (the 18": 2", its centre as the 22"'s)
+    LugTurns lugTurns;      // a tom: its top head lugs' turns, tinting its head grid (setLugTurns)
 };
 
 // A kick's beater on its batter head: how far from the centre it lands (a fraction of the head's
@@ -295,12 +312,18 @@ struct Framed
 };
 enum class Scale { kit, own };
 Framed frameDrum (int drum, Pt centre, double maxW, double maxH, double depthOffIn = 0, Scale scale = Scale::own, bool woodHoops = false);
+// The drum's batter head straight on (the DRUM page's head control, the LUGS window): the drum seen from straight
+// above its head, no perspective, the head's radius `headRadius` design units about `centre`: its hoop, lugs and
+// head grid as every page draws them.
+Framed faceOnDrum (int drum, Pt centre, double headRadius, bool woodHoops = false, bool calf = false);
 
 // The wood hoops (the HOOPS switches): on a snare, the maple wood hoops (Kris, 2026-11-28); on a rack or
 // floor tom, purpleheart (Kris, 2026-12-05).
 void setWoodHoops (DrumSpec& spec, bool on);
 // The drum's HEADS and a kick's BEATER (Kris, 2026-12-05): calftone heads, the felt beater.
 void setHeads (DrumSpec& spec, bool calf, bool felt);
+// A rack or floor tom's lug turns (LugTurns): its head grid tinted bronze where tighter, slate where looser.
+void setLugTurns (DrumSpec& spec, const LugTurns& turns);
 
 // The KIT page: the drums drawn, in the approved layout (the octobans since 2026-12-07).
 struct KitItem

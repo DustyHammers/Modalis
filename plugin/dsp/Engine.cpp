@@ -1,4 +1,5 @@
 #include "Engine.h"
+#include "Lugs.h"
 
 #include "Shell.h"
 
@@ -59,19 +60,27 @@ void Drum::init(const DrumData* data, const KitData* kit, bool restrikeDamp, boo
     tubefac_.assign((size_t) K_, 1.0);
     makeWoodKinds();   // the rim shot's own partials (the wood hoops'), worked out off the audio thread
     const size_t K = (size_t) K_, S = d_->lug.slots.size(), nb = d_->bands.size();
+    const size_t Scap = std::max(S, (size_t) lugs::kMaxExtraTones);   // the twins: the old Lug Detune's, or the lug tones'
+    twSlot_.reserve(Scap);
+    twSlot_.assign(d_->lug.slots.begin(), d_->lug.slots.end());
+    twN_ = (int) S;
+    lugT_ = lugPending_ = nullptr;
+    lugHasPending_ = false;
+    lugApplied_.p.store(nullptr);
+    lugFac_.assign(K, 1.0); twFac_.assign(Scap, 0.0); magX_.assign(K, 0.0);
     z_.assign(K, 0); zrm_.assign(K, 0);
     F_.assign(K, 0); D_.assign(K, 0); gw_.assign(K, 1); dmul_.assign(K, 1); wireFac_.assign(K, 1);
     calfE0_.assign(K, 0); calfE1_.assign(K, 0); calfFq_.assign(K, 0);
-    zt_.assign(S, 0); zrmt_.assign(S, 0);
-    pblk_.assign(K, 0); ptw_.assign(S, 0); wblk_.assign(K, 0); mag_.assign(K, 0); act_.assign(K, 0);
-    gr_.assign(std::max({ K, S, (size_t) 64 }), 0); gi_ = gr_; hr_ = gr_; hi_ = gr_;
+    zt_.assign(Scap, 0); zrmt_.assign(Scap, 0);
+    pblk_.assign(K, 0); ptw_.assign(Scap, 0); wblk_.assign(K, 0); mag_.assign(K, 0); act_.assign(K, 0);
+    gr_.assign(std::max({ K, Scap, (size_t) 64 }), 0); gi_ = gr_; hr_ = gr_; hi_ = gr_;
     scratchA_.assign(K, 0); scratchB_.assign(K, 0); scratchC_.assign(K, 0); scratchPh_.assign(K, 0);
     bp_.assign(nb, BandPass {});
     bnorm_.assign(nb, 0); env_.assign(nb, 0); nd_.assign(nb, 0); bandfc_.assign(nb, 0); bmul_.assign(nb, 1);
     effEnv_.assign(nb, 0); effR_.assign(nb, 0);
     nAdd_.assign(nb, 0); nAddEff_.assign(nb, 0);
     env2_.assign(nb, 0); nd2_.assign(nb, 0); eff2_.assign(nb, 0); effR2_.assign(nb, 0);
-    noiseSeed_ = 7 + crc32(d_->model) + salt + chanSeed;
+    noiseSeed_ = 7 + crc32(d_->seedName()) + salt + chanSeed;
     noise_.resize((int) nb, noiseSeed_);
     for (size_t j = 0; j < nb; ++j) bandfc_[j] = std::sqrt(d_->bands[j][0] * d_->bands[j][1]);
     tr_.assign(kMaxTransients, Transient {});
@@ -87,12 +96,12 @@ void Drum::init(const DrumData* data, const KitData* kit, bool restrikeDamp, boo
         }
     bbp_.assign(nbb, BandPass {});
     bbnorm_.assign(nbb, 0);
-    burstSeed_ = 11 + crc32(d_->model) + salt + chanSeed;
+    burstSeed_ = 11 + crc32(d_->seedName()) + salt + chanSeed;
     burstNoise_.resize((int) nbb, burstSeed_);
     share_ = false;
     maxBlock_ = maxBlock;
     benv_.assign(nbb * (size_t) kBurstBlock, 0);
-    vrng_.reseed(crc32(d_->model + ".json") + salt);
+    vrng_.reseed(crc32(d_->seedName() + ".json") + salt);
     // a stereo drum's R channel: a Drum of its own on R's data, the same hit variation, its own noise
     r_.reset();
     if (data->right)
@@ -112,7 +121,8 @@ void Drum::init(const DrumData* data, const KitData* kit, bool restrikeDamp, boo
             cXr_[k] = x.real(); cXi_[k] = x.imag();
             cL_[k] = cl; cLabs_[k] = std::abs(cl);
         }
-        twDomL_.assign(S, 0); twXr_.assign(S, 0); twXi_.assign(S, 0); twL_.clear(); twR_.clear();
+        twDomL_.assign(Scap, 0); twXr_.assign(Scap, 0); twXi_.assign(Scap, 0); twL_.clear(); twR_.clear();
+        twL_.reserve(Scap); twR_.reserve(Scap);
         for (size_t s = 0; s < S; ++s)
         {
             const size_t k = (size_t) d_->lug.slots[s];
@@ -331,6 +341,37 @@ void Drum::setLugDetune(double x)
     // 0 .. 8: 1 is the prototype's lug_detune 1 (5 % RMS); the plugin's range reaches 8 (40 %)
     const double l = clampd(x, 0, 8);
     if (l != lug_) { lug_ = l; polesDirty_ = true; }
+}
+void Drum::setLugTones(const lugs::Tones* tones)
+{
+    if (r_) r_->setLugTones(tones);
+    if (tones != nullptr && (tones->K != K_ || (int) tones->slot.size() > (int) zt_.size())) tones = nullptr;   // not this drum's
+    lugPending_ = tones;
+    lugHasPending_ = true;
+}
+void Drum::applyLugTones()
+{
+    lugHasPending_ = false;
+    lugT_ = lugPending_;
+    lugApplied_.p.store(lugT_, std::memory_order_release);
+    // the twins remapped: what rang on the old ones is let go
+    std::fill(zt_.begin(), zt_.end(), C(0));
+    std::fill(zrmt_.begin(), zrmt_.end(), C(0));
+    twinActive_ = zrmtValid_ = false;
+    if (lugT_ != nullptr) twSlot_.assign(lugT_->slot.begin(), lugT_->slot.end());
+    else twSlot_.assign(d_->lug.slots.begin(), d_->lug.slots.end());
+    twN_ = (int) twSlot_.size();
+    if (shared_)
+    {
+        twL_.clear(); twR_.clear();
+        for (size_t s = 0; s < (size_t) twN_; ++s)
+        {
+            const size_t k = (size_t) twSlot_[s];
+            twDomL_[s] = domL_[k]; twXr_[s] = cXr_[k]; twXi_[s] = cXi_[k];
+            (domL_[k] ? twL_ : twR_).push_back((int) s);
+        }
+    }
+    polesDirty_ = magDirty_ = true;
 }
 void Drum::setLugCharacter(double u)
 {
@@ -682,9 +723,10 @@ void Drum::strike(double vel, Art art)
     useArt(art);
     art = art_;
     const std::vector<Layer>& L = *L_;
-    const size_t K = (size_t) K_, S = d_->lug.slots.size();
+    if (lugHasPending_) applyLugTones();   // the lug tones set since the last hit (setLugTones)
+    const size_t K = (size_t) K_, S = (size_t) twN_;
     vel = clampd(vel, 0.0, 1.0);
-    const bool twinsOn = (lug_ > 0 || twinActive_) && S > 0;
+    const bool twinsOn = (lug_ > 0 || twinActive_ || lugT_ != nullptr) && S > 0;
     // the rim shot's stick on the hoop (setRimContact): its half-sine force's spectrum, 1 when off
     const double rimTau = (art == Art::Rim && rimTau0_ > 0)
                               ? rimTau0_ * std::pow((kStickVmin + (kStickVmax - kStickVmin) * vel) / kStickVmax, -0.2) : 0.0;
@@ -711,7 +753,7 @@ void Drum::strike(double vel, Art art)
         if (twinsOn && ! noBank_)
         {
             if (! (zrmtValid_ && rmLeft_ > 0)) std::fill(zrmt_.begin(), zrmt_.end(), C(0));
-            for (size_t s = 0; s < S; ++s) zrmt_[s] += zt_[s] * (1 - fac[(size_t) d_->lug.slots[s]]);
+            for (size_t s = 0; s < S; ++s) zrmt_[s] += zt_[s] * (1 - fac[(size_t) twSlot_[s]]);
             zrmtValid_ = true;
         }
         rmTot_ = std::max(1, (int) (tc * sr_));
@@ -947,7 +989,99 @@ void Drum::strike(double vel, Art art)
         }
     }
     // new hit's mode amplitudes; with uneven lug tension the split pairs share them by strike angle
-    if (lug_ > 0 && S > 0)
+    if (lugT_ != nullptr)
+    {
+        // the coupled pair (lugs::Tones::pair, lugs::kPairHoldS): its energy over the hit's first quarter second as the
+        // recording plays it at this velocity, before its tones are moved (the cross terms count: two tones starting
+        // opposite in phase are the quiet start they make)
+        constexpr int kPairMax = 16;
+        const lugs::Tones& Tp = *lugT_;
+        const int np = std::min((int) Tp.pair.size(), kPairMax);
+        double pa[kPairMax], pp[kPairMax], pf[kPairMax], pd[kPairMax];
+        const auto pairEnergy = [&]() {
+            double e = 0;
+            for (int j = 0; j < np; ++j)
+                for (int i = 0; i < np; ++i)
+                {
+                    const C s(-(pd[j] + pd[i]), 2 * kPi * (pf[j] - pf[i]));
+                    e += std::real(std::polar(pa[j] * pa[i], pp[j] - pp[i]) * (std::exp(s * lugs::kPairHoldS) - 1.0) / s);
+                }
+            return e;
+        };
+        double pairRec = 0;
+        for (int j = 0; j < np; ++j)
+        {
+            const size_t k = (size_t) Tp.pair[(size_t) j];
+            pa[j] = amp[k]; pp[j] = ph[k];
+            pf[j] = (1 - fr) * A.freq[k] + fr * B.freq[k];
+            pd[j] = std::max((1 - fr) * A.decay[k] + fr * B.decay[k], 0.5);
+        }
+        if (np > 0) pairRec = pairEnergy();
+        // the lug tones (setLugTones): each slot's hit shared between its main tone and its extra tones as the stick at
+        // its angle drives each (lugs::Tones: a share c_j at this angle, the slot's energy kept: c_j / |c|)
+        const lugs::Tones& T = *lugT_;
+        const double dth = (variation_ && ! isKick_) ? wander * vrng_.normal() : 0.0;
+        const double th = lugs::kStrikeAngle + dth;
+        if (! isKick_) lastAngle_ = dth;                             // heard: where it landed
+        bool any = false;
+        for (size_t k = 0; k < K; ++k)
+        {
+            const double a = T.amp[k];
+            if (T.plain[k]) { lugFac_[k] = a; amp[k] *= a; continue; }
+            const double cs = std::cos(T.m[k] * th), sn = std::sin(T.m[k] * th);
+            const int j0 = T.first[k], j1 = T.first[k + 1];
+            const double c0 = std::max(0.0, T.pcc[k] * cs * cs + T.pss[k] * sn * sn + 2 * T.pcs[k] * cs * sn);
+            double sum = c0;
+            for (int j = j0; j < j1; ++j)
+            {
+                twFac_[(size_t) j] = std::max(0.0, T.tcc[(size_t) j] * cs * cs + T.tss[(size_t) j] * sn * sn + 2 * T.tcs[(size_t) j] * cs * sn);
+                sum += twFac_[(size_t) j];
+            }
+            if (sum <= 1e-12)
+            {
+                lugFac_[k] = a; amp[k] *= a;
+                for (int j = j0; j < j1; ++j) twFac_[(size_t) j] = 0;
+                continue;
+            }
+            double n2 = (c0 / sum) * (c0 / sum);
+            for (int j = j0; j < j1; ++j) n2 += (twFac_[(size_t) j] / sum) * (twFac_[(size_t) j] / sum);
+            const double g = a / (sum * std::sqrt(n2));
+            lugFac_[k] = c0 * g;
+            const C b = cpol(amp[k], ph[k]);
+            for (int j = j0; j < j1; ++j)
+            {
+                twFac_[(size_t) j] *= g;
+                if (! noBank_) zt_[(size_t) j] += b * twFac_[(size_t) j];
+            }
+            amp[k] *= lugFac_[k];
+            any = any || j1 > j0;
+        }
+        if (any) twinActive_ = true;
+        // the pair moved (its pitches, decays and levels as solved): brought back to the recording's energy over the
+        // same quarter second, so turning the lugs never takes away (or adds) a cancellation the recording starts with
+        if (np > 0 && pairRec > 0)
+        {
+            for (int j = 0; j < np; ++j)
+            {
+                const size_t k = (size_t) Tp.pair[(size_t) j];
+                pa[j] = amp[k];
+                pf[j] *= Tp.ratio[k];
+                pd[j] *= Tp.dq[k];
+            }
+            const double pairNew = pairEnergy();
+            if (pairNew > 1e-30)
+            {
+                const double g = std::sqrt(pairRec / pairNew);
+                for (int j = 0; j < np; ++j)
+                {
+                    const size_t k = (size_t) Tp.pair[(size_t) j];
+                    amp[k] *= g;
+                    lugFac_[k] *= g;
+                }
+            }
+        }
+    }
+    else if (lug_ > 0 && S > 0)
     {
         const double dth = (variation_ && ! isKick_) ? wander * vrng_.normal() : 0.0;
         const double th = d_->lug.theta + dth;
@@ -1001,10 +1135,18 @@ void Drum::strike(double vel, Art art)
         for (size_t k = 0; k < K; ++k)
         {
             if (A.edge[k] == 0 && B.edge[k] == 0) continue;
+            C ec(0);
             if (layerBlend_)
-                z_[k] += gain * hg * edgeW * ((1 - fr) * cpol(A.edge[k], A.phase[k]) + fr * cpol(B.edge[k], B.phase[k]));
+                ec = gain * hg * edgeW * ((1 - fr) * cpol(A.edge[k], A.phase[k]) + fr * cpol(B.edge[k], B.phase[k]));
             else if (A.edge[k] > 0 && B.edge[k] > 0)
-                z_[k] += cpol(gain * hg * edgeW * std::exp((1 - fr) * std::log(A.edge[k] + 1e-12) + fr * std::log(B.edge[k] + 1e-12)), nearPh[k]);
+                ec = cpol(gain * hg * edgeW * std::exp((1 - fr) * std::log(A.edge[k] + 1e-12) + fr * std::log(B.edge[k] + 1e-12)), nearPh[k]);
+            else
+                continue;
+            if (lugT_ == nullptr) { z_[k] += ec; continue; }
+            // the lug tones: the edge tones shared as the hit
+            z_[k] += ec * lugFac_[k];
+            if (! lugT_->plain[k])
+                for (int j = lugT_->first[k]; j < lugT_->first[k + 1]; ++j) zt_[(size_t) j] += ec * twFac_[(size_t) j];
         }
     }
     // ring caps (addRingCap): the stray long rings of this articulation shortened
@@ -1397,26 +1539,44 @@ void Drum::computePoles(bool all, double gam)
     const double twoPiOverSr = 2 * kPi / sr_;
     if (magDirty_)
     {
-        for (int k = 0; k < K_; ++k) mag_[(size_t) k] = std::exp(-D_[(size_t) k] * dmul_[(size_t) k] * wireFac_[(size_t) k] * sf_ * depthDecay(F_[(size_t) k]) * tuneDecay_ / sr_
-                                                         - (chNow_ > 0 && (size_t) k < chMask_.size() && chMask_[(size_t) k] ? chNow_ : 0.0));
+        for (int k = 0; k < K_; ++k)
+        {
+            const double x = D_[(size_t) k] * dmul_[(size_t) k] * wireFac_[(size_t) k] * sf_ * depthDecay(F_[(size_t) k]) * tuneDecay_ / sr_;
+            const double ch = chNow_ > 0 && (size_t) k < chMask_.size() && chMask_[(size_t) k] ? chNow_ : 0.0;
+            magX_[(size_t) k] = x;
+            mag_[(size_t) k] = lugT_ != nullptr ? std::exp(-x * lugT_->dq[(size_t) k] - ch) : std::exp(-x - ch);
+        }
         magDirty_ = false;
     }
     // Lug Detune's character: the fundamental's group moved off its overtones (exactly 1 at u = 0)
     auto lugShift = [&](size_t k) { return lugShift_.empty() ? 1.0 : 1 + lugU_ * lugShift_[k]; };
     auto pole = [&](size_t k) {
-        const double w = twoPiOverSr * F_[k] * depthPitch(F_[k]) * tune_ * sf_ * tubefac_[k] * (1 + gam * gw_[k]) * lugShift(k);
+        double w = twoPiOverSr * F_[k] * depthPitch(F_[k]) * tune_ * sf_ * tubefac_[k] * (1 + gam * gw_[k]) * lugShift(k);
+        if (lugT_ != nullptr) w *= lugT_->ratio[k];   // the lug tones: the slot's main tone
         wblk_[k] = w;
         pblk_[k] = std::polar(mag_[k], w);
     };
     if (all) for (size_t k = 0; k < (size_t) K_; ++k) pole(k);
     else for (int j = 0; j < nAct_; ++j) pole((size_t) act_[(size_t) j]);
-    const size_t S = d_->lug.slots.size();
-    if ((lug_ > 0 || twinActive_) && S > 0)
+    const size_t S = (size_t) twN_;
+    if (lugT_ != nullptr && S > 0)
+    {
+        // the lug tones' extra tones: each at its slot's pitch (before the main tone's ratio) times its own ratio, its
+        // slot's decay times its own factor
+        for (size_t s = 0; s < S; ++s)
+        {
+            const size_t k = (size_t) twSlot_[s];
+            const double w = twoPiOverSr * F_[k] * depthPitch(F_[k]) * tune_ * sf_ * tubefac_[k] * (1 + gam * gw_[k]) * lugShift(k) * lugT_->tratio[s];
+            const double ch = chNow_ > 0 && k < chMask_.size() && chMask_[k] ? chNow_ : 0.0;
+            ptw_[s] = std::polar(std::exp(-magX_[k] * lugT_->tdq[s] - ch), w);
+        }
+    }
+    else if ((lug_ > 0 || twinActive_) && S > 0)
     {
         const double scale = lug_ * d_->lug.sigma;
         for (size_t s = 0; s < S; ++s)
         {
-            const size_t k = (size_t) d_->lug.slots[s];
+            const size_t k = (size_t) twSlot_[s];
             const double dl = scale * d_->lug.rel[s];
             const double w = twoPiOverSr * F_[k] * depthPitch(F_[k]) * tune_ * sf_ * tubefac_[k] * (1 + gam * gw_[k]) * lugShift(k);
             ptw_[s] = std::polar(mag_[k], w * (1 - dl));      // the lower eigenmode
@@ -1459,7 +1619,7 @@ static double ringBlock(std::complex<double>* z, const std::complex<double>* p, 
 
 void Drum::renderBank(double* out, int n)
 {
-    const size_t K = (size_t) K_, S = d_->lug.slots.size();
+    const size_t K = (size_t) K_, S = (size_t) twN_;
     if (! bankActive_ && ! twinActive_)
     {
         // nothing ringing: only the glide state moves on
@@ -1590,7 +1750,7 @@ void Drum::chokeStep(int b)
 }
 void Drum::renderBank2(double* outL, double* outR, int n)
 {
-    const size_t K = (size_t) K_, S = d_->lug.slots.size();
+    const size_t K = (size_t) K_, S = (size_t) twN_;
     if (! bankActive_ && ! twinActive_)
     {
         gam_ *= std::exp(-n / (tau_ * sr_));

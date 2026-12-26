@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "ui/CymbalTab.h"
+#include "ui/FaceOn.h"
 #include "VelocityMapWindow.h" // Cymbalis's (shared/cymbal_ui)
 #include "CymbalSpec.h"       // Cymbalis's (shared/cymbal): the cymbals' spec rows
 
@@ -308,10 +309,19 @@ public:
 
     // strike: Strike Position's slider (0 .. 0.95 of the radius) or, on a bass drum, Beater Height's (-2 .. 0");
     // variation: Hit Variation's (none on a bass drum)
-    void setDrum (int lugCount, bool isKick, double diameterIn, juce::Slider* strike, juce::Slider* variation)
+    void setDrum (int drumIdx, bool woodHoops, bool calftone, int lugCount, bool isKick, double diameterIn, juce::Slider* strike,
+                  juce::Slider* variation)
     {
+        drumIndex = drumIdx; wood = woodHoops; calf = calftone;
         lugs = lugCount; kick = isKick; sizeIn = diameterIn; strikeSlider = strike; varSlider = variation;
         hits.clear();
+        repaint();
+    }
+    // the drum's lug turns: its head grid tinted (mockup LUGTINT B)
+    void setLugTurns (const wire::LugTurns& t)
+    {
+        if (wire::sameTurns (t, turns)) return;
+        turns = t;
         repaint();
     }
 
@@ -338,38 +348,37 @@ public:
         return (float) strikeValue();
     }
     juce::Point<float> dotPoint() const { return centre().translated (0.0f, -dotR() * kR); }
-    juce::Point<float> handlePoint() const { return centre().translated (0.0f, -juce::jmin (1.0f, ringOuter()) * kR); }
+    enum class Drag { none, strike, variation };
+    // Hit Variation's handle: on its ring's outer edge at 9 o'clock, off the dot's line (Kris, 2026-12-25: above the dot the
+    // two overlapped at low variation and one could not be reached), and at least 18 units from the dot (the dot near the
+    // centre: a little out from the ring's edge)
+    float handleRadius() const
+    {
+        const float b = dotR() * kR;
+        return juce::jmax (juce::jmin (1.0f, ringOuter()) * kR, std::sqrt (juce::jmax (0.0f, 18.0f * 18.0f - b * b)));
+    }
+    juce::Point<float> handlePoint() const { return centre().translated (-handleRadius(), 0.0f); }
+    // which a press at p takes: the handle or the dot, the nearer when both are in reach; elsewhere on the head the dot
+    Drag dragAt (juce::Point<float> p) const
+    {
+        if (kick || varSlider == nullptr) return Drag::strike;
+        const float dh = p.getDistanceFrom (handlePoint()), dd = p.getDistanceFrom (dotPoint());
+        return dh <= 9.0f && (dd > 10.0f || dh < dd) ? Drag::variation : Drag::strike;
+    }
     float ringOuter() const { return dotR() + kVarShown * (float) variationValue(); }
     float ringInner() const { return juce::jmax (0.0f, dotR() - kVarShown * (float) variationValue()); }
 
     void paint (juce::Graphics& g) override
     {
         const auto c = centre();
-        // the head's mesh: rings and spokes, the hoop (two rings), the lugs' ears
-        const juce::Colour mesh (0xff9c8e7a);
-        for (int i = 1; i <= 12; ++i)
-        {
-            const float r = kR * (float) i / 13.0f;
-            g.setColour (mesh.withAlpha (0.32f)); g.drawEllipse (c.x - r, c.y - r, 2 * r, 2 * r, 0.6f);
-        }
-        g.setColour (mesh.withAlpha (0.22f));
-        for (int k = 0; k < 48; ++k)
-        {
-            const float a = juce::degreesToRadians (7.5f * (float) k);
-            g.drawLine (c.x + 0.08f * kR * std::sin (a), c.y - 0.08f * kR * std::cos (a), c.x + kR * std::sin (a), c.y - kR * std::cos (a), 0.6f);
-        }
-        g.setColour (juce::Colours::white.withAlpha (0.85f));
-        for (const float r : { kR + 2.0f, kR + 7.0f })
-            g.drawEllipse (c.x - r, c.y - r, 2 * r, 2 * r, 1.2f);
-        for (int k = 0; k < lugs; ++k)
-        {
-            const float a = juce::MathConstants<float>::twoPi / (float) lugs * ((float) k + 0.5f);
-            const auto t = juce::AffineTransform::rotation (a, c.x, c.y);
-            juce::Path ear;
-            ear.addRectangle (c.x - 4.5f, c.y - kR - 15.0f, 9.0f, 8.0f);
-            ear.addEllipse (c.x - 1.6f, c.y - kR - 12.6f, 3.2f, 3.2f);
-            g.strokePath (ear, juce::PathStrokeType (1.0f), t);
-        }
+        // the drum straight on, as the wireframe drums are drawn (FaceOn.h): its die-cast (or wood) hoop, its lugs and
+        // its head's grid, the same as on every page
+        const float ppu = g.getInternalContext().getPhysicalPixelScaleFactor();
+        if (face.drum != drumIndex || std::abs (face.pixelsPerUnit - ppu) > 1e-3f || face.woodHoops != wood || face.calf != calf
+            || ! wire::sameTurns (face.lugTurns, turns))
+            face = drawFaceOn (drumIndex, kR, ppu, wood, calf, turns);
+        g.setOpacity (1.0f);
+        g.drawImage (face.image, face.area.translated (c.x, c.y));
         const auto endFont = assets.font (kRowSize - 2.1f, 2.2f);
         const auto leader = [&] (float y, const juce::String& text) {
             g.setColour (palette::secondary.withAlpha (0.7f));
@@ -443,24 +452,25 @@ public:
     bool hitTest (int x, int y) override
     {
         const auto p = juce::Point<float> ((float) x, (float) y);
-        return p.getDistanceFrom (centre()) <= kR + 16.0f || (! kick && p.getDistanceFrom (handlePoint()) <= 9.0f);
+        return p.getDistanceFrom (centre()) <= kR + 16.0f || dragAt (p) == Drag::variation;
     }
 
     void mouseDown (const juce::MouseEvent& e) override
     {
         const auto p = e.position;
-        dragging = (! kick && varSlider != nullptr && p.getDistanceFrom (handlePoint()) <= 9.0f) ? Drag::variation : Drag::strike;
+        dragging = dragAt (p);
         auto* s = dragging == Drag::variation ? varSlider : strikeSlider;
         if (s == nullptr) { dragging = Drag::none; return; }
         gesture.emplace (*s);
-        if (dragging == Drag::strike) setFromY (p.y);
+        varFrom = (float) variationValue(); varPressR = p.getDistanceFrom (centre()) / kR;
+        if (dragging == Drag::strike) setFrom (p);
         repaint();
     }
-    void mouseDrag (const juce::MouseEvent& e) override { setFromY (e.position.y); }
+    void mouseDrag (const juce::MouseEvent& e) override { setFrom (e.position); }
     void mouseUp (const juce::MouseEvent&) override { gesture.reset(); dragging = Drag::none; repaint(); }
     void mouseDoubleClick (const juce::MouseEvent& e) override
     {
-        auto* s = (! kick && e.position.getDistanceFrom (handlePoint()) <= 9.0f) ? varSlider : strikeSlider;
+        auto* s = dragAt (e.position) == Drag::variation ? varSlider : strikeSlider;
         if (s != nullptr && s->isDoubleClickReturnEnabled())
         {
             juce::Slider::ScopedDragNotification n (*s);
@@ -473,7 +483,7 @@ public:
     void dragForTest (bool variation, float toR)
     {
         const auto from = variation ? handlePoint() : dotPoint();
-        mouseDownAt (from); setFromY (centre().y - toR * kR); gesture.reset(); dragging = Drag::none;
+        mouseDownAt (from); setFrom (centre().translated (0.0f, -toR * kR)); gesture.reset(); dragging = Drag::none;
     }
     int flashesShown() const
     {
@@ -482,22 +492,26 @@ public:
     }
 
 private:
-    enum class Drag { none, strike, variation };
     struct Hit { float rpos, angle; double t; };
 
     void mouseDownAt (juce::Point<float> p)
     {
-        dragging = (! kick && varSlider != nullptr && p.getDistanceFrom (handlePoint()) <= 9.0f) ? Drag::variation : Drag::strike;
+        dragging = dragAt (p);
         if (auto* s = dragging == Drag::variation ? varSlider : strikeSlider) gesture.emplace (*s);
+        varFrom = (float) variationValue(); varPressR = p.getDistanceFrom (centre()) / kR;
     }
 
-    void setFromY (float y)
+    // the dot from the height above the centre; Hit Variation's ring by how far the press moves out from the centre or in
+    // (its handle at 9 o'clock: dragged out, wider; by the move, so a handle held clear of the dot does not jump)
+    void setFrom (juce::Point<float> p)
     {
-        const float r = (centre().y - y) / kR;            // a fraction of the radius above the centre
         if (dragging == Drag::strike && strikeSlider != nullptr)
+        {
+            const float r = (centre().y - p.y) / kR;      // a fraction of the radius above the centre
             strikeSlider->setValue (kick ? r * 0.5 * sizeIn - 4.6 : (double) r, juce::sendNotificationSync);
+        }
         else if (dragging == Drag::variation && varSlider != nullptr)
-            varSlider->setValue ((r - dotR()) / kVarShown, juce::sendNotificationSync);
+            varSlider->setValue (varFrom + (p.getDistanceFrom (centre()) / kR - varPressR) / kVarShown, juce::sendNotificationSync);
         repaint();
     }
 
@@ -511,11 +525,16 @@ private:
 
     const Assets& assets;
     int lugs = 6;
+    int drumIndex = 0;
+    bool wood = false, calf = false;
+    wire::LugTurns turns;
+    FaceOnImage face;
     bool kick = false;
     double sizeIn = 13.0;
     juce::Slider* strikeSlider = nullptr;
     juce::Slider* varSlider = nullptr;
     Drag dragging = Drag::none;
+    float varFrom = 0, varPressR = 0;   // Hit Variation and the press's distance from the centre when its handle was taken
     std::optional<juce::Slider::ScopedDragNotification> gesture;
     std::vector<Hit> hits;
 };
@@ -1524,6 +1543,295 @@ private:
 };
 
 // =====================================================================================
+// The LUGS page (Kris, 2026-12-25, mockup LUGS_page_A; docs/LUGS.md): each lug of a tom's top and bottom heads turned on
+// its own, in whole turns, 8 either way (+ tighter). It takes the TUNING page's whole area (440, 100, 1060 x 840) while it
+// is open, opened by LUGS  > at the end of the LUG DETUNE row; the X in its bar goes back to the rows. The drum straight
+// on as every page draws it (FaceOn.*: its own hoop, lugs and head grid), the head shaded where it is tighter (bronze)
+// or slacker (slate) than even (a sketch: a lobe in from each turned lug), each lug's turns outside its ear: the
+// selected one bronze with its arrows (a turn a step); drag a number up or down; double-click it: 0. TOP HEAD / BOTTOM
+// HEAD; EVEN: the head shown back to even; PITCH FROM LUGS: the fundamental's move (TympanisProcessor::lugFundCents).
+class LugsPage final : public juce::Component, private juce::Timer
+{
+public:
+    LugsPage (const Assets& a, TympanisProcessor& p) : assets (a), processor (p) { startTimerHz (30); }   // the pitch follows a turn within a frame or two of its solve
+    ~LugsPage() override { stopTimer(); }
+    std::function<void()> onClose;
+    void setDrum (int d)
+    {
+        drum = d;
+        lugs = processor.lugCount (d);
+        sel = juce::jlimit (0, juce::jmax (0, lugs - 1), sel);
+        face = {};
+        shadeKey.clear();
+        repaint();
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        if (drum < 0 || lugs <= 0)
+            return;
+        const auto key = juce::String (processor.drumInfo (drum).key);
+        // the bar, as the TUNING page's drum band: the drum and LUGS, EVEN and the X
+        g.setColour (palette::popup);
+        g.fillRect (0, 0, getWidth(), 34);
+        g.setColour (palette::bronze);
+        g.fillRect (0, 33, getWidth(), 2);
+        drawAt (g, assets.font (kHeaderSize, 3.3f), juce::String (processor.drumInfo (drum).name).toUpperCase() + juce::String::fromUTF8 ("   \xc2\xb7   LUGS"),
+                18.0f, 10.0f, palette::label);
+        drawBoxOutline (g, kEven, palette::bronze);
+        drawValue (g, assets.font (11.0f, 1.6f), "EVEN", kEven.toFloat(), palette::label);
+        g.setColour (palette::label);
+        g.drawLine (1014.0f, 10.0f, 1028.0f, 24.0f, 1.6f);
+        g.drawLine (1028.0f, 10.0f, 1014.0f, 24.0f, 1.6f);
+        // TOP HEAD / BOTTOM HEAD
+        const auto tabFont = assets.font (kRowSize - 2.1f, 2.4f);
+        for (int t = 0; t < 2; ++t)
+        {
+            const juce::String name (t == 0 ? "TOP HEAD" : "BOTTOM HEAD");
+            const float x = t == 0 ? 19.0f : 155.0f;
+            drawAt (g, tabFont, name, x, 68.0f, (t == 1) == bottom ? palette::label : palette::secondary);
+            if ((t == 1) == bottom)
+            {
+                g.setColour (palette::bronze);
+                g.fillRect (x, 88.0f, inkBounds (tabFont, name).getWidth(), 2.0f);
+            }
+        }
+        drawAt (g, assets.font (11.0f, 1.8f), "LUG TURNS", 1040.0f, 70.0f, palette::secondary, Anchor::right);
+        // the head: its shading, then the drum straight on
+        const float ppu = g.getInternalContext().getPhysicalPixelScaleFactor();
+        paintShade (g);
+        const bool wood = rawOn (key + "_hoops"), calf = rawOn (key + "_heads");
+        if (face.drum != drum || std::abs (face.pixelsPerUnit - ppu) > 1e-3f || face.woodHoops != wood || face.calf != calf)
+            face = drawFaceOn (drum, kR, ppu, wood, calf);
+        g.setOpacity (1.0f);
+        g.drawImage (face.image, face.area.translated (kCx, kCy));
+        // the stick, toward 6 o'clock
+        {
+            const auto st = at (6.0f, 0.35f * kR);
+            g.setColour (palette::bronze.withAlpha (0.95f));
+            g.drawEllipse (st.x - 7.0f, st.y - 7.0f, 14.0f, 14.0f, 1.6f);
+            g.fillEllipse (st.x - 2.0f, st.y - 2.0f, 4.0f, 4.0f);
+            drawAt (g, assets.font (11.0f, 2.0f), "STICK", st.x, st.y + 18.0f, palette::secondary, Anchor::centre);
+        }
+        // the selected lug's ear ringed, every lug's turns outside it
+        {
+            const auto e = at (clock (sel), kR + earOut());
+            const float er = juce::jmax (12.0f, earOut() * 0.76f);
+            g.setColour (palette::bronze);
+            g.drawEllipse (e.x - er, e.y - er, 2 * er, 2 * er, 1.8f);
+        }
+        for (int i = 0; i < lugs; ++i)
+        {
+            const auto c = at (clock (i), kR + kNumOut);
+            const int t = turns (i);
+            const bool s = i == sel;
+            const auto f = assets.font (s ? 19.0f : 17.0f, 0.5f);
+            const juce::String txt = t == 0 ? juce::String ("0") : (t > 0 ? "+" + juce::String (t) : juce::String::fromUTF8 ("\xe2\x88\x92") + juce::String (-t));
+            drawValue (g, f, txt, juce::Rectangle<float> (c.x - 30.0f, c.y - 12.0f, 60.0f, 24.0f), s ? palette::bronze : (t != 0 ? palette::label : palette::secondary));
+            if (s)
+            {
+                g.setColour (palette::bronze);
+                for (const float sgn : { -1.0f, 1.0f })
+                {
+                    const float ty = c.y + sgn * 21.0f;
+                    juce::Path tri;
+                    tri.addTriangle (c.x - 7.0f, ty, c.x + 7.0f, ty, c.x, ty + sgn * 9.0f);
+                    g.fillPath (tri);
+                }
+            }
+        }
+        // the pitch, and the shading's legend
+        drawAt (g, assets.font (kRowSize - 2.1f, 2.4f), "PITCH FROM LUGS", 19.0f, 800.0f, palette::label);
+        drawBoxOutline (g, kPitchBox, palette::boxOutline);
+        const int cents = juce::roundToInt (processor.lugFundCents (drum));
+        const juce::String ct = (cents == 0 ? juce::String ("0") : (cents > 0 ? "+" + juce::String (cents) : juce::String::fromUTF8 ("\xe2\x88\x92") + juce::String (-cents))) + " cents";
+        drawValue (g, assets.font (kRowSize - 2.1f, 1.2f), ct, kPitchBox.toFloat(), palette::label);
+        const juce::Colour warm (165, 122, 74), slack (70, 84, 100);
+        for (int i = 0; i < 2; ++i)
+        {
+            const float x = 892.0f + 84.0f * (float) i;
+            g.setColour (i == 0 ? warm : slack);
+            g.fillRect (x, 796.0f, 14.0f, 14.0f);
+            g.setColour (palette::boxOutline);
+            g.drawRect (x, 796.0f, 14.0f, 14.0f, 1.0f);
+            drawAt (g, assets.font (11.0f, 1.8f), i == 0 ? "TIGHT" : "SLACK", x + 22.0f, 799.0f, palette::secondary);
+        }
+    }
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        const auto p = e.position;
+        dragLug = -1;
+        if (kClose.contains (p.toInt())) { if (onClose) onClose(); return; }
+        if (kEven.contains (p.toInt()))
+        {
+            for (int i = 0; i < lugs; ++i) setTurns (i, 0);
+            return;
+        }
+        for (int t = 0; t < 2; ++t)
+            if (juce::Rectangle<float> (t == 0 ? 10.0f : 146.0f, 56.0f, t == 0 ? 120.0f : 160.0f, 40.0f).contains (p))
+            {
+                bottom = t == 1;
+                shadeKey.clear();
+                repaint();
+                return;
+            }
+        // the selected lug's arrows: a turn a step
+        {
+            const auto c = at (clock (sel), kR + kNumOut);
+            for (const float sgn : { -1.0f, 1.0f })
+                if (p.getDistanceFrom ({ c.x, c.y + sgn * 25.0f }) < 10.0f)
+                {
+                    setTurns (sel, turns (sel) - (int) sgn);
+                    return;
+                }
+        }
+        for (int i = 0; i < lugs; ++i)
+        {
+            const bool onNumber = p.getDistanceFrom (at (clock (i), kR + kNumOut)) < 24.0f;
+            const bool onEar = p.getDistanceFrom (at (clock (i), kR + earOut())) < juce::jmax (16.0f, earOut());
+            if (onNumber || onEar)
+            {
+                sel = i;
+                if (onNumber) { dragLug = i; dragFrom = turns (i); dragY = p.y; }
+                repaint();
+                return;
+            }
+        }
+    }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (dragLug < 0) return;
+        const int v = juce::jlimit (-8, 8, dragFrom + juce::roundToInt ((dragY - e.position.y) / 14.0f));
+        if (v != turns (dragLug)) setTurns (dragLug, v);
+    }
+    void mouseUp (const juce::MouseEvent&) override { dragLug = -1; }
+    void mouseDoubleClick (const juce::MouseEvent& e) override
+    {
+        for (int i = 0; i < lugs; ++i)
+            if (e.position.getDistanceFrom (at (clock (i), kR + kNumOut)) < 24.0f) { setTurns (i, 0); return; }
+    }
+
+private:
+    static constexpr float kCx = 530.0f, kCy = 428.0f, kR = 250.0f, kNumOut = 84.0f;
+    const juce::Rectangle<int> kEven { 920, 7, 60, 20 }, kClose { 1006, 2, 30, 30 }, kPitchBox { 255, 792, 100, 24 };
+
+    // lug i's place, o'clock seen from the throne (half a gap past 12, as the drum's lugs and the lug model's)
+    float clock (int i) const { return 12.0f * ((float) i + 0.5f) / (float) juce::jmax (1, lugs); }
+    juce::Point<float> at (float clk, float r) const
+    {
+        const float a = juce::MathConstants<float>::twoPi * clk / 12.0f;
+        return { kCx + r * std::sin (a), kCy - r * std::cos (a) };
+    }
+    // the hoop's ears past the head's edge (0.65" on every drum, scaled as the head is drawn)
+    float earOut() const { return 0.65f * kR / (float) (0.5 * wire::drumLook (drum).diameter); }
+    juce::String settingId (int i) const
+    {
+        return juce::String (processor.drumInfo (drum).key) + (bottom ? "_lug_bottom_" : "_lug_top_") + juce::String (i + 1);
+    }
+    int turns (int i) const
+    {
+        const auto* r = processor.parameterRaw (settingId (i));
+        return r != nullptr ? juce::roundToInt (r->load()) : 0;
+    }
+    void setTurns (int i, int v)
+    {
+        if (auto* prm = processor.parameter (settingId (i)))
+        {
+            prm->beginChangeGesture();
+            prm->setValueNotifyingHost (prm->convertTo0to1 ((float) juce::jlimit (-8, 8, v)));
+            prm->endChangeGesture();
+        }
+        repaint();
+    }
+    bool rawOn (const juce::String& id) const
+    {
+        const auto* r = processor.parameterRaw (id);
+        return r != nullptr && r->load() > 0.5f;
+    }
+    // the head's shading (a sketch: each turned lug's lobe from the rim toward the centre), cached by the turns.
+    // Made on a fixed grid (kShadeN square) and drawn smoothly scaled: each pixel's lobe weights are worked out
+    // once for the lug count, so a turn changed (a drag's step) is a weighted sum, well under a millisecond
+    static constexpr int kShadeN = 200;
+    void paintShade (juce::Graphics& g)
+    {
+        juce::String k (bottom ? "b" : "t");
+        for (int i = 0; i < lugs; ++i) k << "," << turns (i);
+        if (k != shadeKey)
+        {
+            shadeKey = k;
+            constexpr int n = kShadeN;
+            if (shadeLugs != lugs)
+            {
+                shadeLugs = lugs;
+                shadeEdge.assign ((size_t) n * n, 0.0f);
+                shadeLobe.assign ((size_t) (n * n * lugs), 0.0f);
+                for (int y = 0; y < n; ++y)
+                    for (int x = 0; x < n; ++x)
+                    {
+                        const float dx = ((float) x + 0.5f) / (float) n * 2.0f - 1.0f, dy = 1.0f - ((float) y + 0.5f) / (float) n * 2.0f;
+                        const float r = std::hypot (dx, dy);
+                        const size_t px = (size_t) (y * n + x);
+                        shadeEdge[px] = juce::jlimit (0.0f, 1.0f, (0.985f - r) * 0.5f * (float) n + 0.5f);   // the head's edge, antialiased
+                        if (shadeEdge[px] <= 0.0f) continue;
+                        const float th = std::atan2 (dx, dy), rr = std::pow (r, 1.6f);
+                        for (int i = 0; i < lugs; ++i)
+                        {
+                            const float a = juce::MathConstants<float>::twoPi * clock (i) / 12.0f;
+                            const float da = std::remainder (th - a, juce::MathConstants<float>::twoPi);
+                            shadeLobe[px * (size_t) lugs + (size_t) i] = std::exp (-(da / 0.55f) * (da / 0.55f)) * rr;
+                        }
+                    }
+            }
+            int t[lugs::kMaxLugs] = {};
+            for (int i = 0; i < lugs; ++i) t[i] = turns (i);
+            shade = juce::Image (juce::Image::ARGB, n, n, true);
+            juce::Image::BitmapData bd (shade, juce::Image::BitmapData::writeOnly);
+            const juce::Colour warm (165, 122, 74), slackC (70, 84, 100);
+            for (int y = 0; y < n; ++y)
+                for (int x = 0; x < n; ++x)
+                {
+                    const size_t px = (size_t) (y * n + x);
+                    if (shadeEdge[px] <= 0.0f) continue;
+                    const float* w = &shadeLobe[px * (size_t) lugs];
+                    float d = 0;
+                    for (int i = 0; i < lugs; ++i) d += (float) t[i] * w[i];
+                    d = juce::jlimit (-1.0f, 1.0f, d / 1.6f);
+                    if (d == 0) continue;
+                    bd.setPixelColour (x, y, (d > 0 ? warm : slackC).withAlpha (0.7f * std::abs (d) * shadeEdge[px]));
+                }
+        }
+        g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
+        g.drawImage (shade, juce::Rectangle<float> (kCx - kR, kCy - kR, 2 * kR, 2 * kR));
+    }
+    void timerCallback() override
+    {
+        if (! isShowing() || drum < 0) return;
+        juce::String k;
+        for (int h = 0; h < 2; ++h)
+            for (int i = 0; i < lugs; ++i)
+            {
+                const auto* r = processor.parameterRaw (juce::String (processor.drumInfo (drum).key) + (h ? "_lug_bottom_" : "_lug_top_") + juce::String (i + 1));
+                k << (r != nullptr ? juce::roundToInt (r->load()) : 0) << ",";
+            }
+        k << juce::roundToInt (processor.lugFundCents (drum)) << (rawOn (juce::String (processor.drumInfo (drum).key) + "_hoops") ? "w" : "d")
+          << (rawOn (juce::String (processor.drumInfo (drum).key) + "_heads") ? "c" : "s");
+        if (k != watched) { watched = k; repaint(); }
+    }
+
+    const Assets& assets;
+    TympanisProcessor& processor;
+    int drum = -1, lugs = 0, sel = 2, dragLug = -1, dragFrom = 0;
+    float dragY = 0;
+    bool bottom = false;
+    FaceOnImage face;
+    juce::Image shade;
+    juce::String shadeKey, watched;
+    int shadeLugs = -1;
+    std::vector<float> shadeEdge, shadeLobe;
+};
+
+// =====================================================================================
 // A TUNING page row: the label, the slider (a bronze fill, from its centre for Tune and Pan),
 // the value in its box (double-click to type one), the reset arrow; a bronze mark at the left
 // when the value is not the default.
@@ -2431,6 +2739,10 @@ Content::Content (TympanisProcessor& p)
     velMapWindow->setBounds (420, 104, 740, 636);
     velMapWindow->onClose = [this] { setVelocityMapOpen (false); };
     addChildComponent (*velMapWindow);
+    lugsPage = std::make_unique<LugsPage> (assets, processor);
+    lugsPage->setBounds (440, 100, 1060, 840);
+    lugsPage->onClose = [this] { setLugsOpen (false); };
+    addChildComponent (*lugsPage);
 
     // SETTINGS: its components in a pane that clips them under the header as the page scrolls
     settingsPane = std::make_unique<juce::Component>();
@@ -2589,6 +2901,12 @@ Content::Content (TympanisProcessor& p)
     resetAllButton->setBounds (1300, kButtonsY, 160, 34);
     resetAllButton->onClick = [this] { resetParams (true); };
     addChildComponent (*resetAllButton);
+    // LUGS  > on the LUG DETUNE row: added after the rows, so above them (a row takes clicks across its width)
+    lugsButton = std::make_unique<FooterButton> (assets, "LUGS  >");
+    lugsButton->setBounds (1410, 212, 80, 25);
+    lugsButton->setFont (12.0f, 2.2f);
+    lugsButton->onClick = [this] { setLugsOpen (true); };
+    addChildComponent (*lugsButton);
 
     addMouseListener (this, true); // a click anywhere cancels MIDI learn
     const int savedPage = processor.editorPage();
@@ -2636,6 +2954,12 @@ void Content::showPage (int pg, bool repaintAll)
     const bool drumP = page == drumPage, kitP = page == kitPage, tuneP = page == tuningPage;
     if (! drumP)
         velMapOpen = false;   // the window closes with its page
+    if (! tuneP || processor.lugCount (drum) <= 0)
+        lugsOpen = false;     // the LUGS page too (and on a drum without lugs to turn)
+    lugsButton->setVisible (tuneP && ! lugsOpen && processor.lugCount (drum) > 0);
+    lugsPage->setVisible (tuneP && lugsOpen);
+    if (lugsOpen)
+        lugsPage->setDrum (drum);
     drumView->setVisible (drumP && ! velMapOpen);
     velMapWindow->setVisible (drumP && velMapOpen);
     velMapButton->setVisible (drumP || tuneP);
@@ -2675,21 +2999,27 @@ void Content::showPage (int pg, bool repaintAll)
     headControl->setVisible (drumP && ! velMapOpen);   // like the drum view: the window covers it
     for (size_t b = 0; b < noteBoxes.size(); ++b)
         noteBoxes[b]->setVisible (drumP && b < drumRows.size());
+    const bool rowsP = tuneP && ! lugsOpen;   // the LUGS page takes the rows' place
     for (size_t i = 0; i < drumTuneRows.size(); ++i)
-        drumTuneRows[i]->setVisible (tuneP && drumRowShown[i]);
-    snaresRow->setVisible (tuneP && processor.drumInfo (drum).engineOff >= 0);
-    wireRow->setVisible (tuneP && processor.drumInfo (drum).engineOff >= 0);
-    hoopsRow->setVisible (tuneP && hoopsShown);
-    headsRow->setVisible (tuneP && headsShown);
-    tomHoopsRow->setVisible (tuneP && tomHoopsShown);
-    beaterRow->setVisible (tuneP && ! processor.drumInfo (drum).strikePos);
-    kickSizeRow->setVisible (tuneP && ! processor.drumInfo (drum).strikePos && processor.drumInfo (drum).sizeIn < 23.0);   // the 22" kicks only
+        drumTuneRows[i]->setVisible (rowsP && drumRowShown[i]);
+    snaresRow->setVisible (rowsP && processor.drumInfo (drum).engineOff >= 0);
+    wireRow->setVisible (rowsP && processor.drumInfo (drum).engineOff >= 0);
+    hoopsRow->setVisible (rowsP && hoopsShown);
+    headsRow->setVisible (rowsP && headsShown);
+    tomHoopsRow->setVisible (rowsP && tomHoopsShown);
+    beaterRow->setVisible (rowsP && ! processor.drumInfo (drum).strikePos);
+    kickSizeRow->setVisible (rowsP && ! processor.drumInfo (drum).strikePos && processor.drumInfo (drum).sizeIn < 23.0);   // the 22" kicks only
     for (auto& r : kitTuneRows)
-        r->setVisible (tuneP);
-    resetDrumButton->setVisible (tuneP);
-    resetAllButton->setVisible (tuneP);
+        r->setVisible (rowsP);
+    resetDrumButton->setVisible (rowsP);
+    resetAllButton->setVisible (rowsP);
     if (repaintAll)
         repaint();
+}
+
+int Content::headPressForTest (bool atHandle) const
+{
+    return headControl->dragAt (atHandle ? headControl->handlePoint() : headControl->dotPoint()) == HeadControl::Drag::variation ? 1 : 0;
 }
 
 juce::Component* Content::velocityMapWindowForTest() const
@@ -2700,6 +3030,12 @@ juce::Component* Content::velocityMapWindowForTest() const
 void Content::showVelocityMapHitForTest (int velocityIn, float played, float rpos, bool hasPosition, double ageSeconds)
 {
     velMapWindow->showHit (velocityIn, played, rpos, hasPosition, ageSeconds);
+}
+
+void Content::setLugsOpen (bool open)
+{
+    lugsOpen = open && page == tuningPage && processor.lugCount (drum) > 0;
+    showPage (page);
 }
 
 void Content::setVelocityMapOpen (bool open)
@@ -2819,13 +3155,17 @@ void Content::placeHeadControl()
             if (juce::String (knobSpecs[i].suffix) == sfx) return knobs[i].get();
         return nullptr;
     };
-    headControl->setDrum (look.lugs, kick, look.diameter, knobFor (kick ? "beater_height" : "strike_pos"), kick ? nullptr : knobFor ("hit_variation"));
+    headControl->setDrum (drum, shownWoodHoops[(size_t) drum], shownCalf[(size_t) drum], look.lugs, kick, look.diameter, knobFor (kick ? "beater_height" : "strike_pos"), kick ? nullptr : knobFor ("hit_variation"));
     headControl->setBounds (HeadControl::boundsFor (kick ? juce::Point<float> (787.0f, 872.0f) : juce::Point<float> (787.0f, 815.0f)));
 }
 
 void Content::attachDrum()
 {
     velMapWindow->setDrum (drum);
+    if (lugsOpen && processor.lugCount (drum) > 0)
+        lugsPage->setDrum (drum);
+    else if (lugsOpen)
+        setLugsOpen (false);
     placeHeadControl();
     for (size_t i = 0; i < knobs.size(); ++i)
     {
@@ -3229,6 +3569,7 @@ void Content::refresh()
         drumView->setWoodHoops (wood);
         kitView->setWoodHoops (wood);
         smallView->setWoodHoops (wood);
+        placeHeadControl();
     }
     // HEADS and BEATER: calftone heads and the felt beater drawn on every page
     std::array<bool, kMaxDrums> calf {}, felt {};
@@ -3247,6 +3588,27 @@ void Content::refresh()
         drumView->setHeads (calf, felt);
         kitView->setHeads (calf, felt);
         smallView->setHeads (calf, felt);
+        placeHeadControl();
+    }
+    // the toms' lug turns (the LUGS page's and LUG DETUNE's): their head grids tinted on every page (Kris, 2026-12-25,
+    // mockup LUGTINT B)
+    {
+        std::array<wire::LugTurns, kMaxDrums> turns {};
+        for (size_t d = 0; d < (size_t) kMaxDrums; ++d)
+            if (processor.drumActive ((int) d))
+                turns[d].n = processor.lugTurnsShown ((int) d, turns[d].t.data());
+        bool same = true;
+        for (size_t d = 0; d < turns.size() && same; ++d)
+            same = wire::sameTurns (turns[d], shownLugTurns[d]);
+        if (! same)
+        {
+            shownLugTurns = turns;
+            drumView->setLugTurns (turns);
+            kitView->setLugTurns (turns);
+            smallView->setLugTurns (turns);
+        }
+        if (drum >= 0 && drum < kMaxDrums)
+            headControl->setLugTurns (shownLugTurns[(size_t) drum]);
     }
     {
         // the bass drums' Beater Height: the KIT page's pedals follow it
@@ -4215,6 +4577,8 @@ void Content::paintOverChildren (juce::Graphics& g)
 
 void Content::paintTuningPage (juce::Graphics& g)
 {
+    if (lugsOpen)
+        return;   // the LUGS page draws its own bar in the rows' place
     // the section bands, their titles only (Kris, 2026-11-28: no "affects ..." notes)
     const auto band = [this, &g] (int y, const juce::String& title) {
         g.setColour (palette::popup);

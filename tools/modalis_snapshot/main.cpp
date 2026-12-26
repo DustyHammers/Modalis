@@ -73,6 +73,7 @@
 // The plugin is built without JUCE's splash logo (JUCE_DISPLAY_SPLASH_SCREEN=0).
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
+#include "ui/FaceOn.h"
 #include "CymbalView.h" // Cymbalis's (shared/cymbal_ui)
 #include "CymbalSpec.h" // Cymbalis's (shared/cymbal)
 
@@ -162,6 +163,98 @@ int main (int argc, char** argv)
     auto timing = [] (const char* what, tympanis::ui::WireView* v) {
         std::printf ("  %s: still %.1f ms, moving frame %.1f ms\n", what, v->lastStillMs(), v->lastFrameMs());
     };
+
+    // The heads' grid (HeadGrid.h): the drum heads on every page, heads-*.png
+    if (argc > 2 && juce::String (argv[2]) == "heads")
+    {
+        bool failed = false;
+        for (const char* key : { "tom3", "kick1", "octo1", "snare1" })
+        {
+            { auto e = open (Content::drumPage, drumOf (key)); save (*e, dir.getChildFile (juce::String ("heads-drum-") + key + ".png")); }
+        }
+        { auto e = open (Content::tuningPage, drumOf ("snare1")); save (*e, dir.getChildFile ("heads-tuning-snare1.png")); }
+        { auto e = open (Content::tuningPage, drumOf ("tom3")); save (*e, dir.getChildFile ("tuning-tom3.png")); }
+        // the LUGS page (docs/LUGS.md), Tom 3's 5 o'clock lug 2 turns down and its 11 o'clock 1 up
+        {
+            for (const auto& [id, v] : { std::pair<const char*, float> { "tom3_lug_top_3", -2.0f }, { "tom3_lug_top_6", 1.0f } })
+                if (auto* prm = processor.parameter (id)) prm->setValueNotifyingHost (prm->convertTo0to1 (v));
+            processor.solveLugsNow();
+            auto e = open (Content::tuningPage, drumOf ("tom3"));
+            {   // a click on LUGS  > reaches the button (not the LUG DETUNE row under it)
+                const auto* hit = e->content().getComponentAt (juce::Point<int> (1450, 224));
+                const bool ok = hit != nullptr && hit->getBounds() == juce::Rectangle<int> (1410, 212, 80, 25);
+                std::cout << "LUGS button takes its click: " << (ok ? "yes" : "NO") << "\n";
+                if (! ok) failed = true;
+            }
+            e->content().setLugsOpenForTest (true);
+            {   // the open page takes the clicks on its drum, a lug's number, EVEN, the tabs and the X
+                auto& c = e->content();
+                const juce::Point<int> pts[] = { { 970, 528 }, { 970, 528 - 334 }, { 1390, 117 }, { 560, 160 }, { 1461, 117 } };
+                for (const auto pt : pts)
+                {
+                    const auto* hit = c.getComponentAt (pt);
+                    while (hit != nullptr && hit->getParentComponent() != &c)
+                        hit = hit->getParentComponent();
+                    const bool ok = hit != nullptr && hit->getBounds() == juce::Rectangle<int> (440, 100, 1060, 840);
+                    std::cout << "LUGS page takes its click at " << pt.x << ", " << pt.y << ": " << (ok ? "yes" : "NO") << "\n";
+                    if (! ok) failed = true;
+                }
+            }
+            save (*e, dir.getChildFile ("heads-lugs-page.png"));
+            save2x (*e, dir.getChildFile ("heads-lugs-page-2x.png"));
+            e->content().setLugsOpenForTest (false);
+            for (const char* id : { "tom3_lug_top_3", "tom3_lug_top_6" })
+                if (auto* prm = processor.parameter (id)) prm->setValueNotifyingHost (prm->getDefaultValue());
+            processor.solveLugsNow();
+        }
+        // Tom 3 straight on for the LUGS mockups (head radius 150 and 250), its light as alpha
+        for (const int radius : { 150, 250 })
+        {
+            const double t0 = juce::Time::getMillisecondCounterHiRes();
+            const auto f = tympanis::ui::drawFaceOn (drumOf ("tom3"), (float) radius, 1.0f, false, false);
+            std::printf ("  Tom 3 straight on, head radius %d: drawn in %.1f ms\n", radius, juce::Time::getMillisecondCounterHiRes() - t0);
+            const auto name = "faceon-tom3-" + juce::String (radius) + ".png";
+            juce::FileOutputStream os (dir.getChildFile (name));
+            os.setPosition (0); os.truncate();
+            juce::PNGImageFormat().writeImageToStream (f.image, os);
+            std::printf ("%s at %.1f, %.1f (%.0f x %.0f) about the head's centre\n", name.toRawUTF8(), f.area.getX(), f.area.getY(), f.area.getWidth(), f.area.getHeight());
+        }
+        // STRIKE POSITION's two handles close together (Kris, 2026-12-25): Hit Variation's at 9 o'clock, a press on each takes it
+        {
+            auto set = [&processor] (const char* id, float v) { if (auto* prm = processor.parameter (id)) prm->setValueNotifyingHost (prm->convertTo0to1 (v)); };
+            for (const auto& sv : { std::pair<float, float> { 0.3f, 0.1f }, std::pair<float, float> { 0.0f, 0.05f }, std::pair<float, float> { 0.6f, 0.6f } })
+            {
+                set ("tom3_strike_pos", sv.first); set ("tom3_hit_variation", sv.second);
+                auto e = open (Content::drumPage, drumOf ("tom3"));
+                const bool dotOk = e->content().headPressForTest (false) == 0;
+                const bool handleOk = e->content().headPressForTest (true) == 1;
+                std::cout << "STRIKE POSITION " << sv.first << ", HIT VARIATION " << sv.second << ": dot takes its press " << (dotOk ? "yes" : "NO")
+                          << ", handle takes its press " << (handleOk ? "yes" : "NO") << "\n";
+                if (! dotOk || ! handleOk) failed = true;
+                save2x (*e, dir.getChildFile ("heads-strike-" + juce::String (juce::roundToInt (sv.first * 100)) + "-" + juce::String (juce::roundToInt (sv.second * 100)) + "-2x.png"));
+            }
+            set ("tom3_strike_pos", processor.parameter ("tom3_strike_pos")->convertFrom0to1 (processor.parameter ("tom3_strike_pos")->getDefaultValue()));
+            set ("tom3_hit_variation", processor.parameter ("tom3_hit_variation")->convertFrom0to1 (processor.parameter ("tom3_hit_variation")->getDefaultValue()));
+        }
+        // the lugs' tint (mockup LUGTINT B): Tom 3 as the LUGS page's shot on the DRUM page, every tom at LUG DETUNE 1 on the KIT page
+        {
+            auto set = [&processor] (const char* id, float v) { if (auto* prm = processor.parameter (id)) prm->setValueNotifyingHost (prm->convertTo0to1 (v)); };
+            set ("tom3_lug_top_3", -2.0f); set ("tom3_lug_top_6", 1.0f);
+            { auto e = open (Content::drumPage, drumOf ("tom3")); save (*e, dir.getChildFile ("heads-lugtint-drum.png")); save2x (*e, dir.getChildFile ("heads-lugtint-drum-2x.png")); }
+            { auto e = open (Content::tuningPage, drumOf ("tom3")); save (*e, dir.getChildFile ("heads-lugtint-tuning.png")); }
+            set ("tom3_lug_top_3", 0.0f); set ("tom3_lug_top_6", 0.0f);
+            for (const char* id : { "tom1_lug_detune", "tom2_lug_detune", "tom3_lug_detune", "tom4_lug_detune", "tom5_lug_detune", "tom6_lug_detune" }) set (id, 1.0f);
+            { auto e = open (Content::kitPage, drumOf ("tom3")); save (*e, dir.getChildFile ("heads-lugtint-kit.png")); save2x (*e, dir.getChildFile ("heads-lugtint-kit-2x.png")); }
+            for (const char* id : { "tom1_lug_detune", "tom2_lug_detune", "tom3_lug_detune", "tom4_lug_detune", "tom5_lug_detune", "tom6_lug_detune" }) set (id, 0.0f);
+            processor.solveLugsNow();
+        }
+        { auto e = open (Content::kitPage, drumOf ("tom3")); save (*e, dir.getChildFile ("heads-kit-1536.png")); save2x (*e, dir.getChildFile ("heads-kit-1536-2x.png")); }
+        { auto e = open (Content::kitPage, drumOf ("tom3"), 1104); save (*e, dir.getChildFile ("heads-kit-1104.png")); }
+        const int d = processor.addDrum ("kick3");
+        { auto e = open (Content::drumPage, d); save (*e, dir.getChildFile ("heads-drum-kick3.png")); }
+        processor.removeDrum (d);
+        return failed ? 1 : 0;
+    }
 
     // The roto-toms (Kris, 2026-12-11, mockup RT_B): added to the kit, on the DRUM, TUNING, KIT and SETTINGS pages
     // The pedals close up (Kris, 2026-12-15: the bass drum pedal's direct drive and the hi-hat's remote cable pedal):
