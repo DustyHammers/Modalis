@@ -235,21 +235,48 @@ def bake_drum(key, model, path=None):
     # plugin's Beater Height (Kris, 2026-11-29): the prototype keeps their beater where it was
     # sampled (_strike_gain returns 1), so their grid is _strike_gain's as for the other drums, the
     # kick flag lifted while it is made; at r0 it is 1 (the prototype's and the port check's strike).
-    gain_grid = {}
-    kick = d.is_kick
-    d.is_kick = False
-    for art in arts:
-        if art == 'side': continue
-        d._use_art(art)
-        rows = []
-        for i in range(GRID_N):
-            d.strike_pos = i / 100
-            g = d._strike_gain()
-            rows.append(fl(np.broadcast_to(np.asarray(g, float), (K,))))
-        gain_grid[art] = rows
-    d.is_kick = kick
-    d.strike_pos = d.r0
-    d._use_art('head')
+    def strike_grids(dd, KK):
+        out = {}
+        kick = dd.is_kick
+        dd.is_kick = False
+        for art in arts:
+            if art == 'side': continue
+            dd._use_art(art)
+            rows = []
+            for i in range(GRID_N):
+                dd.strike_pos = i / 100
+                g = dd._strike_gain()
+                rows.append(fl(np.broadcast_to(np.asarray(g, float), (KK,))))
+            out[art] = rows
+        dd.is_kick = kick
+        dd.strike_pos = dd.r0
+        dd._use_art('head')
+        return out
+    gain_grid = strike_grids(d, K)
+    if seed:
+        # a shared-bank model (the main Snare's, 2026-12-25): its own tones' strike gains as its source model gives them,
+        # so a hit off r0 (Hit Variation, Strike Position) plays as on the source to the last bit: _strike_gain's energy
+        # sums run over the slot list, and the shared list's extra slots (silent in this model) change their rounding
+        # (1-3 ulp; one sample in 96000 off by 1 float ulp, Snare head at velocity 100). Each source slot is found by its
+        # values (every articulation's layers alike); the extra slots keep the shared model's own strike gains.
+        src = json.load(open(model_file(key, seed)))
+        sarts = src.get('articulations') or {'head': {'layers': src['layers']}}
+        def slot_key(aa, k):
+            return tuple((a, li, L['freq'][k], L['decay'][k], L['amp'][k], L['phase'][k])
+                         for a in sorted(aa) for li, L in enumerate(aa[a]['layers']))
+        own = {}
+        for k in range(K): own.setdefault(slot_key(arts, k), []).append(k)
+        K0 = len(sarts['head']['layers'][0]['freq'])
+        where = [own.get(slot_key(sarts, k), [None]) for k in range(K0)]
+        if sorted(sarts) == sorted(arts) and all(len(w) == 1 and w[0] is not None for w in where):
+            ds = E.ModalDrum(model_file(key, seed), restrike_damp=True, variation=False)
+            src_grid = strike_grids(ds, K0)
+            for art in gain_grid:
+                for i in range(GRID_N):
+                    row = list(gain_grid[art][i])
+                    for k0, (k,) in enumerate(where): row[k] = src_grid[art][i][k0]
+                    gain_grid[art][i] = row
+        # else (the wire target, SNRE_995: its seed SNRE_992 was refitted onto the shared tones, not copied): its own grids
     cache = {}
     shape_grid = [fl(shape2_fast(d, i / 100, cache)) for i in range(GRID_N)]
     for r in (0.05, 0.35, 0.55, 0.9):        # the radii the engine actually uses: must equal the prototype's
