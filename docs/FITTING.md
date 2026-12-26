@@ -70,6 +70,7 @@ The plugin plays some models differently from the files: the piccolo's glide off
 4. `roto/refine.py`: per-1/3-octave band match through the engine over 0–600 ms.
 5. **Ring C** (Kris): the head slots' decay rates ÷1.6, every layer, head and rim. This was applied inline, with no script kept. The fitted versions before it were kept as `*_ringA.json`.
 6. **Version D** (Kris, 2026-12-19: "a little more glide and a more pure pitch"; renders `RotoTom_*in_A-current_B-glide2x_C-onepitch_D-overtones-6dB`, D chosen): `roto_one_pitch.py`, run once on the three models (every layer, head and rim): the glide x2; the modes within +-6 % of the main note (+-14 % on the 12") at the strongest one's frequency and phase, their levels scaled to keep the cluster's energy (it beat, and the 12"'s tail slid to a lower mode); every mode above 1.3 x the main note -6 dB. The bakes then remade with `tools/bake_kit.py`; through the plugin within -48 to -60 dB of the renders heard.
+7. **Faux stereo** (Kris, 2026-12-26), as the octobans': `tools/fit/copper/faux_stereo.py 343.33 11 <950> <out>`, `... 244.25 12 <951> ...`, `... 187.30 13 <952> ...` (each drum's main note from its bake, a seed each).
 
 ## The copper snare (`SNRE_960_Copper14x7`, `_off`), round 7e (v3e)
 

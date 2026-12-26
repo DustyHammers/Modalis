@@ -4405,9 +4405,10 @@ int runChecks()
         ref.set("snare_buzz", 0.0f);
         const auto y0 = ref.play({ { 10, note, 127 } }, 22050, 256);
         const double p0 = peak(y0);
-        // centred, a mono drum is the same on both sides: a roto-tom added to the kit (the Snare, the kicks, the toms and the
-        // gong drum are stereo since 2026-12-20 / 22, the Popcorn Snare and the piccolo faux stereo since 2026-12-23; until
-        // then this was the Popcorn Snare)
+        // centred, a drum keeps its own image, each side at 0 dB: a roto-tom added to the kit, centred and at half pan
+        // either way, where the near side gets sqrt(2 / (1 + r^2)), r = 10^(-4 x 0.5 / 20) (Kit::setDrumImage), and
+        // nothing else. (Until 2026-12-26 a mono drum, the same on both sides at the centre: the roto-toms are faux
+        // stereo since then, as every drum, so there is no mono drum left; before them the Popcorn Snare.)
         auto monoHost = [](Host& hm) {
             const int dr = hm.p->addDrum("roto10");
             int nn = -1;
@@ -4419,23 +4420,30 @@ int runChecks()
                     if (hm.p->rows()[rr].drum == dr && hm.p->rows()[rr].art == tympanis::Art::Head) { hm.p->setRowNote((int) rr, 65); nn = 65; }
             return std::make_pair(nn, juce::String(hm.p->drumInfo(dr).key));
         };
+        std::vector<float> centreL, centreR;
         {
             Host refM(44100, 256);
             refM.set("snare_buzz", 0.0f);
             const int monoNote = monoHost(refM).first;
-            const auto yM = refM.play({ { 10, monoNote, 127 } }, 22050, 256);
-            const double pM = peak(yM);
-            double dmax = 0;
-            for (size_t i = 0; i < yM.size(); ++i) dmax = std::max(dmax, (double) std::abs(yM[i] - refM.lastRight[i]));
-            Host all(44100, 256);
-            all.set("snare_buzz", 0.0f);
-            for (const auto& dp : kDefaultPans) all.set((juce::String(dp.drum) + "_pan").toRawUTF8(), 0.0f);
-            const auto ya = all.play({ { 10, monoHost(all).first, 127 } }, 22050, 256);
-            double damax = 0;
-            for (size_t i = 0; i < ya.size(); ++i) damax = std::max(damax, (double) std::abs(ya[i] - all.lastRight[i]));
-            check(pM > 0.01 && std::abs(peak(yM) - peak(refM.lastRight)) < 1e-6 * pM,
-                  "centre pan: left = right, a mono drum (peaks " + juce::String(peak(yM), 9) + " / " + juce::String(peak(refM.lastRight), 9)
-                      + ", max |L-R| " + juce::String(dmax, 12) + "; every drum centred: max |L-R| " + juce::String(damax, 12) + ")");
+            centreL = refM.play({ { 10, monoNote, 127 } }, 22050, 256);
+            centreR = refM.lastRight;
+            const double pM = std::max(peak(centreL), peak(centreR));
+            const double r = std::pow(10.0, -4.0 * 0.5 / 20.0), k = std::sqrt(2.0 / (1.0 + r * r));
+            double dnear = 0;
+            for (const float pan : { -0.5f, 0.5f })
+            {
+                Host hp(44100, 256);
+                hp.set("snare_buzz", 0.0f);
+                const auto mh = monoHost(hp);
+                hp.set((mh.second + "_pan").toRawUTF8(), pan);
+                const auto yl = hp.play({ { 10, mh.first, 127 } }, 22050, 256);
+                const auto& nearY = pan < 0 ? yl : hp.lastRight;
+                const auto& own = pan < 0 ? centreL : centreR;
+                for (size_t i = 0; i < own.size() && i < nearY.size(); ++i) dnear = std::max(dnear, std::abs((double) nearY[i] - k * own[i]));
+            }
+            check(pM > 0.01 && dnear < 1e-5 * pM,
+                  "centre pan: a drum's own image, each side at 0 dB (half pan's near side the centre's x " + juce::String(k, 4)
+                      + ", max difference " + juce::String(dnear / pM, 9) + " of the peak)");
         }
         Host off(44100, 256);
         off.set("snare1_level", -60.0f);
@@ -4485,8 +4493,9 @@ int runChecks()
             tiny.set((mh.second + "_pan").toRawUTF8(), 1e-6f);
             const auto yt = tiny.play({ { 10, mh.first, 127 } }, 22050, 256);
             double dt = 0;
-            for (size_t i = 0; i < yt.size(); ++i) dt = std::max(dt, (double) std::abs(yt[i] - tiny.lastRight[i]));
-            check(dt == 0.0, "a pan of 1e-6 is the centre: left = right (max |L-R| " + juce::String(dt, 12) + ")");
+            for (size_t i = 0; i < yt.size() && i < centreL.size(); ++i)
+                dt = std::max({ dt, (double) std::abs(yt[i] - centreL[i]), (double) std::abs(tiny.lastRight[i] - centreR[i]) });
+            check(dt == 0.0 && yt.size() == centreL.size(), "a pan of 1e-6 is the centre: the same bits as centred (max difference " + juce::String(dt, 12) + ")");
         }
         Host vol(44100, 256);
         vol.set("main_volume", -6.0f);
