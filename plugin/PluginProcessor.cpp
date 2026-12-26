@@ -1040,9 +1040,9 @@ void TympanisProcessor::configureKit(Kit& kk)
         // 1.808 -> 2.26 s, 1.68 -> 2.10 s. Faux stereo: the copper's R noise partly L's, as the Snare's (kSnareShare*)
         // the piccolo and the Popcorn Snare in faux stereo (Kris, 2026-12-23): their R noise partly L's, as the Snare's;
         // the four octobans too (faux stereo the same day)
-        // Kick 1 and Kick 2, main's SP kicks in faux stereo (Kris, 2026-12-24), the same
+        // Kick 1 and Kick 2, main's SP kicks in faux stereo (Kris, 2026-12-24), the same; the roto-toms too (faux stereo, 2026-12-26)
         if (typeKey(info) == "snarepic" || typeKey(info) == "snare4" || typeKey(info).substr(0, 4) == "octo"
-            || typeKey(info) == "kick1" || typeKey(info) == "kick2")
+            || typeKey(info) == "kick1" || typeKey(info) == "kick2" || typeKey(info).substr(0, 4) == "roto")
             for (const int e : { info.engine, info.engineOff })
                 if (e >= 0) kk.drum(e).setNoiseShare(kSnareShareRho0, kSnareShareRho1, kSnareShareTau, kSnareShareRhoB);
         if (typeKey(info) == "snarecu")

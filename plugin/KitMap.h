@@ -348,10 +348,11 @@ constexpr std::array<RowTrim, 17> kRowTrims { {
     // the roto-toms (2026-12-11; worst of 32 hits at 127, pan centre): the 8" -2.5 dBFS, its rim shot -1.0;
     // the 10" and 12" rim shots +2.6 and +2.2 (their heads -3.4 and -3.4: no trim)
     { "roto8", -0.5 },
-    { "roto8_rim", -2.5 },
+    { "roto8_rim", -4.5 },  // -2.5 until the rim shots' crack, version I (2026-12-26: -1.3 dBFS with -2.5)
     { "roto10_rim", -6.0 },
-    { "roto12_rim", -5.5 },
-    { "roto12", -1.5 },     // its head -1.3 dBFS with version D (2026-12-19: the main note one pitch), -2.8 with the trim
+    { "roto12_rim", -7.5 }, // -5.5 until the rim shots' metal crack (2026-12-26: -1.3 dBFS with -5.5, -3.3 at 44.1 kHz with -7.5)
+    { "roto12", -2.0 },     // its head -1.3 dBFS with version D (2026-12-19: the main note one pitch), -2.8 with -1.5; in faux
+                            // stereo (2026-12-26) its louder ear -2.5 at 44.1 kHz and 48 kHz with -1.5, so -2.0
     // the copper snare's rim shot (2026-12-12): at Tune +4 -1.6 dBFS (worst of 4 hits at 127; at Tune 0 and -4, and its
     // head and cross stick, under -3)
     { "snarecu_rim", -2.0 },
