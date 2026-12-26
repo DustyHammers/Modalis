@@ -11,12 +11,17 @@ triple-flange hoop taken as thinner and softer than the copper's solid 1/2" band
 stick's contact 1.2 x longer (a half-sine contact's spectrum, 0.15 ms -> 0.18 ms), the crack -6 dB. Kris chose F from
 B (the copper's crack as it is), C (+6 dB), D, E (-3 dB, s 1.2 and 1.4) and F, then G over F: "rim sound seems louder at
 lower velocities and then harder to hear at higher velocities and I think it should be the opposite".
+Then each drum's crack by CRACK_DB (Kris, 2026-12-26, version I: "im only really hearing the rim click tone on the largest
+roto-tom"): set against each drum's own partials, the 10"'s crack came out of the plugin about 8 dB under the 12"'s and
+the 8"'s 2 dB under, and the smaller drums' own top covers it more; I sets each as easy to hear as the 12"'s against its
+own ring in 2-16 kHz (H, the same crack out of the plugin, 8" +2.1 / 10" +8.2 dB, was not taken).
 Run once, on the faux stereo models (2026-12-26), from the repo root: python3 tools/fit/roto_rim.py IN_DIR OUT_DIR
 (IN_DIR resources/models as they were then; OUT_DIR then copied over them). Then tools/bake_kit.py."""
 import sys, os, json, copy, tempfile, numpy as np
 ROOT=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); sys.path.insert(0, ROOT+'/prototype'); import engine as E
 IN, OUT = sys.argv[1], sys.argv[2]
 SR=E.SR; W=int(0.02*SR); SH=1.2; DB=-6.0; TC=0.15e-3; VR=24.0
+CRACK_DB={'TOM_950_Roto_8tom': 5.0, 'TOM_951_Roto_10tom': 6.2, 'TOM_952_Roto_12tom': 0.0}
 Ef=lambda f,t: 1/np.sqrt(1+(2*np.asarray(f,float)*t)**4)
 BC=[180*2**((k+0.5)/3) for k in range(24) if 180*2**(k/3)<19000]
 cu=json.load(open(ROOT+'/resources/models/SNRE_960_Copper14x7_off.json')); C0=cu['articulations']['rim']['layers'][0]
@@ -54,7 +59,7 @@ for name in ('TOM_950_Roto_8tom','TOM_951_Roto_10tom','TOM_952_Roto_12tom'):
         L['freq'],L['decay'],L['amp'],L['phase'],L['transient']=list(f),list(d),list(a),list(ph),t
         if j==0:   # the hardest layer: the crack at the copper's balance, then DB (F)
             eo,ec=parts(m,'rim',0,NR,mask); s0=np.sqrt(q0*eo/ec)*10**(DB/20)
-        k=s0*low(L)/w0
+        k=s0*low(L)/w0*10**(CRACK_DB[name]/20)
         a=np.array(L['amp']); a[S]*=k; L['amp']=list(a)
         t['modes']=[[x[0],x[1],x[2]*k,x[3]] for x in t['modes']]; t['pulses']=[[p[0],p[1],p[2]*k] for p in t['pulses']]; t['burst']=[[b[0]*k,b[1],b[2]] for b in t['burst']]
         if 'transient_r' in L: L['transient_r']=copy.deepcopy(t)
@@ -62,5 +67,5 @@ for name in ('TOM_950_Roto_8tom','TOM_951_Roto_10tom','TOM_952_Roto_12tom'):
     for L in A['head']['layers']:
         f=np.array(L['freq']); d=np.array(L['decay']); f[S]=fh; d[S]=dh; L['freq'],L['decay']=list(f),list(d)
         if 'glide_w' in L: gw=np.array(L['glide_w']); gw[S]=0.0; L['glide_w']=list(gw)
-    m['fix']=m.get('fix','')+' + rim shot crack and hoop ring from the copper\'s stick-on-steel rim shot, the hoop thinner (s 1.2), -6 dB, softer layers by the Hertz contact (tools/fit/roto_rim.py, 2026-12-26)'
+    m['fix']=m.get('fix','')+' + rim shot crack and hoop ring from the copper\'s stick-on-steel rim shot, the hoop thinner (s 1.2), -6 dB, softer layers by the Hertz contact, the crack %+.1f dB (tools/fit/roto_rim.py, 2026-12-26)'%CRACK_DB[name]
     json.dump(m,open(os.path.join(OUT,name+'.json'),'w'))
