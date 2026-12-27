@@ -13,6 +13,7 @@
 
 #include "KitMap.h"
 #include "SlotTable.h" // Cymbalis's presets and rows (third_party/cymbalis/shared/cymbal)
+#include "Jingles.h"   // Cymbalis's jingle rings: which presets' parts carry one (third_party/cymbalis/shared/cymbal)
 
 #include <array>
 #include <string_view>
@@ -42,9 +43,9 @@ struct KitCymbalInfo
 // default kit (Kris, 2026-12-14).
 // The three SPLASHES (Cymbalis #118: 10", 8", 6") and 18" CHINA LOW (Cymbalis #119), 2026-12-16: the thirteenth to the
 // sixteenth, not in the default kit. 18" THIN DARK CRASH (Cymbalis #120), 2026-12-17: the seventeenth, a crash, not in
-// the default kit.
-static_assert(cymbalis::kNumPresets == 17, "the default kit: Cymbalis's first nine presets; PRIMAL STACK, the two CHIME STACKS, "
-                                           "the three SPLASHES, 18\" CHINA LOW and 18\" THIN DARK CRASH after");
+// the default kit. 20" HEAVY EARTH RIDE (Cymbalis #136), 15" RAVEN HIHATS (#132, #139) and 14" THIN DARK HI HATS (#139),
+// with the pin move to Cymbalis 438003d (2026-12-26): presets of the kit builder, not in the default kit (Kris).
+static_assert(cymbalis::kNumPresets == 20, "Cymbalis's 20 presets: the default kit names its nine by id");
 // Only what is seen plays (Kris, 2026-12-14): kit cymbals 3, 4 and 5 have no place on the KIT page in the default
 // kit, so they are off; each keeps its preset and its notes, which + ADD gives back when that preset is added.
 constexpr std::array<KitCymbalInfo, kNumKitCymbals> kKitCymbals { {
@@ -95,9 +96,16 @@ inline int kitCymbalDefaultNote (int kitCymbal, int preset, int row) noexcept
     return 78 + 5 * kitCymbal + row;
 }
 
-// The hi-hat pedal's CC (exactly as Cymbalis: the mod wheel by default, any CC can be chosen,
-// read on every channel), one per kit cymbal (its note map's); session state.
+// The hi-hat pedal's CC (exactly as Cymbalis: CC 4 by default since Cymbalis #135, the mod wheel before; any CC can be
+// chosen, read on every channel), one per kit cymbal (its note map's); session state. The CHOKE's on CC 1 (Cymbalis's
+// kDefaultChokeCc). A session or map file from before that stored the pedal on CC 1 opens it on 4 (Kris, 2026-12-26:
+// "HiHats will be on 4 in Modalis"), so the pedal and the CHOKE never share CC 1 (kitCymbalPedalCcFrom).
 constexpr int kDefaultPedalCc = cymbalis::kDefaultPedalCc;
+constexpr int kDefaultChokeCc = cymbalis::kDefaultChokeCc;
+constexpr int kitCymbalPedalCcFrom(int stored, int choke) noexcept
+{
+    return stored == 1 && choke == 1 ? kDefaultPedalCc : stored;
+}
 
 // A preset's index in cymbalis::kPresets by its id, or -1 (nullptr or not a preset).
 inline int cymbalPresetIndex(const char* id)
@@ -160,12 +168,15 @@ constexpr std::array<PresetTypeLine, cymbalis::kNumPresets> kPresetTypes { {
     { "nova_ride", CymbalType::ride },          // 20" MEDIUM NOVA RIDE
     { "stine_flat_ride", CymbalType::ride },    // 20" THIN FLAT RIDE
     { "hammered_thin_ride", CymbalType::ride }, // 20" PAPER-THIN RIDE
+    { "heavy_earth_ride", CymbalType::ride },   // 20" HEAVY EARTH RIDE
     { "swish", CymbalType::china },             // 22" SWISH (a china, Kris 2026-12-16)
     { "raven", CymbalType::ride },              // 22" RAVEN MEDIUM-THIN RIDE
     { "paperthin", CymbalType::ride },          // 24" EXTRA PAPER-THIN RIDE
     { "azcrash", CymbalType::crash },           // 16" THIN CRASH
     { "crash18", CymbalType::crash },           // 18" MEDIUM-THIN CRASH
     { "hihat", CymbalType::hiHats },            // 14" HI HATS
+    { "raven_hihats_15", CymbalType::hiHats },  // 15" RAVEN HIHATS
+    { "thin_dark_hihats_14", CymbalType::hiHats }, // 14" THIN DARK HI HATS
     { "primal_stack", CymbalType::multi },      // 20" 13" 9" PRIMAL STACK (a china, hats and a chime on one stand)
     { "chime_stack_9_6", CymbalType::multi },   // 9" 6" CHIME STACK (two chimes, bell to bell)
     { "chime_stack_10_7", CymbalType::multi },  // 10" 7" CHIME STACK

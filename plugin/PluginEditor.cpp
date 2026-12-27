@@ -64,7 +64,14 @@ const juce::Rectangle<int> kSelectedArea (700, 96, 836, 76);
 // The CYMBAL tab (Kris, 2026-12-09, mockups Modalis_CYMBAL_nova, _nova_dropdown, _hihat): Cymbalis's
 // cymbal page's groups at Cymbalis's places, the hi-hat's pedal 8 units lower than Cymbalis's (48,594),
 // clear of VELOCITY MAP  >; under the CYMBAL box the preset's spec rows, as Cymbalis (paintCymbalPage)
-const juce::Rectangle<int> kCymbalPedalArea (48, 602, 228, 146);
+// the shared page's remote pedal (Cymbalis #140: Modalis's KIT page pedal, 324 x 125) where Kris approved it (mockup B,
+// 2026-12-25): its ink's left edge on x 36 with the left column, centred at rest between VELOCITY MAP's bottom (532) and
+// the logo's ink top (935); (48, 602, 228, 146) until the pin move to Cymbalis 438003d
+const juce::Rectangle<int> kCymbalPedalArea (34, 661, 324, 125);
+// the SIZZLE and JINGLES panels (Cymbalis #134, 312 x 310; on the rides with a sizzle chain, on PRIMAL STACK): in the left
+// column as Cymbalis places them in its own (15 left of the pedal's place, its top 22 under VELOCITY MAP; Cymbalis's
+// (44, 584) with its column's ink on x 61 and VELOCITY MAP's bottom at 562); no preset shows a panel and the pedal
+const juce::Rectangle<int> kCymbalPanelArea (19, 554, 312, 310);
 constexpr float kChannelLabelRight = 1384.0f;
 constexpr float kTabTop = 208.0f,   // 258 until 2026-11-27 (Kris: the header higher, a little tighter)
                 kTabLeft = 36.0f, kTabGap = 30.0f, kTabSpacing = 3.3f;
@@ -2821,6 +2828,10 @@ Content::Content (TympanisProcessor& p)
         addChildComponent (cp.rows());
         cp.pedal().setBounds (kCymbalPedalArea);
         addChildComponent (cp.pedal());
+        cp.jingles().setBounds (kCymbalPanelArea);
+        addChildComponent (cp.jingles());
+        cp.sizzle().setBounds (kCymbalPanelArea);
+        addChildComponent (cp.sizzle());
     }
     // the CYMBAL box in the DRUM box's place, VELOCITY MAP  > in TUNING  >'s: it opens Cymbalis's VELOCITY MAP window for
     // the selected kit cymbal's preset over the cymbal, as Cymbalis's button does (Cymbalis #123; Kris, 2026-12-17)
@@ -3497,8 +3508,22 @@ void Content::refresh()
         kitView->setKitCymbals (presets);
         if (page == kitPage)
             for (int c = 0; c < kNumKitCymbals; ++c)
-                if (const int p = presets[(size_t) c]; p >= 0 && cymbalis::kPresets[(size_t) p].pedal)
+            {
+                const int p = presets[(size_t) c];
+                if (p >= 0 && cymbalis::kPresets[(size_t) p].pedal)
                     kitView->setCymbalOpening (c, processor.getKitCymbalPedalOpenness (c));
+                // the jingle rings (PRIMAL STACK's), each switched and shaking as the kit cymbal's instrument has them
+                std::array<bool, wire::KitCymbalWire::kJingleRings> on {};
+                std::array<float, wire::KitCymbalWire::kJingleRings * wire::KitCymbalWire::kJinglePairs> shakes {};
+                if (p >= 0 && processor.kitCymbalPresetHasJingles (c, p))
+                    for (int r = 0; r < wire::KitCymbalWire::kJingleRings && r < cymbalis::jingleRingCount (p); ++r)
+                    {
+                        on[(size_t) r] = processor.getKitCymbalJinglesOn (c, p, r);
+                        for (int q = 0; on[(size_t) r] && q < wire::KitCymbalWire::kJinglePairs; ++q)
+                            shakes[(size_t) (r * wire::KitCymbalWire::kJinglePairs + q)] = processor.getKitCymbalJingleShake (c, r, q);
+                    }
+                kitView->setCymbalJingles (c, on.data(), shakes.data());
+            }
         if (kitShownCymbal >= 0)
         {
             if (presets[(size_t) kitShownCymbal] < 0)
@@ -3682,7 +3707,8 @@ void Content::refresh()
         for (size_t i = 0; i < gridCymBoxes.size(); ++i)
         {
             const auto [k, s] = gridCymCells[i];
-            if (const int n = s < 0 ? processor.getKitCymbalPedalCc (k) : processor.getKitCymbalNote (k, s); n != shownCymNotes[i])
+            if (const int n = s == -2 ? processor.getKitCymbalChokeCc (k) : s < 0 ? processor.getKitCymbalPedalCc (k) : processor.getKitCymbalNote (k, s);
+                n != shownCymNotes[i])
             {
                 shownCymNotes[i] = n;
                 gridCymBoxes[i]->setNote (n);
@@ -4171,8 +4197,8 @@ void Content::paintSettingsContent (juce::Graphics& g)
         g.setColour (palette::divider);
         g.fillRect (452, y0, 1036, 1);
         drawAt (g, hf, "CYMBAL", 460.0f, (float) y0 + 24.0f, palette::label);
-        const char* slots[] = { "BELL", "BOW", "EDGE", "BELL 2", "BOW 2", "RIM" };
-        for (int s = 0; s < cymbalis::kNumSlots; ++s)
+        const char* slots[] = { "BELL", "BOW", "EDGE", "BELL 2", "BOW 2", "RIM", "CHOKE" };
+        for (int s = 0; s <= cymbalis::kNumSlots; ++s)
             drawAt (g, hf, slots[s], (float) cymCellX (s), (float) y0 + 24.0f, palette::label, Anchor::centre);
         g.fillRect (452, y0 + 50, 1036, 1);
         const auto small = assets.font (12.0f, 1.6f);
@@ -4193,6 +4219,8 @@ void Content::paintSettingsContent (juce::Graphics& g)
                 else if (stack)
                     drawAt (g, small, cymbalis::rowLabel (pr, s), (float) cymCellX (s), (float) y - 14.0f, palette::secondary, Anchor::centre);
             }
+            if (! cymbalis::presetHasChoke (pr))
+                drawAt (g, hf, kEmDash, (float) cymCellX (cymbalis::kNumSlots), (float) y + 13.0f, palette::secondary.withAlpha (0.4f), Anchor::centre);
             if (i + 1 < ks.size())
             {
                 g.setColour (palette::divider.withAlpha (0.5f));
@@ -4217,6 +4245,9 @@ int Content::drumRank (int d) const
 // follows a preset chosen for it), its note box in each column its preset plays (a dash where it has none); the
 // hi-hat's pedal CC in its RIM column; a preset naming its rows its own way (PRIMAL STACK) gets its names over its
 // boxes. The channels as the drums': not on the rows; a kit cymbal off the MIDI CHANNEL is named in MIDI MAP's note.
+// The CHOKE (Cymbalis #135; Kris, 2026-12-26: "Make exactly like cymbalis does it now"): a seventh column, its CC box
+// on every preset with a CHOKE row as Cymbalis's cymbal page has it (not the hi-hats, whose pedal chokes them, nor
+// PRIMAL STACK), drawn and chosen as the pedal's (CC 1 by default, 1-127 in a grid); the columns 106 apart (128 before).
 std::vector<int> Content::gridCymbals() const
 {
     std::vector<int> v;
@@ -4235,7 +4266,7 @@ int Content::cymRowY (int index) const
         y += 18; // its row names over its boxes
     return y;
 }
-int Content::cymCellX (int slot) { return 790 + slot * 128; }
+int Content::cymCellX (int slot) { return 790 + slot * 106; }
 std::vector<int> Content::cymbalSignature() const
 {
     std::vector<int> v;
@@ -4288,6 +4319,16 @@ void Content::buildKitItems()
                 gridCymBoxes.push_back (std::move (box));
                 gridCymCells.push_back ({ k, pedal ? -1 : s });
             }
+            if (cymbalis::presetHasChoke (pr))
+            {
+                auto box = std::make_unique<NoteBox> (assets);
+                box->setController (true);
+                const size_t b = gridCymBoxes.size();
+                box->onClick = [this, b] { openCymGridMenu (b); };
+                addSettingsItem (*box, { cymCellX (cymbalis::kNumSlots) - 48, cymRowY ((int) i) + 1, 96, 25 });
+                gridCymBoxes.push_back (std::move (box));
+                gridCymCells.push_back ({ k, -2 }); // the CHOKE
+            }
         }
     }
     shownCymNotes.assign (gridCymBoxes.size(), -2);
@@ -4317,7 +4358,7 @@ juce::String Content::ownChannelsText() const
 }
 
 // A kit cymbal's box in the MIDI MAP: its row's note menu (MIDI LEARN, RESET DEFAULT: the kit's default for
-// it, NONE, every note), as the drums'; the hi-hat's pedal CC: 1-127 in a grid, as on the CYMBAL tab.
+// it, NONE, every note), as the drums'; the hi-hat's pedal CC and the CHOKE's: 1-127 in a grid, as on the CYMBAL tab.
 void Content::openCymGridMenu (size_t b)
 {
     const auto [k, s] = gridCymCells[b];
@@ -4329,9 +4370,14 @@ void Content::openCymGridMenu (size_t b)
         juce::StringArray items;
         for (int c = 1; c <= 127; ++c)
             items.add (juce::String (c));
-        auto p = std::make_unique<PopupPanel> (assets, items, processor.getKitCymbalPedalCc (k) - 1, 8, juce::Point<int> { 40, 24 });
-        p->onChoose = [this, k] (int i) {
-            processor.setKitCymbalPedalCc (k, i + 1);
+        const bool choke = s == -2;
+        auto p = std::make_unique<PopupPanel> (assets, items, (choke ? processor.getKitCymbalChokeCc (k) : processor.getKitCymbalPedalCc (k)) - 1, 8,
+                                               juce::Point<int> { 40, 24 });
+        p->onChoose = [this, k, choke] (int i) {
+            if (choke)
+                processor.setKitCymbalChokeCc (k, i + 1);
+            else
+                processor.setKitCymbalPedalCc (k, i + 1);
             closePopup();
             refresh();
         };

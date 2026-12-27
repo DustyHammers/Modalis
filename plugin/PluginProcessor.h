@@ -117,6 +117,16 @@ public:
     void setKitCymbalValue(int k, tympanis::CymbalValue v, float x);
     int getKitCymbalPedalCc(int k) const { return cymbals[(size_t) k].noteMap->pedalCc(); }
     void setKitCymbalPedalCc(int k, int cc) { cymbals[(size_t) k].noteMap->setPedalCc(cc); }
+    // The CHOKE (Cymbalis #135, live-engine decision 46): a hand on the cymbal, held by a MIDI CC (CC 1 by default, any
+    // CC, read on every channel), on every preset with a CHOKE row (cymbalis::presetHasChoke); its note map's.
+    int getKitCymbalChokeCc(int k) const { return cymbals[(size_t) k].noteMap->chokeCc(); }
+    void setKitCymbalChokeCc(int k, int cc) { cymbals[(size_t) k].noteMap->setChokeCc(cc); }
+    // The jingle rings (Cymbalis #134, live-engine decision 45): PRIMAL STACK's china and hats, off by default; the
+    // CYMBAL tab's JINGLES panel switches them, the KIT page draws them while on.
+    bool kitCymbalPresetHasJingles(int k, int preset) const { return cymbals[(size_t) k].instrument->presetHasJingles(preset); }
+    bool getKitCymbalJinglesOn(int k, int preset, int ring) const { return cymbals[(size_t) k].instrument->jinglesOn(preset, ring); }
+    void setKitCymbalJinglesOn(int k, int preset, int ring, bool on) { cymbals[(size_t) k].instrument->setJinglesOn(preset, ring, on); }
+    float getKitCymbalJingleShake(int k, int ring, int pair) const noexcept { return cymbals[(size_t) k].instrument->jingleShake(ring, pair); }
     // MIDI learn, as in Cymbalis: the next note-on on the kit cymbal's channel goes to this row of its preset.
     void startKitCymbalLearn(int k, int row) { cymbals[(size_t) k].noteMap->startMidiLearn(row); }
     void cancelKitCymbalLearn(int k) { cymbals[(size_t) k].noteMap->cancelMidiLearn(); }
@@ -131,6 +141,8 @@ public:
     bool getKitCymbalStickSelectable(int k, int row) const { return cymbals[(size_t) k].noteMap->stickSelectable(notePreset(k), row); }
     bool kitCymbalPresetHasChain(int k, int preset) const { return cymbals[(size_t) k].instrument->presetHasChain(preset); }
     bool getKitCymbalPresetChain(int k, int preset) const { return cymbals[(size_t) k].instrument->chainOn(preset); }
+    // the CYMBAL tab's SIZZLE panel's switch (Cymbalis #134), the same switch the session saves (chain_<id>)
+    void setKitCymbalPresetChain(int k, int preset, bool on) { cymbals[(size_t) k].instrument->setChainOn(preset, on); }
     float getKitCymbalPedalOpenness(int k) const noexcept { return cymbals[(size_t) k].instrument->pedalOpenness(); }
     float getKitCymbalChainEnvelope(int k) const noexcept { return cymbals[(size_t) k].instrument->chainEnvelope(); }
     // A kit cymbal's VELOCITY MAP for a preset (Cymbalis's, kept by its instrument, saved with its settings), and the

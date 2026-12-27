@@ -499,9 +499,9 @@ void forEachMapNote(F&& f)
 
 juce::var noteVar(int note) { return note < 0 ? juce::var() : juce::var(note); }
 
-// The map's "cymbals" part: per kit cymbal (by its key) its channel, pedal CC and notes.
-template <typename Channel, typename PedalCc, typename Note>
-juce::var cymbalsMapVar(Channel&& channel, PedalCc&& pedalCc, Note&& note)
+// The map's "cymbals" part: per kit cymbal (by its key) its channel, pedal CC, CHOKE CC and notes.
+template <typename Channel, typename PedalCc, typename ChokeCc, typename Note>
+juce::var cymbalsMapVar(Channel&& channel, PedalCc&& pedalCc, ChokeCc&& chokeCc, Note&& note)
 {
     auto* all = new juce::DynamicObject();
     for (int k = 0; k < kNumKitCymbals; ++k)
@@ -509,6 +509,8 @@ juce::var cymbalsMapVar(Channel&& channel, PedalCc&& pedalCc, Note&& note)
         auto* c = new juce::DynamicObject();
         c->setProperty("channel", channel(k));
         c->setProperty("pedal_cc", pedalCc(k));
+        if (const int choke = chokeCc(k); choke != kDefaultChokeCc)   // only when changed, as Cymbalis's session: a map that
+            c->setProperty("choke_cc", choke);                       // never changed it reads as before
         auto* notes = new juce::DynamicObject();
         forEachMapNote([&](int p, int r, const juce::String& key) { notes->setProperty(key, noteVar(note(k, p, r))); });
         c->setProperty("notes", juce::var(notes));
@@ -1944,18 +1946,22 @@ void TympanisProcessor::resetKitCymbals()
                 if (cymbalis::hasStickChoice(p, r)) nm.setSlotStick(p, r, cymbalis::kPresets[(size_t) p].slots[(size_t) r].defaultStick);
         for (int p = 0; p < cymbalis::kNumPresets; ++p)
             if (c.instrument->presetHasChain(p)) c.instrument->setChainOn(p, false);
+        for (int p = 0; p < cymbalis::kNumPresets; ++p)
+            if (c.instrument->presetHasJingles(p))
+                for (int r = 0; r < cymbalis::jingleRingCount(p) && r < cymbalis::CymbalInstrument::kMaxJingleRings; ++r) c.instrument->setJinglesOn(p, r, false);
         for (size_t v = 0; v < kCymbalValues.size(); ++v) c.values[v].store(kCymbalValues[v].def);
     }
     keepSelectedKitCymbal();
 }
 
 // A kit cymbal's default MIDI: its channel (KitCymbals.h; 10 for kit cymbals 1-9, General MIDI), the
-// pedal on CC 1 (as Cymbalis), its default notes in both note sets (kitCymbalDefaultNote).
+// pedal on CC 4 and the CHOKE on CC 1 (as Cymbalis), its default notes in every note set (kitCymbalDefaultNote).
 void TympanisProcessor::resetKitCymbalMidi(int k)
 {
     auto& nm = *cymbals[(size_t) k].noteMap;
     nm.setMidiChannel(kKitCymbals[(size_t) k].channel);
     nm.setPedalCc(kDefaultPedalCc);
+    nm.setChokeCc(kDefaultChokeCc);
     for (int p = 0; p < cymbalis::kNumPresets; ++p)
         for (int r = 0; r < kCymbalRows; ++r)
             nm.setSlotNote(p, r, kitCymbalDefaultNote(k, p, r));
@@ -1965,6 +1971,7 @@ juce::var TympanisProcessor::kitCymbalsMap() const
 {
     return cymbalsMapVar([this](int k) { return getKitCymbalChannel(k); },
                          [this](int k) { return getKitCymbalPedalCc(k); },
+                         [this](int k) { return getKitCymbalChokeCc(k); },
                          [this](int k, int p, int r) { return getKitCymbalPresetNote(k, p, r); });
 }
 
@@ -1979,7 +1986,9 @@ void TympanisProcessor::applyKitCymbalsMap(const juce::var& part)
         const auto c = part.getProperty(kKitCymbals[(size_t) k].key, juce::var());
         const auto notes = c.getProperty("notes", juce::var());
         setKitCymbalChannel(k, (int) c.getProperty("channel", kKitCymbals[(size_t) k].channel));
-        setKitCymbalPedalCc(k, (int) c.getProperty("pedal_cc", kDefaultPedalCc));
+        const int choke = (int) c.getProperty("choke_cc", kDefaultChokeCc);   // a map from before the CHOKE: CC 1
+        setKitCymbalChokeCc(k, choke);
+        setKitCymbalPedalCc(k, kitCymbalPedalCcFrom((int) c.getProperty("pedal_cc", kDefaultPedalCc), choke));
         // every row of each note set: its note in the map where the map has one, else its default
         for (int p = 0; p < cymbalis::kNumPresets; ++p)
             if (p == 0 || cymbalis::kPresets[(size_t) p].ownNotes)
@@ -2041,6 +2050,7 @@ juce::String TympanisProcessor::generalMidiJson()
     root->setProperty("notes", juce::var(notes));
     root->setProperty("cymbals", cymbalsMapVar([](int k) { return kKitCymbals[(size_t) k].channel; },
                                                [](int) { return kDefaultPedalCc; },
+                                               [](int) { return kDefaultChokeCc; },
                                                [](int k, int p, int r) { return kitCymbalDefaultNote(k, p, r); }));
     return juce::JSON::toString(juce::var(root));
 }
@@ -2716,8 +2726,8 @@ void TympanisProcessor::applyStateTree(const juce::ValueTree& root)
 
 // The kit cymbals in the session: a KitCymbals element beside the drums' MidiMap, with a Cymbal
 // element per kit cymbal: its key, on, then its settings exactly as Cymbalis saves its own on its
-// session's Session element (cymbalis::session::toAttributes: preset, midiChannel, pedalCc, note_...,
-// stick_..., chain_<id> when on, velmap_<id> when not standard; the tuning aside: each preset plays its bake's), the preset left out
+// session's Session element (cymbalis::session::toAttributes: preset, midiChannel, pedalCc, chokeCc when not 1, note_...,
+// stick_..., chain_<id> when on, jingles_<id>_<part> when on, velmap_<id> when not standard; the tuning aside: each preset plays its bake's), the preset left out
 // when the kit cymbal has none, then its five values under Cymbalis's parameter IDs.
 void TympanisProcessor::writeKitCymbals(juce::ValueTree& root) const
 {
@@ -2769,7 +2779,8 @@ void TympanisProcessor::readKitCymbals(const juce::ValueTree& root)
         }
         const auto s = cymbalis::session::fromAttributes(a);
         nm.setMidiChannel(s.midiChannel);
-        nm.setPedalCc(s.pedalCc);
+        nm.setChokeCc(s.chokeCc);
+        nm.setPedalCc(kitCymbalPedalCcFrom(s.pedalCc, s.chokeCc));   // a session from before the CHOKE: the pedal off CC 1
         for (int r = 0; r < kCymbalRows; ++r) nm.setSlotNote(0, r, s.notes[(size_t) cymbalis::noteSet(0)][(size_t) r]);
         for (int p = 0; p < cymbalis::kNumPresets; ++p)
             if (cymbalis::kPresets[(size_t) p].ownNotes)
@@ -2780,6 +2791,10 @@ void TympanisProcessor::readKitCymbals(const juce::ValueTree& root)
                     nm.setSlotStick(p, r, s.sticks[(size_t) p][(size_t) r] == cymbalis::Stick::tip ? cymbalis::Stick::tip : cymbalis::Stick::shoulder);
         for (int p = 0; p < cymbalis::kNumPresets; ++p)
             if (c.instrument->presetHasChain(p)) c.instrument->setChainOn(p, s.chainOn[(size_t) p]);
+        // the jingle rings (jingles_<id>_<part> when on), as cymbalis::session::apply sets them
+        for (int p = 0; p < cymbalis::kNumPresets; ++p)
+            if (c.instrument->presetHasJingles(p))
+                for (int r = 0; r < cymbalis::jingleRingCount(p) && r < cymbalis::CymbalInstrument::kMaxJingleRings; ++r) c.instrument->setJinglesOn(p, r, s.jinglesOn[(size_t) p][(size_t) r]);
         // each preset's VELOCITY MAP (velmap_<id>; none saved: the standard map), as cymbalis::session::apply sets them
         for (int p = 0; p < cymbalis::kNumPresets; ++p) c.instrument->setVelocityMap(p, s.velocityMaps[(size_t) p]);
         setKitCymbalPreset((int) k, t.hasProperty("preset") ? s.preset : -1);

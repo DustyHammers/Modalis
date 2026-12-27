@@ -46,6 +46,7 @@
 #include <atomic>
 #include <thread>
 #include <map>
+#include <set>
 
 using namespace tympanis;
 
@@ -238,6 +239,14 @@ bool finite(const std::vector<float>& x)
 // ---- The kit cymbals (KitCymbals.h; docs/PLUGIN.md, "The kit cymbals")
 // The default kit: kit cymbal k plays Cymbalis's preset k (kPresets order) on channel k + 1; kit cymbal 10 is empty.
 constexpr int kNova = 0, kStine = 1, kSwish = 3, kAzCrash = 6, kHatKit = 8, kEmptyKit = 9;
+// a Cymbalis preset's index by its id (the indices move as Cymbalis adds presets: 18" MEDIUM-THIN CRASH 7 -> 8 and
+// 22" RAVEN 4 -> 5 with 20" HEAVY EARTH RIDE and the two new hats, Cymbalis 438003d)
+int presetIndexOf(std::string_view id)
+{
+    for (int p = 0; p < cymbalis::kNumPresets; ++p)
+        if (id == cymbalis::kPresets[(size_t) p].id) return p;
+    return -1;
+}
 constexpr int kBell = 0, kBow = 1, kEdge = 2;
 
 juce::MidiMessage noteOn(int ch, int note, int vel) { return juce::MidiMessage::noteOn(ch, note, (juce::uint8) vel); }
@@ -1045,7 +1054,8 @@ void cymbalChecks()
             const auto& info = kKitCymbals[(size_t) k];
             const int preset = cymbalPresetIndex(info.preset), q = std::max(0, preset);
             bool good = h.p->isKitCymbalOn(k) == info.on && h.p->getKitCymbalPreset(k) == preset && h.p->getKitCymbalChannel(k) == info.channel
-                        && h.p->getKitCymbalPedalCc(k) == 1 && ! h.p->getKitCymbalChain(k) && h.p->getKitCymbalLearnRow(k) == -1;
+                        && h.p->getKitCymbalPedalCc(k) == kDefaultPedalCc && h.p->getKitCymbalChokeCc(k) == kDefaultChokeCc
+                        && ! h.p->getKitCymbalChain(k) && h.p->getKitCymbalLearnRow(k) == -1;
             for (int r = 0; r < kCymbalRows; ++r)
                 good = good && h.p->getKitCymbalNote(k, r) == kitCymbalDefaultNote(k, q, r)
                        && h.p->getKitCymbalStick(k, r) == cymbalis::kPresets[(size_t) q].slots[(size_t) r].defaultStick;
@@ -1054,7 +1064,8 @@ void cymbalChecks()
             ok = ok && good;
         }
         check(ok, "default kit cymbals: the nine presets in Cymbalis's order on kit cymbals 1-9, on channel 10 (General MIDI), kit cymbal 10 empty and off "
-                  "(channel 16, Cymbalis's notes); their default notes (kitCymbalDefaultNote), Cymbalis's sticks, pedal CC 1, chains off, Velocity Sensitivity 100 %, 0 dB, centre, blends 0" + bad);
+                  "(channel 16, Cymbalis's notes); their default notes (kitCymbalDefaultNote), Cymbalis's sticks, pedal CC 4 and CHOKE CC 1 (Cymbalis #135), chains off, "
+                  "Velocity Sensitivity 100 %, 0 dB, centre, blends 0" + bad);
         // General MIDI: the main hits on its cymbal notes; every other row in a block of five per kit
         // cymbal from 78; no note shared on channel 10 (with a drum or another row), 44 none
         const auto noteOf = [&](int k, const char* preset, int r) { return kitCymbalDefaultNote(k, cymbalPresetIndex(preset), r); };
@@ -1063,19 +1074,37 @@ void cymbalChecks()
                         && noteOf(8, "hihat", kBow) == 42 && noteOf(8, "hihat", kEdge) == 46 && noteOf(1, "stine_flat_ride", 5) == 123
                         && noteOf(0, "nova_ride", kEdge) == 80 && noteOf(5, "paperthin", kBell) == 103 && noteOf(8, "hihat", kBell) == 118
                         && noteOf(8, "hihat", 4) == 122 && noteOf(8, "nova_ride", kBow) == -1 && noteOf(0, "hihat", kBow) == -1;
+        // a kit cymbal plays one note set at a time (its preset's): its hi-hat sets (14" HI HATS, 15" RAVEN HIHATS, 14"
+        // THIN DARK HI HATS since the pin at 438003d) may share notes with each other, not with a drum, another kit
+        // cymbal or another row of the same set
         std::map<int, juce::String> owner;
         bool unique = true;
         juce::String clash;
         for (const auto& r : kRows) owner[r.defaultNote] = r.id;
         for (int k = 0; k < kNumKitCymbals; ++k)
+        {
+            std::set<int> mine;
             for (int q = 0; q < cymbalis::kNumPresets; ++q)
                 if ((q == 0 || cymbalis::kPresets[(size_t) q].ownNotes) && h.p->getKitCymbalChannel(k) == 10)
+                {
+                    std::set<int> set;
                     for (int r = 0; r < kCymbalRows; ++r)
                         if (const int n = h.p->getKitCymbalPresetNote(k, q, r); n >= 0)
                         {
-                            if (owner.count(n)) { unique = false; clash << " " << n << " (" << owner[n] << ", kit cymbal " << k + 1 << ")"; }
-                            owner[n] = "kit cymbal " + juce::String(k + 1);
+                            if ((owner.count(n) && ! mine.count(n)) || set.count(n))
+                            {
+                                unique = false;
+                                clash << " " << n << " (" << owner[n] << ", kit cymbal " << k + 1 << ")";
+                            }
+                            set.insert(n);
                         }
+                    for (const int n : set)
+                    {
+                        owner[n] = "kit cymbal " + juce::String(k + 1);
+                        mine.insert(n);
+                    }
+                }
+        }
         check(gm && unique && ! owner.count(44) && h.p->getMidiChannel() == 10,
               "General MIDI by default: ride 51, ride bell 53, ride 2 59, china 52, crashes 49 and 57, hats 42 and 46, the rest in blocks of five from 78; "
               "no note on channel 10 shared by two rows or with a drum; 44 none" + clash);
@@ -1416,27 +1445,27 @@ void cymbalChecks()
               "a kit cymbal moved onto the drums' channel keeps its notes and so do the drums: a shared note plays both");
     }
     {
-        // The hi-hat pedal, as in Cymbalis: its kit cymbal's pedal CC (1) on any channel opens and
+        // The hi-hat pedal, as in Cymbalis: its kit cymbal's pedal CC (4 since Cymbalis #135) on any channel opens and
         // closes it. Its closing fires FOOT (Cymbalis's engine), so the pedal alone sounds.
         auto pedalRun = [&](Host& h, int cc, int ch) {
             return h.playMidi({ { 2000, controller(ch, cc, 127) }, { 22050, controller(ch, cc, 0) } }, 44100, blk);
         };
         Host h(sr, blk);
         float openMid = 0;
-        const auto y = h.playMidi({ { 2000, controller(1, 1, 127) }, { 22050, controller(1, 1, 0) } }, 44100, blk, [&](int64_t s) {
+        const auto y = h.playMidi({ { 2000, controller(1, 4, 127) }, { 22050, controller(1, 4, 0) } }, 44100, blk, [&](int64_t s) {
             if (s == 80 * blk) openMid = h.p->kitCymbalInstrumentForTesting(kHatKit).pedalOpenness();
         });
         const float openEnd = h.p->kitCymbalInstrumentForTesting(kHatKit).pedalOpenness();
         check(openMid > 0.5f && openEnd < 0.05f && allZero(y, 0, 22050) && peak(y, 22050) > 1e-4,
-              "the pedal (CC 1, channel 1) opens and closes the hi-hat (openness " + juce::String(openMid, 2) + " then " + juce::String(openEnd, 2)
+              "the pedal (CC 4, channel 1) opens and closes the hi-hat (openness " + juce::String(openMid, 2) + " then " + juce::String(openEnd, 2)
                   + "); silent while it opens, FOOT as it closes (peak " + juce::String(peak(y, 22050), 4) + ")");
         Host g(sr, blk);
-        g.p->setKitCymbalPedalCc(kHatKit, 4);
-        const auto y1 = pedalRun(g, 1, 10);
+        g.p->setKitCymbalPedalCc(kHatKit, 11);
+        const auto y1 = pedalRun(g, 4, 10);
         const float o1 = g.p->kitCymbalInstrumentForTesting(kHatKit).pedalOpenness();
-        const auto y4 = pedalRun(g, 4, 16);
-        check(g.p->getKitCymbalPedalCc(kHatKit) == 4 && allZero(y1) && o1 < 0.05f && peak(y4, 22050) > 1e-4,
-              "the hi-hat's pedal CC set to 4: CC 1 does nothing, CC 4 (channel 16) plays the pedal");
+        const auto y4 = pedalRun(g, 11, 16);
+        check(g.p->getKitCymbalPedalCc(kHatKit) == 11 && allZero(y1) && o1 < 0.05f && peak(y4, 22050) > 1e-4,
+              "the hi-hat's pedal CC set to 11: CC 4 does nothing, CC 11 (channel 16) plays the pedal");
         // other kit cymbals: the same crash with the pedal moving and without (the hi-hat off)
         std::vector<float> ref;
         bool same = true;
@@ -1446,12 +1475,75 @@ void cymbalChecks()
             c.p->setKitCymbalOn(kHatKit, false);
             MidiEvents ev { { 1000, noteOn(7, 64, 120) } };
             if (pass == 1)
-                for (int m = 0; m < 100; ++m) ev.push_back({ 441 * m, controller(7, 1, (m * 37) % 128) });
+                for (int m = 0; m < 100; ++m) ev.push_back({ 441 * m, controller(7, kDefaultPedalCc, (m * 37) % 128) });
             const auto yc = c.playMidi(ev, 44100, blk);
             if (pass == 0) ref = yc;
             else same = yc == ref && peak(yc) > 0.01;
         }
         check(same, "the pedal CC does nothing to a kit cymbal playing another preset (16\" THIN CRASH bit for bit with and without it)");
+        // The CHOKE (Cymbalis #135), as in Cymbalis: its CC (1) on any channel chokes a preset with a CHOKE row (the crash
+        // rings shorter: its last half second quieter than without); a CC chosen for it, the old one does nothing; the
+        // hi-hats have none (the pedal chokes them), so CC 1 leaves them bit for bit
+        const auto crash = [&](int chokeCc, int ccSent) {
+            Host c(sr, blk);
+            c.p->setKitCymbalOn(kHatKit, false);
+            c.p->setKitCymbalChokeCc(kAzCrash, chokeCc);
+            MidiEvents ev { { 1000, noteOn(7, 64, 120) } };
+            if (ccSent > 0) ev.push_back({ 11025, controller(3, ccSent, 127) });
+            return c.playMidi(ev, 44100, blk);
+        };
+        const auto tailRms = [](const std::vector<float>& y) {
+            double e = 0;
+            for (size_t i = y.size() / 2; i < y.size(); ++i) e += (double) y[i] * y[i];
+            return std::sqrt(e / (double) (y.size() / 2));
+        };
+        const auto open = crash(kDefaultChokeCc, 0), choked = crash(kDefaultChokeCc, 1), moved = crash(12, 1), moved12 = crash(12, 12);
+        const bool hatsHaveNone = ! cymbalis::presetHasChoke(cymbalis::presetIndexOfId("hihat"));
+        std::vector<float> hatRef;
+        bool hatSame = true;
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            Host c(sr, blk);
+            MidiEvents ev { { 1000, noteOn(kHatKit + 1, cymbalis::defaultNote(cymbalis::presetIndexOfId("hihat"), kBow), 110) } };
+            if (pass == 1) ev.push_back({ 11025, controller(kHatKit + 1, kDefaultChokeCc, 127) });
+            const auto yh = c.playMidi(ev, 44100, blk);
+            if (pass == 0) hatRef = yh;
+            else hatSame = yh == hatRef && peak(yh) > 1e-3;
+        }
+        check(tailRms(choked) < 0.5 * tailRms(open) && moved == open && tailRms(moved12) < 0.5 * tailRms(open) && hatsHaveNone && hatSame,
+              "the CHOKE (CC 1, any channel) chokes the 16\" THIN CRASH (its last half second " + juce::String(20 * std::log10(tailRms(choked) / tailRms(open)), 1)
+                  + " dB); on CC 12, CC 1 does nothing and CC 12 chokes it; the hi-hats have none (CC 1 leaves 14\" HI HATS bit for bit)");
+        // the session (Cymbalis's attributes): the CHOKE CC kept per kit cymbal (written only when not 1), the jingle switches
+        // per preset; a session from before (the pedal on CC 1, no choke) opens the pedal on CC 4 (Kris, 2026-12-26)
+        {
+            const int stack = cymbalPresetIndex("primal_stack");
+            Host a(sr, blk);
+            a.p->setKitCymbalChokeCc(kAzCrash, 9);
+            a.p->setKitCymbalPedalCc(kHatKit, 11);
+            a.p->setKitCymbalPreset(kNova, stack);
+            a.p->setKitCymbalJinglesOn(kNova, stack, 1, true);
+            juce::MemoryBlock mb;
+            a.p->getStateInformation(mb);
+            Host b(sr, blk);
+            b.p->setStateInformation(mb.getData(), (int) mb.getSize());
+            const bool kept = b.p->getKitCymbalChokeCc(kAzCrash) == 9 && b.p->getKitCymbalChokeCc(kStine) == kDefaultChokeCc
+                              && b.p->getKitCymbalPedalCc(kHatKit) == 11 && ! b.p->getKitCymbalJinglesOn(kNova, stack, 0)
+                              && b.p->getKitCymbalJinglesOn(kNova, stack, 1);
+            Host o(sr, blk);
+            const auto old = editedSession(*o.p, [](juce::ValueTree& kc) {
+                for (int i = 0; i < kc.getNumChildren(); ++i)
+                {
+                    auto t = kc.getChild(i);
+                    t.setProperty("pedalCc", 1, nullptr);
+                    t.removeProperty("chokeCc", nullptr);
+                }
+            });
+            Host n(sr, blk);
+            n.p->setStateInformation(old.getData(), (int) old.getSize());
+            const bool moved = n.p->getKitCymbalPedalCc(kHatKit) == kDefaultPedalCc && n.p->getKitCymbalChokeCc(kAzCrash) == kDefaultChokeCc;
+            check(kept && moved, "the session keeps each kit cymbal's CHOKE CC and its jingle switches per preset; one from before the CHOKE "
+                                 "(the pedal on CC 1) opens the pedal on CC 4, the CHOKE on CC 1");
+        }
     }
     {
         // On and off. An off kit cymbal plays nothing. Switched off while ringing it fades out over
@@ -1619,7 +1711,7 @@ juce::String drumMidiText(TympanisProcessor& p)
 juce::String kitCymbalMidiText(TympanisProcessor& p, int k)
 {
     juce::String t;
-    t << "ch " << p.getKitCymbalChannel(k) << " cc " << p.getKitCymbalPedalCc(k) << " cymbals";
+    t << "ch " << p.getKitCymbalChannel(k) << " cc " << p.getKitCymbalPedalCc(k) << " choke " << p.getKitCymbalChokeCc(k) << " cymbals";
     for (int r = 0; r < kCymbalRows; ++r) t << " " << p.getKitCymbalPresetNote(k, 0, r);
     t << " hi-hat";
     for (int r = 0; r < kCymbalRows; ++r) t << " " << p.getKitCymbalPresetNote(k, cymbalPresetIndex("hihat"), r);
@@ -1698,7 +1790,7 @@ void cymbalMapChecks()
                 const auto* o = c.getDynamicObject();
                 const auto* n = mapObject(c, "notes");
                 shape = shape && o != nullptr && o->getProperties().size() == 3 && (int) c["channel"] == kKitCymbals[(size_t) k].channel
-                        && (int) c["pedal_cc"] == 1 && n != nullptr;
+                        && (int) c["pedal_cc"] == kDefaultPedalCc && ! o->hasProperty("choke_cc") && n != nullptr;
                 if (k == 0 && n != nullptr)
                     for (int i = 0; i < n->getProperties().size(); ++i)
                     {
@@ -1707,9 +1799,14 @@ void cymbalMapChecks()
                     }
             }
         const juce::String want = " note_BELL=53 note_BOW=51 note_EDGE=80 note_BELL2=81 note_BOW2=82 note_RIM=null"
-                                  " note_hihat_BELL=null note_hihat_BOW=null note_hihat_EDGE=null note_hihat_BELL2=null note_hihat_BOW2=null";
+                                  " note_hihat_BELL=null note_hihat_BOW=null note_hihat_EDGE=null note_hihat_BELL2=null note_hihat_BOW2=null"
+                                  " note_raven_hihats_15_BELL=null note_raven_hihats_15_BOW=null note_raven_hihats_15_EDGE=null"
+                                  " note_raven_hihats_15_BELL2=null note_raven_hihats_15_BOW2=null note_thin_dark_hihats_14_BELL=null"
+                                  " note_thin_dark_hihats_14_BOW=null note_thin_dark_hihats_14_EDGE=null note_thin_dark_hihats_14_BELL2=null"
+                                  " note_thin_dark_hihats_14_BOW2=null";
         check(shape && keys == want,
-              "map version 2: per kit cymbal its channel (10, 16), pedal CC 1 and notes for both note sets under Cymbalis's keys, null for none"
+              "map version 2: per kit cymbal its channel (10, 16), pedal CC 4 (no choke_cc at its default, 1) and notes for every note set "
+              "(the cymbals' and the three hi-hats') under Cymbalis's keys, null for none"
               " (nothing else: no preset, on, sticks, chain or values):" + keys);
         check(h.p->mapToJson() == TympanisProcessor::generalMidiJson() && h.p->mapName() == "General MIDI" && ! h.p->mapModified(),
               "a new instance: GENERAL MIDI, unchanged, the kit cymbals at their default MIDI");
@@ -1722,7 +1819,8 @@ void cymbalMapChecks()
         a.p->setDrumChannel(snare, 2);
         a.p->setRowNote(kickHead, 33);
         a.p->setKitCymbalChannel(kNova, 11);
-        a.p->setKitCymbalPedalCc(kNova, 4);
+        a.p->setKitCymbalPedalCc(kNova, 9);
+        a.p->setKitCymbalChokeCc(kAzCrash, 7);                     // written as choke_cc (not 1)
         a.p->setKitCymbalNote(kNova, kBell, 70);                   // nova plays the shared set
         a.p->setKitCymbalNote(kNova, kEdge, -1);
         a.p->setKitCymbalPresetNote(kNova, hat, kBow, 44);     // its hi-hat set, not playing
@@ -1750,7 +1848,7 @@ void cymbalMapChecks()
         for (int k = 0; k < kNumKitCymbals; ++k) soundAfter << kitCymbalSoundText(*b.p, k) << "\n";
         check(wrote && loaded && drumMidiText(*b.p) == drumMidiText(*a.p) && allCymbalMidiText(*b.p) == allCymbalMidiText(*a.p)
                   && b.p->mapToJson() == saved && b.p->mapName() == "Kit A" && ! b.p->mapModified(),
-              "map version 2 round trip: the drums, and each kit cymbal's channel, pedal CC and notes in both note sets, load into a fresh "
+              "map version 2 round trip: the drums, and each kit cymbal's channel, pedal CC, CHOKE CC and notes in both note sets, load into a fresh "
               "processor as saved (named after the file, unchanged)");
         check(sound == soundAfter, "loading a map leaves the kit's sound alone: each kit cymbal's on, preset, sticks, chain switches and five values");
         check(b.p->getKitCymbalNote(kEmptyKit, kBow) == 61 && b.p->getKitCymbalNote(kEmptyKit, 3) == 61 && b.p->getKitCymbalNote(kSwish, kBell) == 33
@@ -1893,7 +1991,8 @@ void cymbalMapChecks()
             { "note", [&, was = h.p->getKitCymbalNote(kAzCrash, kBow)](bool on) { h.p->setKitCymbalNote(kAzCrash, kBow, on ? 90 : was); } },
             { "hi-hat set note", [&, was = h.p->getKitCymbalPresetNote(kAzCrash, hat, kEdge)](bool on) { h.p->setKitCymbalPresetNote(kAzCrash, hat, kEdge, on ? 90 : was); } },
             { "channel", [&, was = h.p->getKitCymbalChannel(kAzCrash)](bool on) { h.p->setKitCymbalChannel(kAzCrash, on ? 14 : was); } },
-            { "pedal CC", [&](bool on) { h.p->setKitCymbalPedalCc(kHatKit, on ? 4 : 1); } },
+            { "pedal CC", [&](bool on) { h.p->setKitCymbalPedalCc(kHatKit, on ? 11 : kDefaultPedalCc); } },
+            { "CHOKE CC", [&](bool on) { h.p->setKitCymbalChokeCc(kAzCrash, on ? 11 : kDefaultChokeCc); } },
         };
         for (const auto& [name, edit] : edits)
         {
@@ -1904,7 +2003,7 @@ void cymbalMapChecks()
             if (! (changed && back)) which << " " << name;
             each = each && changed && back;
         }
-        check(soundNot && each, "the PRESET box's \" *\" follows a kit cymbal's notes (both note sets), channel and pedal CC, and goes when they "
+        check(soundNot && each, "the PRESET box's \" *\" follows a kit cymbal's notes (both note sets), channel, pedal CC and CHOKE CC, and goes when they "
                                 "are back; not its preset, on, chain, sticks or values" + which);
     }
     {
@@ -2111,12 +2210,20 @@ void cymbalTabChecks()
                 const int pr = mm.p->getKitCymbalPreset(k);
                 for (int s = 0; s < cymbalis::kNumSlots; ++s) want += cymbalis::rowPlays(pr, s) ? 1 : 0;
                 want += cymbalis::kPresets[(size_t) pr].pedal ? 1 : 0;
+                want += cymbalis::presetHasChoke(pr) ? 1 : 0;
             }
         auto cells = mc.cymGridCellsForTest();
-        int pedals = 0;
-        for (const auto& [k, s] : cells) pedals += s < 0 && k == kHatKit ? 1 : 0;
-        check(cells.size() == want && want > 0 && pedals == 1,
-              "SETTINGS' MIDI MAP: a box for every row each kit cymbal's preset plays (" + juce::String((int) cells.size()) + "), the hi-hat's pedal CC one more");
+        int pedals = 0, chokes = 0, chokesWanted = 0;
+        for (const auto& [k, s] : cells)
+        {
+            pedals += s == -1 && k == kHatKit ? 1 : 0;
+            chokes += s == -2 ? 1 : 0;
+        }
+        for (int k = 0; k < kNumKitCymbals; ++k)
+            chokesWanted += mm.p->isKitCymbalOn(k) && mm.p->getKitCymbalPreset(k) >= 0 && cymbalis::presetHasChoke(mm.p->getKitCymbalPreset(k)) ? 1 : 0;
+        check(cells.size() == want && want > 0 && pedals == 1 && chokes == chokesWanted && chokes == 5,
+              "SETTINGS' MIDI MAP: a box for every row each kit cymbal's preset plays (" + juce::String((int) cells.size()) + "), the hi-hat's pedal CC one more, "
+              "a CHOKE box on every preset with a CHOKE row (" + juce::String(chokes) + ": the default kit's five but the hats)");
         const int stack = cymbalPresetIndex("primal_stack");
         mm.p->setKitCymbalPreset(kNova, stack);
         mc.refresh();
@@ -2143,14 +2250,17 @@ void cymbalTabChecks()
         const bool places = page.cymbal().getBounds() == juce::Rectangle<int>(400, 40, 780, 710)
                             && page.knobs().getBounds() == juce::Rectangle<int>(344, 760, 840, 224)
                             && page.rows().getBounds() == juce::Rectangle<int>(1192, 88, 344, 896)
-                            && page.pedal().getBounds() == juce::Rectangle<int>(48, 602, 228, 146);
-        check(places, "the cymbal page's groups at Cymbalis's places (the cymbal at 400,40, the knob row 344,760, the rows 1192,88), the pedal at 48,602");
+                            && page.pedal().getBounds() == juce::Rectangle<int>(34, 661, 324, 125)
+                            && page.jingles().getBounds() == juce::Rectangle<int>(19, 554, 312, 310)
+                            && page.sizzle().getBounds() == juce::Rectangle<int>(19, 554, 312, 310);
+        check(places, "the cymbal page's groups at Cymbalis's places (the cymbal at 400,40, the knob row 344,760, the rows 1192,88), the pedal at 34,661 "
+                      "(Cymbalis's remote pedal, its ink on the left column's edge, centred between VELOCITY MAP and the logo), JINGLES and SIZZLE at 19,554");
         check(tab.kitCymbal() == kNova && page.isShown() && page.cymbal().isVisible() && page.rows().isVisible() && page.knobs().isVisible()
                   && ! page.pedal().isVisible() && m.presetIndex() == kNova,
               "the CYMBAL tab shows kit cymbal 1's page (the ride: no pedal)");
         c.selectKitCymbal(kHatKit);
         c.refresh();
-        check(tab.kitCymbal() == kHatKit && h.p->selectedKitCymbal() == kHatKit && page.pedal().isVisible() && m.presetIndex() == kHatKit,
+        check(tab.kitCymbal() == kHatKit && h.p->selectedKitCymbal() == kHatKit && page.pedal().isVisible() && m.presetIndex() == cymbalPresetIndex("hihat"),
               "a kit cymbal selected: its page (the hi-hat's, with its pedal)");
         c.selectKitCymbal(kEmptyKit);
         check(tab.kitCymbal() == kHatKit, "an empty kit cymbal is never selected from the editor");
@@ -2267,15 +2377,19 @@ void cymbalTabChecks()
         const bool names = kCymbalTypes.size() == 6 && juce::String(kCymbalTypes[0].name) == "RIDE" && juce::String(kCymbalTypes[1].name) == "CRASH"
                            && juce::String(kCymbalTypes[2].name) == "HI HAT" && juce::String(kCymbalTypes[3].name) == "MULTI"
                            && juce::String(kCymbalTypes[4].name) == "CHINA" && juce::String(kCymbalTypes[5].name) == "SPLASH";
-        check(names && nOf[0] == 5 && nOf[1] == 3 && nOf[2] == 1 && nOf[3] == 3 && nOf[4] == 2 && nOf[5] == 3
-                  && cymbalType(kSwish) == CymbalType::china && cymbalType(cymbalPresetIndex("china_18_low")) == CymbalType::china
+        check(names && nOf[0] == 6 && nOf[1] == 3 && nOf[2] == 3 && nOf[3] == 3 && nOf[4] == 2 && nOf[5] == 3
+                  && cymbalType(cymbalPresetIndex("swish")) == CymbalType::china
+                  && cymbalType(cymbalPresetIndex("heavy_earth_ride")) == CymbalType::ride
+                  && cymbalType(cymbalPresetIndex("raven_hihats_15")) == CymbalType::hiHats
+                  && cymbalType(cymbalPresetIndex("thin_dark_hihats_14")) == CymbalType::hiHats && cymbalType(cymbalPresetIndex("china_18_low")) == CymbalType::china
                   && cymbalType(cymbalPresetIndex("splash_10")) == CymbalType::splash && cymbalType(cymbalPresetIndex("splash_8")) == CymbalType::splash
                   && cymbalType(cymbalPresetIndex("splash_6")) == CymbalType::splash
                   && cymbalType(cymbalPresetIndex("primal_stack")) == CymbalType::multi && cymbalType(cymbalPresetIndex("chime_stack_9_6")) == CymbalType::multi
                   && cymbalType(cymbalPresetIndex("chime_stack_10_7")) == CymbalType::multi
-                  && cymbalType(cymbalPresetIndex("thin_dark_crash_18")) == CymbalType::crash && listH == 723 && shownH == 554,
-              "the types, in the singular (Kris, 2026-12-16): RIDE five, CRASH three (18\" THIN DARK CRASH since Cymbalis #120), HI HAT one, MULTI three (PRIMAL STACK and the two "
-              "CHIME STACKS), CHINA two (the SWISH and 18\" CHINA LOW), SPLASH three; the list 723 tall, shown to y 960 and scrolling");
+                  && cymbalType(cymbalPresetIndex("thin_dark_crash_18")) == CymbalType::crash && listH == 819 && shownH == 554,
+              "the types, in the singular (Kris, 2026-12-16): RIDE six (20\" HEAVY EARTH RIDE since the pin at 438003d), CRASH three (18\" THIN DARK CRASH since "
+              "Cymbalis #120), HI HAT three (15\" RAVEN HIHATS and 14\" THIN DARK HI HATS since the pin at 438003d), MULTI three (PRIMAL STACK and the two "
+              "CHIME STACKS), CHINA two (the SWISH and 18\" CHINA LOW), SPLASH three; the list " + juce::String(listH) + " tall, shown to y 960 and scrolling");
         // every preset has its own type line, the type Cymbalis gives it (its categories, Cymbalis #122), by the same name: a
         // preset added in Cymbalis without its line here fails this at the pin move
         {
@@ -2491,10 +2605,33 @@ void kitCymbalChecks()
         wire::KitCymbalWire w(wire::cymbalPositions()[0], stackPreset, wire::kitCamera());
         wire::CymbalDrawing d;
         w.draw(nullptr, 0, 0.0, 0.0, 0.0, d);
-        bool layers = d.more.size() == 3 && ! d.segments.empty() && ! d.segments2.empty() && d.clears.size() == 1;
+        bool layers = d.more.size() == 4 && ! d.segments.empty() && ! d.segments2.empty() && d.clears.size() == 1;
         for (const auto& l : d.more) layers = layers && ! l.segments.empty() && ! l.clears.empty();
-        check(w.stack() && ! w.hiHat() && d.hides.size() == 4 && layers && std::abs(wire::cymbalRadius(shape) - 10.0) < 1e-9,
-              "PRIMAL STACK on the KIT page: the china, both hats and the bell, each over the ones under it, the hardware last; 20\" across");
+        check(w.stack() && ! w.hiHat() && d.hides.size() == 5 && layers && std::abs(wire::cymbalRadius(shape) - 11.0) < 1e-9,
+              "PRIMAL STACK on the KIT page: the 22\" china (Cymbalis's drawing since the pin at 438003d), the 20\" china, both hats and the bell, "
+              "each over the ones under it, the hardware last; 22\" across");
+        {
+            // its jingle rings (Cymbalis #134), as Cymbalis's page draws them: each switched on a layer of its own after its
+            // piece (the 20" china's, the top hat's: every piece above the first then a layer too), its band and jingles
+            // hiding what is under them (48 quads, ten jingles); off, the drawing as before; shaking, it moves
+            wire::KitCymbalWire j(wire::cymbalPositions()[0], stackPreset, wire::kitCamera());
+            const std::array<float, 10> rest {}, shaking { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
+            j.setJingles({ true, true }, rest);
+            wire::CymbalDrawing dj;
+            const bool still = ! j.draw(nullptr, 0, 0.0, 0.0, 0.0, dj);
+            int rings = 0;
+            for (const auto& l : dj.more) rings += l.clears.size() == 58 ? 1 : 0;
+            j.setJingles({ false, false }, rest);
+            wire::CymbalDrawing doff;
+            j.draw(nullptr, 0, 0.0, 0.0, 0.0, doff);
+            j.setJingles({ true, false }, shaking);
+            wire::CymbalDrawing dshake;
+            const bool shakes = j.draw(nullptr, 0, 0.0, 0.0, 0.0, dshake);
+            check(still && dj.more.size() == 7 && dj.segments2.empty() && rings == 2 && doff.more.size() == d.more.size()
+                      && doff.segments.size() == d.segments.size() && dshake.more.size() == 6 && shakes,
+                  "PRIMAL STACK's jingle rings on the KIT page: each on, a layer after its piece (the 20\" china's, the top hat's: "
+                  + juce::String((int) dj.more.size()) + " layers), its band and jingles hiding what is under them; off, drawn as before; shaking, it moves");
+        }
         bool pieces = true;
         for (int row = 0; row < 6; ++row)
             pieces = pieces && (int) w.makeHit(0.5, 1.0, false, false, 0.0, 0.5, row).piece == shape.stackRows[(size_t) row].piece;
@@ -2803,7 +2940,7 @@ void kitCymbalChecks()
         bool places = true;
         for (int k : { 2, 3, 4, 9 }) places = places && wire::positionOfKitCymbal(k) < 0;
         for (int k : { 8, 0, 6, 7, 1, 5 }) places = places && wire::positionOfKitCymbal(k) >= 0;
-        check(places && positions.size() == 6 && drawnAsSet() && v.cymbalPresetDrawn(kNova) == kNova && v.cymbalPresetDrawn(kHatKit) == kHatKit,
+        check(places && positions.size() == 6 && drawnAsSet() && v.cymbalPresetDrawn(kNova) == kNova && v.cymbalPresetDrawn(kHatKit) == presetIndexOf("hihat"),
               "the six positions draw kit cymbals 9, 1, 7, 8, 2 and 6 with their presets; kit cymbals 3, 4, 5 and 10 are not drawn");
     }
     {
@@ -2864,14 +3001,14 @@ void kitCymbalChecks()
         h.p->setKitCymbalPreset(7, -1);
         c.refresh();
         v.renderNow(1.0f);
-        const bool none = v.cymbalPresetDrawn(7) == -1 && v.cymbalPresetDrawn(kAzCrash) == kAzCrash && drawnAsSet();
-        h.p->setKitCymbalPreset(7, 7);
+        const bool none = v.cymbalPresetDrawn(7) == -1 && v.cymbalPresetDrawn(kAzCrash) == presetIndexOf("azcrash") && drawnAsSet();
+        h.p->setKitCymbalPreset(7, presetIndexOf("crash18"));
         check(off && none, "a kit cymbal off, or with no preset, is not drawn (the 16\" crash off, the 18\" with none)");
         const auto before = v.cymbalPoint(kStine);
-        h.p->setKitCymbalPreset(kStine, 4); // the 22" RAVEN in the 20" THIN FLAT RIDE's place
+        h.p->setKitCymbalPreset(kStine, presetIndexOf("raven")); // the 22" RAVEN in the 20" THIN FLAT RIDE's place
         c.refresh();
         v.renderNow(1.0f);
-        const bool changed = v.cymbalPresetDrawn(kStine) == 4 && drawnAsSet() && v.cymbalPoint(kStine).getDistanceFrom(before) < 40.0f;
+        const bool changed = v.cymbalPresetDrawn(kStine) == presetIndexOf("raven") && drawnAsSet() && v.cymbalPoint(kStine).getDistanceFrom(before) < 40.0f;
         h.p->setKitCymbalPreset(kStine, kStine);
         c.refresh();
         v.renderNow(1.0f);

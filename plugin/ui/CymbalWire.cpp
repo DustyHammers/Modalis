@@ -1,9 +1,11 @@
 #include "CymbalWire.h"
 
 #include "CymbalHardware.h" // Cymbalis's (shared/cymbal_ui)
+#include "JingleDrawing.h"   // Cymbalis's (shared/cymbal_ui): the jingle ring
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <utility>
 
 namespace tympanis::ui::wire
@@ -626,6 +628,134 @@ bool KitCymbalWire::draw (const cw::Hit* hits, int numHits, double nowMs, double
     return frame.moving;
 }
 
+// The jingle rings (Cymbalis #134): built when first switched on, as Cymbalis's CymbalView::setJingles builds them:
+// PRIMAL STACK's ring 0 on its 20" china ("st_china"), ring 1 on its top hat (lower[0]), each around its own bell,
+// turned a fifth from the back so that no jingle stands behind the hardware.
+void KitCymbalWire::setJingles (const std::array<bool, kJingleRings>& on, const std::array<float, kJingleRings * kJinglePairs>& shakes)
+{
+    jingleOn = on;
+    jingleShakes = shakes;
+    if (ringsBuilt || ! stack() || ! (on[0] || on[1]))
+        return;
+    const auto& shape = *cymbalis::kPresets[(size_t) presetIndex].shape;
+    constexpr double kBack = 1.5707963267948966, kFifth = 0.6283185307179586;
+    int china = -1;
+    for (int k = 0; k < shape.numLower && k < (int) pieces.size(); ++k)
+        if (std::strcmp (shape.lower[(size_t) k]->key, "st_china") == 0)
+            china = k;
+    if (china >= 0)
+    {
+        rings[0] = std::make_shared<const cw::JingleDrawing> (cw::jingleDrawing (*pieces[(size_t) china].geo, shape.lower[(size_t) china]->R, kBack + kFifth));
+        ringPiece[0] = china + 1;
+    }
+    if (china > 0)
+    {
+        rings[1] = std::make_shared<const cw::JingleDrawing> (cw::jingleDrawing (*pieces[0].geo, shape.lower[0]->R, kBack + kFifth));
+        ringPiece[1] = 1;
+    }
+    ringsBuilt = true;
+}
+
+namespace
+{
+// The jingles' motion, as Cymbalis's JingleDrawing.cpp has it (its value noise, private there): pair p's smooth random
+// value 0 .. 1 at `seconds`, `which` one of its streams (the lift, the tip's size, the tip's direction).
+std::uint64_t jingleMix (std::uint64_t x) noexcept
+{
+    x += 0x9e3779b97f4a7c15ULL;
+    x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
+    return x ^ (x >> 31);
+}
+double jingleUnit (std::uint64_t x) noexcept { return (double) (x >> 11) * (1.0 / 9007199254740992.0); }
+double jingleNoise (const cw::JingleDrawing& d, int p, int which, double seconds) noexcept
+{
+    const double t = seconds * d.rateHz[(std::size_t) p] * (1.0 + 0.37 * which) + d.phase[(std::size_t) p] + 11.0 * which;
+    const double k = std::floor (t), f = t - k;
+    const auto at = [&] (double step) {
+        const std::uint64_t a = 0x632be59bd9b4e019u, b = 0x9e3779b97f4a7c15u;
+        return jingleUnit (jingleMix (d.seed + a * (std::uint64_t) (p + 1 + 7 * which) + (std::uint64_t) (std::int64_t) step * b));
+    };
+    const double w = f * f * (3.0 - 2.0 * f);
+    return at (k) + (at (k + 1.0) - at (k)) * w;
+}
+} // namespace
+
+// The rings on piece `piece` (1 + its index in pieces), each as a layer of its own after its piece: what it hides (its
+// band in quads, each jingle; darkened as the pieces' outlines) and its lines. Cymbalis's jingleScreen with the KIT
+// page's projection: the same ring, jingles, cups and rivets, colours and widths (scaled as the hardware's lines), each
+// pair's upper jingle lifted and tipped by its shake.
+void KitCymbalWire::addJingles (int piece, double seconds, CymbalDrawing& out) const
+{
+    for (int r = 0; r < kJingleRings; ++r)
+    {
+        if (! jingleOn[(size_t) r] || rings[(size_t) r] == nullptr || ringPiece[(size_t) r] != piece)
+            continue;
+        const auto& d = *static_cast<const cw::JingleDrawing*> (rings[(size_t) r].get());
+        const auto& p = pieces[(size_t) piece - 1];
+        const auto pl = placeOf (*p.geo);
+        const auto& f = p.frame;
+        const float u = (float) (pxPerR * p.geo->shape.R / place.R / p.geo->camera.scale); // as the piece's own lines
+        const double spin = f.spinDeg * kDeg, cs = std::cos (spin), sn = std::sin (spin);
+        const auto at = [&] (double x, double y, double z) {
+            const double X = x * cs - y * sn, Y = x * sn + y * cs;
+            return cam.project (pl.world (X, Y, z + f.lift - 2.2 * (X * f.tiltX + Y * f.tiltY)));
+        };
+        CymbalDrawing::Layer l;
+        const auto ring = [&] (int n, auto point, cw::Rgb colour, float width, std::vector<Pt>* outline) {
+            auto prev = point (0);
+            if (outline != nullptr)
+                outline->push_back (prev);
+            for (int k = 1; k <= n; ++k)
+            {
+                const auto q = point (k % n);
+                l.segments.push_back ({ prev, q, rgb255 (colour), width * u, false });
+                if (outline != nullptr && k < n)
+                    outline->push_back (q);
+                prev = q;
+            }
+        };
+        {
+            const int n = cw::kJingleRingSegments;
+            const double ro = d.ringR + d.halfWidth, ri = d.ringR - d.halfWidth;
+            for (int k = 0; k < n; ++k)
+            {
+                const double a0 = 2.0 * kPi * k / n, a1 = 2.0 * kPi * (k + 1) / n;
+                l.clears.push_back ({ at (ro * std::cos (a0), ro * std::sin (a0), d.z), at (ro * std::cos (a1), ro * std::sin (a1), d.z),
+                                      at (ri * std::cos (a1), ri * std::sin (a1), d.z), at (ri * std::cos (a0), ri * std::sin (a0), d.z) });
+            }
+            for (const double rr : { ro, ri })
+                ring (n, [&] (int k) { const double a = 2.0 * kPi * k / n; return at (rr * std::cos (a), rr * std::sin (a), d.z); },
+                      cw::jingleColour::ring, 1.0f, nullptr);
+        }
+        for (int q = 0; q < cw::kJinglePairs; ++q)
+        {
+            const double cx = d.ringR * std::cos (d.theta[(std::size_t) q]), cy = d.ringR * std::sin (d.theta[(std::size_t) q]);
+            const double s = std::clamp ((double) jingleShakes[(size_t) (r * kJinglePairs + q)], 0.0, 1.5);
+            const double lift = s > 0.0 ? d.maxLift * s * jingleNoise (d, q, 0, seconds) : 0.0;
+            const double tip = s > 0.0 ? d.maxTip * s * jingleNoise (d, q, 1, seconds) : 0.0;
+            const double dir = s > 0.0 ? 2.0 * kPi * jingleNoise (d, q, 2, seconds) : 0.0;
+            const int n = cw::kJingleSegments;
+            const double zl = d.z + d.gap, zu = d.z + 2.0 * d.gap + lift;
+            const auto disc = [&] (double rad, double z, double tipBy) {
+                return [&, rad, z, tipBy] (int k) {
+                    const double a = 2.0 * kPi * k / n;
+                    return at (cx + rad * std::cos (a), cy + rad * std::sin (a), z + tipBy * std::cos (a - dir));
+                };
+            };
+            l.clears.emplace_back();
+            ring (n, disc (d.jingleR, zl, 0.0), cw::jingleColour::lower, 1.0f, &l.clears.back());
+            l.clears.emplace_back();
+            ring (n, disc (d.jingleR, zu, tip), cw::jingleColour::upper, 1.2f, &l.clears.back());
+            ring (n / 2, disc (0.45 * d.jingleR, zu + 0.6 * d.gap, 0.45 * tip), cw::jingleColour::upper, 1.0f, nullptr);
+            ring (8, disc (0.13 * d.jingleR, zu + 0.9 * d.gap, 0.0), cw::jingleColour::rivet, 1.5f, nullptr);
+        }
+        for (auto& c : l.clears)
+            c = hull (std::move (c));
+        out.more.push_back (std::move (l));
+    }
+}
+
 // A stack (PRIMAL STACK, Cymbalis's stack_draw): every piece at its height on the stand, each with
 // every hit (its own hits flex and flash it, all of them wobble it: the whole stack as one); drawn
 // bottom up, each piece hiding the pieces under it by its rim's outline; the felt, washer and wing
@@ -647,8 +777,10 @@ bool KitCymbalWire::drawStack (const cw::Hit* hits, int numHits, double nowMs, d
     }
 
     // the pieces bottom up (lower[n - 1], the china, first), then the top piece: the first in
-    // segments, the second after its outline in segments2, the others as layers of their own
+    // segments, the second after its outline in segments2, the others as layers of their own; a jingle ring after its
+    // piece, as a layer of its own (the pieces above it hide it)
     const int n = (int) pieces.size();
+    const bool withRings = ringsBuilt && (jingleOn[0] || jingleOn[1]);
     std::vector<Pt> all;
     const auto layer = [&] (const cw::Geometry& pg, const Mesh& mesh, const cw::Frame& f, int i) {
         auto rim = rimOutline (pg, f);
@@ -656,7 +788,7 @@ bool KitCymbalWire::drawStack (const cw::Hit* hits, int numHits, double nowMs, d
         out.hides.push_back (rim);
         if (i == 0)
             addLines (pg, mesh, f, out.segments);
-        else if (i == 1)
+        else if (i == 1 && ! withRings)   // with a ring on, every piece above the first is a layer, the rings between
         {
             out.clears.push_back (std::move (rim));
             addLines (pg, mesh, f, out.segments2);
@@ -670,7 +802,14 @@ bool KitCymbalWire::drawStack (const cw::Hit* hits, int numHits, double nowMs, d
         }
     };
     for (int k = n - 1; k >= 0; --k)
+    {
         layer (*pieces[(size_t) k].geo, pieces[(size_t) k].mesh, pieces[(size_t) k].frame, n - 1 - k);
+        if (withRings)
+            addJingles (k + 1, nowMs * 0.001, out);
+    }
+    if (withRings) // a ring still shaking moves (drawn again until it rests)
+        for (size_t k = 0; k < jingleShakes.size(); ++k)
+            moving = moving || (jingleOn[k / (size_t) kJinglePairs] && jingleShakes[k] > 0.0f);
     layer (g, topMesh, frame, n);
 
     // the hardware on the top piece (its spin and tilt, standing on its height)

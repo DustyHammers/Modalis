@@ -279,8 +279,34 @@ void WireView::makeCymbalWires()
     cymbalSlots.resize (positions.size());
     for (size_t p = 0; p < positions.size(); ++p)
         if (cymbalSlots[p].preset >= 0 && cymbalSlots[p].wire == nullptr)
+        {
             cymbalSlots[p].wire = std::make_unique<wire::KitCymbalWire> (positions[p], cymbalSlots[p].preset,
                                                                           kitCam().scaledAbout (positions[p].centre, positions[p].drawScale));
+            cymbalSlots[p].wire->setJingles (cymbalSlots[p].jingleOn, cymbalSlots[p].jingleShakes);
+        }
+}
+
+void WireView::setCymbalJingles (int kitCymbal, const bool* ringOn, const float* shakes)
+{
+    const int p = wire::positionOfKitCymbal (kitCymbal);
+    if (p < 0 || (size_t) p >= cymbalSlots.size())
+        return;
+    auto& slot = cymbalSlots[(size_t) p];
+    auto on = slot.jingleOn;
+    auto next = slot.jingleShakes;
+    for (size_t r = 0; r < on.size(); ++r)
+        on[r] = ringOn != nullptr && ringOn[r];
+    for (size_t k = 0; k < next.size(); ++k)
+        next[k] = on[k / (size_t) wire::KitCymbalWire::kJinglePairs] && shakes != nullptr ? juce::jlimit (0.0f, 1.5f, shakes[k]) : 0.0f;
+    if (on == slot.jingleOn && next == slot.jingleShakes)
+        return;
+    slot.jingleSwitched = slot.jingleSwitched || on != slot.jingleOn;
+    slot.jingleOn = on;
+    slot.jingleShakes = next;
+    if (slot.wire != nullptr)
+        slot.wire->setJingles (on, next);
+    if (mode == Mode::kit && ! needsBuild && frame.isValid() && cymbalsAnimating() && ! isTimerRunning())
+        startTimerHz (30);
 }
 
 void WireView::setCymbalOpening (int kitCymbal, float opening)
@@ -425,6 +451,8 @@ void WireView::drawLayer (size_t i, double nowMs, LayerWork& work)
     it.layerSel = sel;
     it.drawnOpening = slot.opening;
     it.wasMoving = false;
+    if (it.kind == ItemKind::cymbal)
+        slot.jingleSwitched = false;
     work.changed = box;
     if (box.isEmpty() || slot.wire == nullptr)
     {
@@ -669,7 +697,7 @@ std::vector<size_t> WireView::cymbalsDue (double nowMs, Moving cymbals)
         if (it.kind == ItemKind::drum)
             continue;
         const auto& slot = cymbalSlots[(size_t) it.position];
-        const bool moves = (it.kind == ItemKind::cymbal && (slot.numHits > 0 || it.wasMoving))
+        const bool moves = (it.kind == ItemKind::cymbal && (slot.numHits > 0 || it.wasMoving || slot.jingleSwitched))
                            || std::abs (slot.opening - it.drawnOpening) > 1.0e-3;
         const bool now = cymbals == Moving::all || (cymbals == Moving::half && it.phase == (tick & 1));
         const bool redraw = (moves && now) || layerSelected (it) != it.layerSel;
@@ -699,7 +727,8 @@ bool WireView::cymbalsAnimating() const
             return true;
     for (const auto& it : items)
         if (it.kind != ItemKind::drum
-            && (it.wasMoving || std::abs (cymbalSlots[(size_t) it.position].opening - it.drawnOpening) > 1.0e-3 || layerSelected (it) != it.layerSel))
+            && (it.wasMoving || std::abs (cymbalSlots[(size_t) it.position].opening - it.drawnOpening) > 1.0e-3 || layerSelected (it) != it.layerSel
+                || (it.kind == ItemKind::cymbal && cymbalSlots[(size_t) it.position].jingleSwitched)))
             return true;
     return false;
 }
