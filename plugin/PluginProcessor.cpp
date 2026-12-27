@@ -714,6 +714,13 @@ void TympanisProcessor::makeSlotSettings(size_t d)
             levelRange(), 0.0f, A().withLabel("dB").withStringFromValueFunction(dbText)));
         drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "pan"), 1 }, name + " Pan",
             juce::NormalisableRange<float>(-1.0f, 1.0f, 0.01f), defaultPan(std::string(typeKey(slots[d])).c_str())));
+        // Width (Kris, 2026-12-27, mockup WIDTH_in_PAN E: inside the PAN knob): the drum's own stereo image, 0 % mono ..
+        // 100 % as recorded (the default: the same bits) .. 200 % twice its side, before Pan places it (Kit::setDrumWidth).
+        // A drum setting as Pan (session state, not a host parameter); every drum is stereo.
+        drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "width"), 1 }, name + " Width",
+            juce::NormalisableRange<float>(0.0f, 2.0f, 0.01f), 1.0f,
+            A().withStringFromValueFunction(percentText)
+               .withValueFromStringFunction([](const juce::String& s) { return s.retainCharacters("0123456789.-").getFloatValue() / 100.0f; })));
         // (Rim Shots by Velocity, a switch here from 2026-11-29, is the velocity map's rim-shot
         // threshold since 2026-12-06: Kris, the switch removed; a session with it on opens at 120)
         drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "vel_sens"), 1 }, name + " Velocity Sensitivity",
@@ -998,6 +1005,7 @@ void TympanisProcessor::bindSlot(size_t d)
     p.shell = drumSettings.raw(pid(d, "shell"));   // null on the roto-toms
     p.level = drumSettings.raw(pid(d, "level"));
     p.pan = drumSettings.raw(pid(d, "pan"));
+    p.width = drumSettings.raw(pid(d, "width"));
     p.velSens = drumSettings.raw(pid(d, "vel_sens"));
     p.snares = slots[d].engineOff >= 0 ? drumSettings.raw(pid(d, "snares")) : nullptr;
     p.wire = slots[d].engineOff >= 0 ? drumSettings.raw(pid(d, "wire_tension")) : nullptr;
@@ -1024,6 +1032,7 @@ static double kTomGlide(std::string_view) noexcept
 void TympanisProcessor::configureKit(Kit& kk)
 {
     kk.setWireTone(true);   // the wires coloured by the drum that rattles them (render 99 E)
+    kk.setBuzzFromWires(true);   // each snare's buzz from its own wires: their level, length and stereo image (2026-12-27)
     // the piccolo rings along with the kit at the Snare's level (Kris, 2026-11-29: it was
     // 4 dB louder, its head and its darker wires)
     for (const auto& info : activeDrums())
@@ -1591,6 +1600,7 @@ bool TympanisProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
 
 void TympanisProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
+    throwArmed.store(false);
     left.assign((size_t) std::max(samplesPerBlock, 32), 0.0);
     right = left;
     // The kit cymbals: each instrument loaded with its preset and prepared at this rate (a new rate
@@ -1759,9 +1769,17 @@ void TympanisProcessor::applyParameters()
         // the Snares switch: off, the snare rings along with the kit at kWiresOffSym (its ring and
         // buzz very low; Kris, 2026-11-29)
         if (p.snares != nullptr)
+        {
+            const float was = p.last[8];
             if (const float v = p.snares->load(); changed(8, v))
+            {
                 for (const int e : engines)
                     if (e >= 0) kit->setSymDrive(e, v > 0.5f ? 1.0 : Kit::kWiresOffSym);
+                // the wires thrown on or off (Drum::throwWires), when the switch moves (not when the kit is set up)
+                if (! std::isnan(was) && (was > 0.5f) != (v > 0.5f) && slots[d].engine >= 0 && throwArmed.load())
+                    kit->throwWires(slots[d].engine, v > 0.5f);
+            }
+        }
         // Snare Wood Hoops: the Snare's two models (their cross sticks strike the wood from the
         // next hit); the piccolo has die-cast hoops
         if (p.hoops != nullptr)
@@ -1801,6 +1819,9 @@ void TympanisProcessor::applyParameters()
         const double g = dbGain(p.level->load()) * main;
         for (const int e : engines)
             if (e >= 0) kit->setDrumImage(e, g, p.pan->load());
+        // its width before the pan (Kit::setDrumWidth; 1 as recorded)
+        for (const int e : engines)
+            if (e >= 0) kit->setDrumWidth(e, p.width->load());
     }
     const float b = buzzParam->load();
     // Snare Buzz 0 .. 1 drives the engine's 0 .. 1.1: the default 0.5 is the engine's 0.55 (Kris,
@@ -2187,6 +2208,7 @@ void TympanisProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     if (! lock.owns_lock()) return;
     claimLearnedNote(midi); // a learn's note replaces what played it (before anything plays)
     if (kitLoaded && kit != nullptr) renderDrums(buffer, midi);
+    throwArmed.store(true);
     // then the kit cymbals, one after another on this thread, added to the drums
     renderCymbals(buffer, midi, n);
 }
@@ -2635,6 +2657,7 @@ void TympanisProcessor::setStateInformation(const void* data, int sizeInBytes)
 void TympanisProcessor::applyStateTree(const juce::ValueTree& root)
 {
     const std::lock_guard<std::recursive_mutex> editLock(structureLock);   // the audio thread waits out the edit (silent blocks)
+    throwArmed.store(false);   // a loaded session's or kit's Snares switch throws no wires
     drumPoses.fill({});
     cymbalPoses.fill({});
     hatPedalPoses.fill({});

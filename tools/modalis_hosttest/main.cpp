@@ -3170,8 +3170,8 @@ int runChecks()
     {
         Host h(44100, 256);
         check(h.p->isKitLoaded(), "baked kit loads" + (h.p->isKitLoaded() ? juce::String() : ": " + h.p->getLoadError()));
-        check(h.p->getParameters().size() == 2 && h.p->drumSettingList().size() == 307,
-              "2 host parameters (snare buzz, main volume); 307 drum settings, not the host's (15 x tune, lug detune, decay, size, shell resonance, level, pan, velocity sensitivity; 13 x strike position, hit variation; 10 x heads; 2 x beater height, beater; "
+        check(h.p->getParameters().size() == 2 && h.p->drumSettingList().size() == 322,
+              "2 host parameters (snare buzz, main volume); 322 drum settings, not the host's (15 x tune, lug detune, decay, size, shell resonance, level, pan, width, velocity sensitivity; 13 x strike position, hit variation; 10 x heads; 2 x beater height, beater; "
               "2 x snares on/off, wire tension; 7 x wood hoops (the Snare, the toms); 136 lug turns: the toms 6 or 8 a head and the Snare and the Popcorn Snare 8, "
               "both heads, the gong drum 8 and the octobans 4, one head): "
                   + juce::String(h.p->getParameters().size()) + ", " + juce::String((int) h.p->drumSettingList().size()));
@@ -3635,7 +3635,24 @@ int runChecks()
             double eOn = 0, eFlip = 0;
             for (size_t i = 4410; i < yOn.size(); ++i) { eOn += (double) yOn[i] * yOn[i]; eFlip += (double) yFlip[i] * yFlip[i]; }
             const double flipDb = 10 * std::log10(eFlip / eOn);
-            check(std::abs(flipDb) < 1.0, juce::String(key) + ": flipping the switch leaves a ringing hit ringing (" + juce::String(flipDb, 2) + " dB)");
+            // since 2026-12-27 the switch also throws the wires (Drum::throwWires): the hit is not cut, the throw adds its own sound
+            check(flipDb > -1.0, juce::String(key) + ": flipping the switch leaves a ringing hit ringing (" + juce::String(flipDb, 2) + " dB, the wires' throw added)");
+            {
+                // the wires thrown (Kris, 2026-12-27): moving the switch while the plugin plays sounds the snare with no hit; a
+                // switch set before playing (a loaded session or kit) throws nothing
+                Host q(44100, 256), pre(44100, 256);
+                pre.set(sw.toRawUTF8(), 0.0f);
+                const auto quiet = pre.play({}, 44100, 256);
+                const auto thrown = q.play({}, 66150, 256, 10, [&](int64_t s) {
+                    if (s == 2560) q.set(sw.toRawUTF8(), 0.0f);
+                    if (s == 33280) q.set(sw.toRawUTF8(), 1.0f);
+                });
+                const double pOff = peak(thrown, 2560, 33280), pOn = peak(thrown, 33280, thrown.size());
+                check(peak(quiet) == 0.0 && pOff > 0.003 && pOff < 0.2 && pOn > 0.003 && pOn < 0.2,
+                      juce::String(key) + ": the switch moved while playing throws the wires (off peak " + juce::String(juce::Decibels::gainToDecibels(pOff), 1)
+                          + " dB, on " + juce::String(juce::Decibels::gainToDecibels(pOn), 1) + " dB); set before playing, none (silent: "
+                          + (peak(quiet) == 0.0 ? "yes" : "no") + ")");
+            }
             // Snare Wire Tension: looser rings longer with the snares on (the tail 0.2 .. 1 s up);
             // with them off it changes nothing (the wires-off model has no wires)
             Host loose(44100, 256), looseOff(44100, 256);
@@ -4738,6 +4755,52 @@ int runChecks()
             for (size_t i = 0; i < yt.size() && i < centreL.size(); ++i)
                 dt = std::max({ dt, (double) std::abs(yt[i] - centreL[i]), (double) std::abs(tiny.lastRight[i] - centreR[i]) });
             check(dt == 0.0 && yt.size() == centreL.size(), "a pan of 1e-6 is the centre: the same bits as centred (max difference " + juce::String(dt, 12) + ")");
+        }
+        {
+            // WIDTH (Kris, 2026-12-27, mockup WIDTH_in_PAN E; Kit::setDrumWidth): the drum's side times the width before the
+            // pan, its middle as it is. 100 % the same bits as before (the default); 0 % mono (L and R the same bits); 200 %
+            // twice the side; 50 % half; and panned, the narrowed image placed by the pan as before (at 0 % both channels
+            // carry the middle, the far one 4 dB down at hard pan as a mono drum's)
+            const auto widthRun = [&](float w, float pan) {
+                Host hw(44100, 256);
+                hw.set("snare_buzz", 0.0f);
+                const auto m = monoHost(hw);
+                hw.set((m.second + "_width").toRawUTF8(), w);
+                hw.set((m.second + "_pan").toRawUTF8(), pan);
+                auto y = hw.play({ { 10, m.first, 127 } }, 22050, 256);
+                return std::make_pair(y, hw.lastRight);
+            };
+            const auto w1 = widthRun(1.0f, 0.0f), w0 = widthRun(0.0f, 0.0f), w2 = widthRun(2.0f, 0.0f), wh = widthRun(0.5f, 0.0f);
+            const bool same = w1.first == centreL && w1.second == centreR;
+            double dMid = 0, d2 = 0, dh = 0, side1 = 0;
+            for (size_t i = 0; i < w1.first.size(); ++i)
+            {
+                const double m1 = 0.5 * ((double) w1.first[i] + w1.second[i]), s1 = 0.5 * ((double) w1.first[i] - w1.second[i]);
+                dMid = std::max({ dMid, std::abs(0.5 * ((double) w2.first[i] + w2.second[i]) - m1), std::abs((double) w0.first[i] - m1) });
+                d2 = std::max(d2, std::abs(0.5 * ((double) w2.first[i] - w2.second[i]) - 2 * s1));
+                dh = std::max(dh, std::abs(0.5 * ((double) wh.first[i] - wh.second[i]) - 0.5 * s1));
+                side1 = std::max(side1, std::abs(s1));
+            }
+            const bool mono = w0.first == w0.second;
+            const auto p0w = widthRun(0.0f, 1.0f);
+            double nearE = 0, farE = 0;
+            for (size_t i = 0; i < p0w.first.size(); ++i) { farE += (double) p0w.first[i] * p0w.first[i]; nearE += (double) p0w.second[i] * p0w.second[i]; }
+            const double farDb = 10 * std::log10(farE / nearE);
+            check(same && mono && side1 > 1e-3 && dMid < 1e-6 && d2 < 1e-6 && dh < 1e-6 && std::abs(farDb + 4.0) < 1.5,
+                  "WIDTH: 100 % the same bits as before; 0 % mono (L and R the same bits); 200 % twice the side, 50 % half, the middle as "
+                  "it is (largest differences " + juce::String(dMid, 9) + ", " + juce::String(d2, 9) + ", " + juce::String(dh, 9)
+                      + "); 0 % at hard right: the far channel " + juce::String(farDb, 1) + " dB, as a mono drum's");
+            // kept with the session
+            Host a(44100, 256);
+            a.set("tom3_width", 1.37f);
+            juce::MemoryBlock mb;
+            a.p->getStateInformation(mb);
+            Host b(44100, 256);
+            b.p->setStateInformation(mb.getData(), (int) mb.getSize());
+            const auto* wb = b.p->parameter("tom3_width");
+            check(wb != nullptr && std::abs(wb->convertFrom0to1(wb->getValue()) - 1.37f) < 0.006f && b.p->parameter("tom1_width") != nullptr
+                      && std::abs(b.p->parameter("tom1_width")->convertFrom0to1(b.p->parameter("tom1_width")->getValue()) - 1.0f) < 1e-6f,
+                  "WIDTH is kept with the session (Tom 3 at 137 %, the others at 100 %)");
         }
         Host vol(44100, 256);
         vol.set("main_volume", -6.0f);

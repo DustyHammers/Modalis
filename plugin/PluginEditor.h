@@ -91,6 +91,9 @@ public:
     int popupScrollForTest (int y = -1);
     void setSettingsScrollForTest (int y) { setSettingsScroll (y); }
     void setEditingForTest (bool on, bool above, int side = 0) { editAbove = above; editSide = above ? 0 : side; setEditing (on); layoutEdit(); }
+    // test hook: the PAN knob's label as while WIDTH is dragged (WIDTH n%), or not
+    void showWidthDragForTest (bool on) { draggingKnob = on ? panKnobIndex() : -1; draggingWidth = on; repaint(); }
+    juce::Slider& widthSliderForTest() { return widthSlider; }
     void openAddMenuForTest() { openAddMenu(); }
     void openFinishMenuForTest() { openFinishMenu(); }
     // The CYMBAL tab's VELOCITY MAP window (Cymbalis's), for the selected kit cymbal: open or closed (on the CYMBAL tab only).
@@ -202,6 +205,12 @@ private:
     std::array<std::unique_ptr<Knob>, 5> knobs;
     std::array<std::unique_ptr<juce::SliderParameterAttachment>, 5> knobAttachments;
     int draggingKnob = -1;
+    // the drum's WIDTH inside the PAN knob (Kris, 2026-12-27, mockup WIDTH_in_PAN E): a hidden slider bound to
+    // <key>_width, driven by a drag inside the PAN knob's rings; while it is dragged the PAN label reads WIDTH n%
+    juce::Slider widthSlider;
+    std::unique_ptr<juce::SliderParameterAttachment> widthAttachment;
+    bool draggingWidth = false;
+    int panKnobIndex() const;
     std::unique_ptr<HeadControl> headControl;   // STRIKE POSITION / BEATER HEIGHT and HIT VARIATION on the head, under the drum
     void placeHeadControl();
 public:

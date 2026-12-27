@@ -406,6 +406,29 @@ int main (int argc, char** argv)
         return 0;
     }
 
+    // WIDTH inside the PAN knob (Kris, 2026-12-27, mockup WIDTH_in_PAN E): Tom 3's DRUM page at 2x with its pan and width
+    // set, the PAN knob's label as while WIDTH is dragged on the third
+    if (argc > 2 && juce::String (argv[2]) == "width")
+    {
+        const int t3 = drumOf ("tom3");
+        const auto set = [&] (const char* id, float v) {
+            if (auto* p = processor.parameter (id)) p->setValueNotifyingHost (p->convertTo0to1 (v));
+        };
+        const struct { float pan, width; bool dragging; const char* name; } shots[] = {
+            { 0.0f, 1.0f, false, "width-100-centre.png" }, { -0.3f, 0.6f, false, "width-60-L30.png" },
+            { 0.5f, 1.6f, true, "width-160-R50-dragging.png" }, { 0.0f, 2.0f, false, "width-200-centre.png" },
+            { 0.0f, 0.0f, false, "width-0-centre.png" } };
+        for (const auto& s : shots)
+        {
+            set ("tom3_pan", s.pan);
+            set ("tom3_width", s.width);
+            auto e = open (Content::drumPage, t3, 3072);
+            e->content().showWidthDragForTest (s.dragging);
+            save (*e, dir.getChildFile (s.name));
+        }
+        return 0;
+    }
+
     // The copper snare (Kris, 2026-12-12, mockup CU_C): added to the kit and in the main snare's place
     if (argc > 2 && juce::String (argv[2]) == "copper")
     {

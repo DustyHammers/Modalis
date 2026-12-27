@@ -386,6 +386,9 @@ private:
     dhpool::JobPool renderPool;       // the drums' pool: only with setRenderThreadsForTesting
     int testThreads = 1, testTimingSamples = 0;
     bool kitLoaded = false;
+    // the wires thrown on or off (Drum::throwWires) play only for a Snares switch moved while the plugin plays: not for the
+    // values a prepare or a loaded session or kit sets (off until the first block after them has rendered)
+    std::atomic<bool> throwArmed { false };
     juce::String loadError;
     std::vector<std::string> tuningApplied, tuningRefused; // the bundle's tuning files (bundleTuningApplied)
 
@@ -401,6 +404,7 @@ private:
         std::atomic<float>* shell = nullptr;       // Shell Resonance
         std::atomic<float>* level = nullptr;
         std::atomic<float>* pan = nullptr;
+        std::atomic<float>* width = nullptr;   // <key>_width: the drum's image, 0 .. 2 (Kit::setDrumWidth)
         std::atomic<float>* velSens = nullptr;     // read at each strike
         std::atomic<float>* snares = nullptr;      // the Snares On/Off switch, read at each strike; null without one
         std::atomic<float>* wire = nullptr;        // Snare Wire Tension; null without snares

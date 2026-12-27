@@ -199,6 +199,12 @@ juce::String levelText (float v)
 // Vertical drag, double-click resets, no mouse wheel. Drawn in design units under the editor's transform, so it is sharp
 // at every size and on Retina screens. The component is 156 square so the dot's glow is never cut; only the 128 square
 // in its middle takes the mouse.
+// The DRUM page's PAN knob carries the drum's WIDTH (Kris, 2026-12-27, mockup WIDTH_in_PAN E, the filled wedge): inside
+// the lathe rings a wedge from the centre out to the rings' edge, pointing where the knob stands, its half-angle 45
+// degrees x the width (100 %: a quarter of the circle; 200 %: a half moon; 0 %: a thin line, mono), a soft bronze fill
+// brightest at its edge with the rings showing through. A vertical drag that starts inside the rings sets WIDTH (the
+// knob's own sensitivity: 300 units the whole range); outside them, on the arc, PAN as before; a double-click inside
+// the rings resets WIDTH, outside PAN.
 class Knob final : public juce::Slider
 {
 public:
@@ -214,12 +220,55 @@ public:
 
     bool hitTest (int x, int y) override { return getLocalBounds().reduced (margin).contains (x, y); }
 
+    // the slider the wedge shows and a drag inside the rings sets (the drum's <key>_width), or none
+    void setWidthSlider (juce::Slider* w) { widthSlider = w; repaint(); }
+    static constexpr float kWidthReach = 48.0f;   // the wedge's radius, the rings' edge; a press within 50 drags WIDTH
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        widthDrag = widthSlider != nullptr && e.position.getDistanceFrom (getLocalBounds().toFloat().getCentre()) <= kWidthReach + 2.0f;
+        if (! widthDrag) { juce::Slider::mouseDown (e); return; }
+        widthGesture.emplace (*widthSlider);
+        widthFrom = widthSlider->getValue();
+        pressY = e.position.y;
+    }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (! widthDrag) { juce::Slider::mouseDrag (e); return; }
+        const double range = widthSlider->getMaximum() - widthSlider->getMinimum();
+        widthSlider->setValue (widthFrom + (double) (pressY - e.position.y) / 300.0 * range, juce::sendNotificationSync);
+        repaint();
+    }
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if (! widthDrag) { juce::Slider::mouseUp (e); return; }
+        widthGesture.reset();
+        widthDrag = false;
+        repaint();
+    }
+    void mouseDoubleClick (const juce::MouseEvent& e) override
+    {
+        if (widthSlider == nullptr || e.position.getDistanceFrom (getLocalBounds().toFloat().getCentre()) > kWidthReach + 2.0f)
+        {
+            juce::Slider::mouseDoubleClick (e);
+            return;
+        }
+        if (widthSlider->isDoubleClickReturnEnabled())
+        {
+            juce::Slider::ScopedDragNotification n (*widthSlider);
+            widthSlider->setValue (widthSlider->getDoubleClickReturnValue(), juce::sendNotificationSync);
+        }
+        repaint();
+    }
+
     void paint (juce::Graphics& g) override
     {
         // p: the knob's position 0-1, which places the dot and lights the arc
         const float p = (float) juce::jlimit (0.0, 1.0, valueToProportionOfLength (getValue()));
         const auto c = getLocalBounds().toFloat().getCentre();
         paintRings (g, c);
+        if (widthSlider != nullptr)
+            paintWidth (g, c, -kSweep + 2.0f * kSweep * p, (float) widthSlider->getValue());
         paintArc (g, c, -kSweep, kSweep, [] (float) { return palette::arcTrack; });
         const auto gold = [] (float t) { return palette::arcDark.interpolatedWith (palette::arcBright, juce::jlimit (0.0f, 1.0f, t)); };
         if (bipolar)
@@ -240,6 +289,34 @@ public:
 
 private:
     static constexpr float kRadius = 63.0f, kWidth = 2.5f, kSweep = 150.0f;
+    juce::Slider* widthSlider = nullptr;
+    bool widthDrag = false;
+    double widthFrom = 1.0;
+    float pressY = 0;
+    std::optional<juce::Slider::ScopedDragNotification> widthGesture;
+
+    // the width wedge (mockup E): from the centre to the rings' edge, centred on `towards` (degrees clockwise from 12
+    // o'clock), half-angle 45 x w; filled bronze-gold from 5 % at the centre to 42 % at its edge, outlined at 55 %
+    static void paintWidth (juce::Graphics& g, juce::Point<float> c, float towards, float w)
+    {
+        const float half = 45.0f * juce::jlimit (0.0f, 2.0f, w);
+        if (half < 1.0f)
+        {
+            g.setColour (palette::arcBright.withAlpha (0.85f));
+            g.drawLine (juce::Line<float> (c, onCircle (c, kWidthReach, towards)), 2.0f);
+            return;
+        }
+        juce::Path wedge;
+        wedge.startNewSubPath (c);
+        wedge.addCentredArc (c.x, c.y, kWidthReach, kWidthReach, 0.0f, juce::degreesToRadians (towards - half),
+                             juce::degreesToRadians (towards + half), false);
+        wedge.closeSubPath();
+        g.setGradientFill (juce::ColourGradient (palette::arcBright.withAlpha (0.05f), c, palette::arcBright.withAlpha (0.42f),
+                                                 c.translated (kWidthReach, 0.0f), true));
+        g.fillPath (wedge);
+        g.setColour (palette::arcBright.withAlpha (0.55f));
+        g.strokePath (wedge, juce::PathStrokeType (1.0f, juce::PathStrokeType::mitered));
+    }
 
     // Knob A's four lathe rings round the centre: radii 20, 29, 38, 47, 0.7 wide, bronze at 18, 22, 26, 30 %.
     static void paintRings (juce::Graphics& g, juce::Point<float> c)
@@ -2868,6 +2945,11 @@ Content::Content (TympanisProcessor& p)
         knobs[i]->setTitle (knobSpecs[i].label);
         knobs[i]->addListener (this);
         addChildComponent (*knobs[i]);
+        if (juce::String (knobSpecs[i].suffix) == "pan")
+        {
+            knobs[i]->setWidthSlider (&widthSlider); // the drum's WIDTH inside it (mockup WIDTH_in_PAN E)
+            widthSlider.addListener (this);
+        }
     }
     headControl = std::make_unique<HeadControl> (assets);
     addChildComponent (*headControl);
@@ -3199,6 +3281,14 @@ void Content::attachDrum()
         if (auto* prm = processor.parameter (id))
             knobs[i]->setDoubleClickReturnValue (true, prm->convertFrom0to1 (prm->getDefaultValue()));
     }
+    // the drum's WIDTH, shown and dragged inside the PAN knob
+    widthAttachment.reset();
+    widthAttachment = makeSettingAttachment (processor.params, paramId ("width"), widthSlider);
+    if (auto* prm = processor.parameter (paramId ("width")))
+        widthSlider.setDoubleClickReturnValue (true, prm->convertFrom0to1 (prm->getDefaultValue()));
+    for (size_t i = 0; i < knobs.size(); ++i)
+        if (juce::String (knobSpecs[i].suffix) == "pan")
+            knobs[i]->repaint();
 }
 
 // The TUNING page's drum rows, 56 apart from y 160: only those the drum has (Kris, 2026-12-05: a row
@@ -3790,9 +3880,22 @@ juce::Rectangle<int> Content::knobLabelArea (int k) const
     return juce::Rectangle<float> (c.x - 150.0f, c.y - kKnobLabelAbove - 8.0f, 300.0f, 30.0f).toNearestInt();
 }
 
+int Content::panKnobIndex() const
+{
+    for (size_t i = 0; i < knobSpecs.size(); ++i)
+        if (juce::String (knobSpecs[i].suffix) == "pan")
+            return (int) i;
+    return -1;
+}
+
 void Content::sliderValueChanged (juce::Slider* s)
 {
-    if (draggingKnob >= 0 && knobs[(size_t) draggingKnob].get() == s)
+    if (s == &widthSlider)
+    {
+        if (const int k = panKnobIndex(); k >= 0)
+            knobs[(size_t) k]->repaint(); // the wedge
+    }
+    if (draggingKnob >= 0 && (knobs[(size_t) draggingKnob].get() == s || (draggingWidth && s == &widthSlider)))
         repaint (knobLabelArea (draggingKnob));
 }
 
@@ -3801,6 +3904,11 @@ void Content::sliderDragStarted (juce::Slider* s)
     for (size_t i = 0; i < knobs.size(); ++i)
         if (knobs[i].get() == s)
             draggingKnob = (int) i;
+    if (s == &widthSlider)
+    {
+        draggingKnob = panKnobIndex(); // the PAN label reads WIDTH n% while it is dragged
+        draggingWidth = true;
+    }
     if (draggingKnob >= 0)
         repaint (knobLabelArea (draggingKnob));
 }
@@ -3810,6 +3918,7 @@ void Content::sliderDragEnded (juce::Slider*)
     if (draggingKnob >= 0)
         repaint (knobLabelArea (draggingKnob));
     draggingKnob = -1;
+    draggingWidth = false;
 }
 
 void Content::showPopup (std::unique_ptr<juce::Component> panel, juce::Rectangle<int> bounds, std::function<void()> onClose)
@@ -4573,7 +4682,9 @@ void Content::paintDrumPage (juce::Graphics& g)
         // VELOCITY SENSITIVITY at Cymbalis's spacing (3.09); the others 3.3
         const auto f = assets.font (kHeaderSize, juce::String (spec.label).length() > 16 ? 3.09f : 3.3f);
         juce::String text (spec.label);
-        if ((int) i == draggingKnob)
+        if ((int) i == draggingKnob && draggingWidth)
+            text = "WIDTH " + juce::String (juce::roundToInt (widthSlider.getValue() * 100.0)) + "%";
+        else if ((int) i == draggingKnob)
         {
             const juce::String id = spec.perDrum ? paramId (spec.suffix) : juce::String (spec.suffix);
             if (auto* prm = processor.parameter (id))
