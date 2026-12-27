@@ -36,7 +36,13 @@ public:
     // presets from its own bundle's Contents/Resources/kit and /presets. A tool that links the processor runs outside
     // a bundle: it sets its build's folders here once, before it makes a processor (MODALIS_TOOL_KIT_DIR and
     // MODALIS_TOOL_PRESETS_DIR, CMakeLists.txt). The plugin never calls it.
-    static void setPackFoldersForTools(std::string kitFolder, std::string presetsFolder);
+    static void setPackFoldersForTools(std::string kitFolder, std::string presetsFolder, std::string tuningFolder = {});
+    // The tuning files read from the bundle's Contents/Resources/tuning when this instance was made (Cymbalis's
+    // bundle_tuning: each kit cymbal's preset plays a file's tuning over its bake; Cymbalis's docs/TUNING.md,
+    // "Tuning files in the bundle"): the files applied and those refused ("<file>: <why>"). A tool reads none unless it
+    // gave setPackFoldersForTools a tuning folder.
+    const std::vector<std::string>& bundleTuningApplied() const noexcept { return tuningApplied; }
+    const std::vector<std::string>& bundleTuningRefused() const noexcept { return tuningRefused; }
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override { renderPool.release(); }
@@ -381,6 +387,7 @@ private:
     int testThreads = 1, testTimingSamples = 0;
     bool kitLoaded = false;
     juce::String loadError;
+    std::vector<std::string> tuningApplied, tuningRefused; // the bundle's tuning files (bundleTuningApplied)
 
     struct DrumParams
     {

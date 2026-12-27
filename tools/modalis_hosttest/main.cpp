@@ -1164,6 +1164,40 @@ void cymbalChecks()
         empty.deleteRecursively();
         TympanisProcessor::setPackFoldersForTools(MODALIS_TOOL_KIT_DIR, MODALIS_TOOL_PRESETS_DIR);
     }
+    {
+        // The tuning files in the bundle (Cymbalis #142, read by its shared/cymbal_tuning): a tuning folder with
+        // nova_ride.tuning.json (OUTPUT GAIN -40 dB) plays the ride at least 20 dB quieter in a new instance; a refused
+        // file (another preset's under its name) leaves the bake (within 0.01 dB), named as refused; no folder: the bakes
+        const auto folder = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("ModalisHostTestTuning");
+        folder.deleteRecursively();
+        folder.createDirectory();
+        const auto file = folder.getChildFile("nova_ride.tuning.json");
+        const auto tuningFile = [&](const char* preset) {
+            file.replaceWithText(juce::String("{\"format\": \"cymbalis-tuning\", \"version\": 1, \"preset\": \"") + preset
+                                 + "\", \"bake_format_version\": 1, \"producer\": \"modalis_hosttest\", \"cymbal\": "
+                                   "{\"output_gain_db\": -40.0, \"fixed_phases\": true, \"spaced_stereo\": true}}\n");
+        };
+        const auto ridePeak = [&](std::vector<std::string>* applied, std::vector<std::string>* refused) {
+            Host t(sr, blk);
+            if (applied != nullptr) *applied = t.p->bundleTuningApplied();
+            if (refused != nullptr) *refused = t.p->bundleTuningRefused();
+            return peak(t.playMidi({ { 4410, noteOn(10, 51, 110) } }, 44100, blk));
+        };
+        const double built = ridePeak(nullptr, nullptr);
+        tuningFile("nova_ride");
+        TympanisProcessor::setPackFoldersForTools(MODALIS_TOOL_KIT_DIR, MODALIS_TOOL_PRESETS_DIR, folder.getFullPathName().toStdString());
+        std::vector<std::string> applied, refused, applied2, refused2;
+        const double tuned = ridePeak(&applied, &refused);
+        tuningFile("stine_flat_ride"); // another preset's file under nova_ride's name: refused
+        const double kept = ridePeak(&applied2, &refused2);
+        TympanisProcessor::setPackFoldersForTools(MODALIS_TOOL_KIT_DIR, MODALIS_TOOL_PRESETS_DIR);
+        folder.deleteRecursively();
+        const double db = 20 * std::log10(std::max(tuned, 1e-12) / built), keptDb = 20 * std::log10(std::max(kept, 1e-12) / built);
+        check(built > 1e-3 && db <= -20.0 && applied.size() == 1 && applied[0] == "nova_ride.tuning.json" && refused.empty()
+                  && std::abs(keptDb) <= 0.01 && applied2.empty() && refused2.size() == 1,
+              "a tuning file in the bundle's tuning folder (nova_ride.tuning.json, OUTPUT GAIN -40 dB) plays the ride " + juce::String(db, 1)
+                  + " dB against its bake; a refused one (another preset's) leaves the bake (" + juce::String(keptDb, 2) + " dB" + (refused2.empty() ? juce::String() : ": " + juce::String(refused2[0])) + ")");
+    }
     gCymbalisLayout = true; // the checks below: how kit cymbals play (useCymbalisLayout)
     {
         // Present but not struck: the drums' output bit for bit as with every kit cymbal off (a busy
