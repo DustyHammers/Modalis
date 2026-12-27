@@ -124,6 +124,14 @@ Tried and not taken: the strands slapping once per cycle of the head, with rando
 
 **The wires ring a little longer** (render 89 A): the buzz the self-ringing added had lengthened each snare's own wire tail (150-500 ms about 1.5 dB, later up to 9 dB). `Drum::setWireSustain(kWireSustain)`, 1.15, on the wires-on models of the Snare (both sizes) and the Popcorn Snare divides their wire noise bands' decay rates by it: about the tail they had, now from their own wires.
 
+**The buzz from each snare's own wires** (Kris, 2026-12-27: "I dont want a seperate model for kit buzz ... It needs to be based on the physical snare drum in the kit"; "the buzz should emanate from where the snare sits in the stereo field"). `Kit::setBuzzFromWires(true)` (the plugin; off by default, so `modalis_render`, the port check and `kit_busy_mono.json` are untouched). Each snare's head still rings along with the kit as before. For a snare with wires (the wires-on models: `Drum::setWireContact`), that motion, with the bass drums' air (`setWireTone`), plays its own wires through `Drum::buzzWires`, in place of the baked buzz bands and the wires' tone colouring:
+- **Seated by the wires' preload:** the head motion's envelope (0.5 ms up, 30 ms down) past the seating level, 0.004 of a full hit's head motion (`kBuzzSeat`) times the drop of Wire Tension's wire preload at the buzz's setting; its share ^0.7, full at 0.25 (`kBuzzFull`), as the buzz was tuned.
+- **Its own wires' sound:** each of the snare's own noise bands rises toward a full head hit's level at that Wire Tension (`Drum::wireImage`: the strike's noise layer, its colours and level) x `kBuzzLevel` (0.5), and rings down at that band's wire decay there (no gate: the bands die away as the wires do).
+- **A longer setting for the kit:** the setting is the knob, or 0.5 (`kBuzzWireT`) where the knob is tighter (Kris: "if wire tension is set at default on the snare or tighter, we may need to use a longer wire buzz settings at those settings for other drums in order to get the right resonance effect").
+- **Its own stereo image:** each channel's own bands and its own noise (L and R uncorrelated, as the snare's wires after a hit), then the snare's Width and Pan. With the Snare at L 60 the buzz is 3.3 dB to the left, from inside its image (it was one signal on both channels).
+
+Measured (render `Kit_Buzz_Simple`, Floor Tom 1 at 120, the Snare centred, Wire Tension at its default): the wires' band (2-12 kHz) 20-600 ms -60 dB (the old buzz -57, the Snare's own hit at 120 -49), down 30 dB after 1.1 s (0.7). Kick 2 at 120: -74 (-75). A model without wires (the Snare's, the piccolo's and the copper's wires-off models) still rings and buzzes along with its baked bands as before. With Snare Buzz at 0 every default render is the same bits as before (208 renders).
+
 ## Tune (plugin)
 
 (The roto-toms: -6 .. +6, below.)

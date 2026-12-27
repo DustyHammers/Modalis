@@ -1032,6 +1032,7 @@ static double kTomGlide(std::string_view) noexcept
 void TympanisProcessor::configureKit(Kit& kk)
 {
     kk.setWireTone(true);   // the wires coloured by the drum that rattles them (render 99 E)
+    kk.setBuzzFromWires(true);   // each snare's buzz from its own wires: their level, length and stereo image (2026-12-27)
     // the piccolo rings along with the kit at the Snare's level (Kris, 2026-11-29: it was
     // 4 dB louder, its head and its darker wires)
     for (const auto& info : activeDrums())

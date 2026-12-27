@@ -359,6 +359,18 @@ public:
     // outward scatter's edge tones (x the scatter's share of the way to the rim)
     static constexpr double kVarVel = 0.015, kVarTilt = 0.25, kVarCrackDb = 1.0, kVarEdge = 3.0;
     void setWireContact(const WireContact* c) { wc_ = c; if (r_) r_->setWireContact(c); }
+    // The kit's snare buzz through this snare's own wires (Kit::setBuzzFromWires; Kris, 2026-12-27: "it has to come from
+    // the same wire tension model ... based on the physical snare drum in the kit"). h: the head's motion as the wires see
+    // it (1: the head's low tones' peak in a full-velocity hit). Past the wires' seating (kBuzzSeat x the drop of
+    // WireContact's preload at the setting), its share (^0.7, full at kBuzzFull) lifts each of this snare's own noise
+    // bands toward a full head hit's level at that Wire Tension (Drum::wireImage) x kBuzzLevel, and each band rings down
+    // at its wires' decay there. The setting: the knob, or kBuzzWireT where the knob is tighter ("a longer wire buzz
+    // setting" for the other drums' resonance). out: this channel's buzz; outR: the R channel's (its own noise and
+    // bands, the same share), for a stereo drum. Nothing without WireContact. Plugin only.
+    void buzzWires(const double* h, int n, double* out, double* outR);
+    void buzzIdle(int n);   // nothing drives the head this block: the wires' bands ring down
+    bool hasWires() const noexcept { return wc_ != nullptr; }
+    static constexpr double kBuzzWireT = 0.5, kBuzzLevel = 0.5, kBuzzSeat = 0.004, kBuzzFull = 0.25;
     // The wires choking the head (the copper, Kris 2026-12-23; tools/fit/new_drums/copper_v3.py): after each head or rim
     // hit the tones below cut x the main note fall depthDb (linear in dB, an extra damping) from tLand over ramp s, as the
     // wires land back; looser (setWireContact's L) they land at tLand / (1 - 0.5 L) and choke depthDb (1 - L); null: none
@@ -482,7 +494,8 @@ private:
     double rangeLooseDb_ = kRangeLooseDb, rangeKept_ = kRangeKept;
     const DrumData* rangeOff_ = nullptr;               // setWireRange: the wires-off model (null: off)
     std::vector<double> rangeT_, rangeS_;              // its t -> s table
-    double rangeS() const;                             // s at the Wire Tension set
+    double rangeS() const { return rangeS(wireT_); }   // s at the Wire Tension set
+    double rangeS(double t) const;                     // s at Wire Tension t
     struct RingCap { Art art; double lo, hi, dmin; };
     std::vector<RingCap> ringCaps_;
     bool evenFund_ = false;
@@ -565,7 +578,8 @@ private:
     double wcTrim_ = 1;                                // V3: this hit's level gain (the contact reads the head's motion before it)
     bool split_ = false;                               // V3: the wires' noise split this hit (WireContact::split, loose)
     std::vector<double> spGa_, spGb_, spFa_, spFb_;     // per band: its wires x (G spGa + spGb), the target's x (F spFa + spFb)
-    double wireLevel(Art art, double vel) const;       // V3's level table at the knob
+    double wireLevel(Art art, double vel) const { return wireLevel(art, vel, wireT_); }   // V3's level table at the knob
+    double wireLevel(Art art, double vel, double t) const;
     const WireChoke* ch_ = nullptr;                    // the wires' choke (setWireChoke)
     double chAge_ = 0, chT0_ = 0, chT1_ = 0, chRate_ = 0, chNow_ = 0;   // samples since the hit, the window, nepers per sample
     std::vector<char> chMask_;                         // the choked tones
@@ -576,6 +590,12 @@ private:
         double hp1 = 0, hp2 = 0, e = 0;             // the buzz's high pass, its rms over kWireEnvT
     };
     WireSim wSim_, wFit_;
+    // buzzWires: the head motion's envelope; the bands' levels, rates, envelopes, rows; the seated share; their noise
+    double bzPrev_ = 0;
+    std::vector<double> bzPeak_, bzRate_, bzEnv_, bzRow_, bzEb_;
+    NoiseBank bzNoise_;
+    void buzzNoise(const double* g, int n, double* out);        // the bands toward a full hit's x kBuzzLevel x g, ringing down
+    void wireImage(double vel, double t, double* peak, double* rate) const;   // strike()'s noise layer, head, at t
     double hPrev_ = 0, eS_ = 0, gS_ = 0;                // the head's last motion; the fill's 3 ms smoothing; the gain's
     double hpB0_ = 0, hpB1_ = 0, hpB2_ = 0, hpA1_ = 0, hpA2_ = 0, s3b_ = 0, s3a_ = 0, sEb_ = 0, sEa_ = 0, sGb_ = 0, sGa_ = 0;
     std::vector<int> lowIdx_;                           // the slots below 3.6 x the main note
@@ -583,7 +603,8 @@ private:
     double* hOut_ = nullptr;                            // renderBank2 adds the head's motion here when set
     const double* extG_ = nullptr; const double* extF_ = nullptr;   // a stereo drum's R channel: L's gains
     std::vector<double> env2_, nd2_, eff2_, effR2_;     // the target's noise (the fill)
-    double wireLoose() const;
+    double wireLoose() const { return wireLoose(wireT_); }
+    double wireLoose(double t) const;
     double contactK(Art art, double vel, double L) const;
     void contactGains(int n);
     double wireStep(WireSim& w, double h, double hv, double pre, double fw);
@@ -642,6 +663,14 @@ public:
     static constexpr double kWireTiltDb = 3.0, kWireBumpDb = 3.0, kWireAirGain = 0.15, kWireAirHz = 150.0,
                             kWireLevelDb = 1.0, kWireAirKick = 0.2, kWireAirLow = 0.9;
     void setWireTone(bool on) { wireTone_ = on; }
+    // Each snare's buzz from its own wires (Kris, 2026-12-27; plugin only, off by default: the prototype's buzz, so
+    // modalis_render and the port check are untouched). On: each snare's head rings along with the kit as before; for a
+    // snare with wires (Drum::hasWires) that motion (with the bass drums' air, setWireTone) plays its own wires
+    // (Drum::buzzWires): its own noise bands at its Wire Tension's levels and decays, seated by its wires' preload, in its
+    // own stereo image (each channel its own noise; then its Width and Pan), not the baked buzz bands or setWireTone's
+    // colouring. A model without wires (a wires-off model) still rings and buzzes as before (its baked bands). Snare Buzz
+    // still sets how strongly the kit drives the head.
+    void setBuzzFromWires(bool on) { buzzWires_ = on; }
     void setWireAir(int drum, double share);
     // A snare's sympathetic drive x g (1 by default): its head's ring along with the kit, and so its
     // wires' buzz. The plugin sets kWiresOffSym on a snare's models while its Snares switch is off
@@ -746,6 +775,8 @@ private:
     std::vector<std::vector<double>> outsR_;   // a stereo drum's R channel (empty for a mono drum); outs_ holds its L
     std::vector<double> mix_, head_, drive_, wire_, bandEnv_;
     bool wireTone_ = false;
+    bool buzzWires_ = false;
+    std::vector<double> wireR_;   // setBuzzFromWires: a stereo snare's R wires
     std::vector<std::pair<int, double>> airLess_;   // drums with less than a full share in the air: (drum, 1 - share)
     std::vector<double> gainL_, gainR_, targetL_, targetR_;
     // the stereo image's far channel, per drum: the pan, its delay line, the high cut's state
