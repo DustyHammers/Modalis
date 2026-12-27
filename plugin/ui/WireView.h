@@ -117,6 +117,9 @@ public:
     // kit: a hi-hat's opening, 0 closed .. 1 open (the pedal's smoothed openness): its top cymbal
     // rises and its pedal's toe with it.
     void setCymbalOpening (int kitCymbal, float opening);
+    // kit: a kit cymbal's jingle rings (PRIMAL STACK's two): each ring's switch and its five pairs' shakes (0 at rest),
+    // as its instrument gives them; drawn as Cymbalis's page draws them (Cymbalis #134).
+    void setCymbalJingles (int kitCymbal, const bool* ringOn, const float* shakes);
     // kit: a strike on a kit cymbal, as its hit event gives it (position 0 edge .. 1 bell, engine
     // velocity, the stick, a rim strike): the cymbal moves and flashes as on Cymbalis's page.
     // random01: where round it lands (Cymbalis's 45 degrees give or take 12; 0.5: 45); -1: at random.
@@ -231,6 +234,9 @@ private:
         std::array<cymbalis::ui::wire::Hit, cymbalis::ui::wire::kMaxHits> hits {};
         int numHits = 0;
         double opening = 0.0;
+        std::array<bool, wire::KitCymbalWire::kJingleRings> jingleOn {};
+        std::array<float, wire::KitCymbalWire::kJingleRings * wire::KitCymbalWire::kJinglePairs> jingleShakes {};
+        bool jingleSwitched = false; // a ring switched on or off since last drawn
     };
     struct ActiveHit
     {

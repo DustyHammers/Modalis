@@ -77,9 +77,16 @@ private:
     void setSlotStick (int slot, cymbalis::Stick stick) override { processor.setKitCymbalStick (shown, slot, stick); }
     int pedalCc() const override { return processor.getKitCymbalPedalCc (shown); }
     void setPedalCc (int cc) override { processor.setKitCymbalPedalCc (shown, cc); }
+    int chokeCc() const override { return processor.getKitCymbalChokeCc (shown); }
+    void setChokeCc (int cc) override { processor.setKitCymbalChokeCc (shown, cc); }
     float pedalOpenness() const override { return processor.getKitCymbalPedalOpenness (shown); }
     bool presetHasChain (int preset) const override { return processor.kitCymbalPresetHasChain (shown, preset); }
     bool chainOn (int preset) const override { return processor.getKitCymbalPresetChain (shown, preset); }
+    void setChainOn (int preset, bool on) override { processor.setKitCymbalPresetChain (shown, preset, on); }
+    bool presetHasJingles (int preset) const override { return processor.kitCymbalPresetHasJingles (shown, preset); }
+    bool jinglesOn (int preset, int ring) const override { return processor.getKitCymbalJinglesOn (shown, preset, ring); }
+    float jingleShake (int ring, int pair) const override { return processor.getKitCymbalJingleShake (shown, ring, pair); }
+    void setJinglesOn (int preset, int ring, bool on) override { processor.setKitCymbalJinglesOn (shown, preset, ring, on); }
     float chainEnvelope() const override { return processor.getKitCymbalChainEnvelope (shown); }
     bool popHit (cymbalis::HitEvent& e) override;
     void clearHits() override { hits.clear(); }

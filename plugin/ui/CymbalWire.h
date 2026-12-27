@@ -15,6 +15,7 @@
 #include "CymbalModel.h" // Cymbalis's (shared/cymbal_ui)
 #include "SlotTable.h"   // Cymbalis's (shared/cymbal): the presets and their shapes
 
+#include <array>
 #include <memory>
 #include <vector>
 
@@ -137,6 +138,12 @@ public:
     // HitDisplay); `position` and `rim` unused there.
     cymbalis::ui::wire::Hit makeHit (double position, double velocity, bool shoulder, bool rim, double startMs, double random01, int row = 0) const;
 
+    // The jingle rings (Cymbalis #134; Kris, 2026-12-26: in the kit view as Cymbalis draws them): each ring's switch and
+    // its five pairs' shakes (0 at rest), as the kit cymbal's instrument gives them; drawn from the next draw on.
+    // PRIMAL STACK's ring 0 on its 20" china and ring 1 on its top hat (Cymbalis's CymbalView::setJingles).
+    static constexpr int kJingleRings = 2, kJinglePairs = 5;
+    void setJingles (const std::array<bool, kJingleRings>& on, const std::array<float, kJingleRings * kJinglePairs>& shakes);
+
     // The cymbal at nowMs with these hits (the hats: open by `opening`, 0..1); sel 1: 35 % brighter
     // (selected on the KIT page). Returns whether a hit still moves it.
     bool draw (const cymbalis::ui::wire::Hit* hits, int numHits, double nowMs, double opening, double sel, CymbalDrawing& out);
@@ -218,6 +225,13 @@ private:
         Gaps gaps;
     };
     std::vector<Piece> pieces;
+    // The jingle rings (setJingles): built when first switched on, each on its piece (1 + its index in pieces).
+    std::array<bool, kJingleRings> jingleOn {};
+    std::array<float, kJingleRings * kJinglePairs> jingleShakes {};
+    std::array<std::shared_ptr<const void>, kJingleRings> rings {}; // cymbalis::ui::wire::JingleDrawing
+    std::array<int, kJingleRings> ringPiece { -1, -1 };
+    bool ringsBuilt = false;
+    void addJingles (int piece, double seconds, CymbalDrawing& out) const;
 
     static Mesh meshFor (const cymbalis::ui::wire::Geometry& g, Detail detail);
     Gaps gapsOf (const cymbalis::ui::wire::Geometry& g) const;

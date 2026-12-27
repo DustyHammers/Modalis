@@ -518,6 +518,65 @@ int main (int argc, char** argv)
         return 0;
     }
 
+    // The cymbal page's parts the Cymbalis pin at 438003d brings (Kris, 2026-12-26: as Cymbalis has them): the CYMBAL
+    // tab on the hats (the pedal, Cymbalis's remote pedal, beside the KIT page's), on the ride (its CHOKE row, SIZZLE),
+    // on 20" 13" 9" PRIMAL STACK with its jingle rings on (JINGLES); the KIT page with the rings at rest and shaking,
+    // and the three new presets drawn at their kit cymbals' places
+    if (argc > 2 && juce::String (argv[2]) == "cymbal-panels")
+    {
+        const auto presetIndex = [] (const char* id) {
+            for (int k = 0; k < cymbalis::kNumPresets; ++k)
+                if (juce::String (cymbalis::kPresets[(size_t) k].id) == id)
+                    return k;
+            return -1;
+        };
+        const auto tab = [&] (int k, const juce::String& name) {
+            processor.setSelectedKitCymbal (k);
+            auto c = open (Content::cymbalPage, drumOf ("tom3"));
+            c->content().refresh();
+            save (*c, dir.getChildFile ("panels-tab-" + name + ".png"));
+            save2x (*c, dir.getChildFile ("panels-tab-" + name + "-2x.png"));
+        };
+        tab (8, "hats");
+        tab (0, "ride");
+        {
+            auto e = open (Content::kitPage, drumOf ("tom3"));
+            save2x (*e, dir.getChildFile ("panels-kit-2x.png"));
+        }
+        const int stack = presetIndex ("primal_stack");
+        processor.setKitCymbalPreset (0, stack);
+        for (int r = 0; r < cymbalis::jingleRingCount (stack); ++r)
+            processor.setKitCymbalJinglesOn (0, stack, r, true);
+        tab (0, "stack-jingles");
+        {
+            auto e = open (Content::kitPage, drumOf ("tom3"));
+            e->content().refresh();
+            save2x (*e, dir.getChildFile ("panels-kit-stack-jingles-2x.png"));
+            const bool on[2] { true, true };
+            float shakes[10];
+            for (int q = 0; q < 10; ++q)
+                shakes[q] = 1.0f;
+            e->content().kitViewForTest().setCymbalJingles (0, on, shakes);
+            e->content().kitViewForTest().strikeCymbal (0, 0.0f, 1.0f, false, false, 0.10, 0.5, 1);
+            save2x (*e, dir.getChildFile ("panels-kit-stack-jingles-shaking-2x.png"));
+        }
+        processor.setKitCymbalPreset (0, presetIndex ("heavy_earth_ride"));
+        processor.setKitCymbalPreset (8, presetIndex ("raven_hihats_15"));
+        {
+            auto e = open (Content::kitPage, drumOf ("tom3"));
+            save2x (*e, dir.getChildFile ("panels-kit-earth-raven-2x.png"));
+        }
+        tab (0, "earth");
+        tab (8, "raven");
+        processor.setKitCymbalPreset (8, presetIndex ("thin_dark_hihats_14"));
+        {
+            auto e = open (Content::kitPage, drumOf ("tom3"));
+            save2x (*e, dir.getChildFile ("panels-kit-thin-dark-2x.png"));
+        }
+        tab (8, "thin-dark");
+        return 0;
+    }
+
     // The spec lines (Kris, 2026-12-14: each drum's shell and hoops named) on the DRUM page of every drum
     // type (the default kit's and the added ones), a tom and the Snare with wood hoops; the DRUM list with a
     // roto-tom; + ADD
