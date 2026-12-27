@@ -101,7 +101,7 @@ jobs:
           BUILD_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.build_only }}
         run: |
           set -o pipefail
-          TARGETS="${PRODUCT}_VST3 ${PRODUCT}_AU ModalisHostTest ModalisSnapshot modalis_render modalis_cymbal_identity dhpool_selftest"
+          TARGETS="${PRODUCT}_VST3 ${PRODUCT}_AU ModalisHostTest ModalisSnapshot modalis_render modalis_cymbal_identity dhpool_selftest ModalisBundleCheck"
           if [ "${BUILD_ONLY}" = "true" ]; then TARGETS="${PRODUCT}_VST3 ${PRODUCT}_AU"; fi   # build only: the plugins alone
           if ! cmake --build build --target ${TARGETS} --parallel 2>&1 | tee build.log; then
             .github/scripts/annotate_errors.sh build.log Build
@@ -249,6 +249,31 @@ jobs:
             codesign --force --deep --sign - "$B"
             codesign --verify --deep --strict --verbose=2 "$B"
           done
+
+      # The packs in the bundles (docs/BUILDS.md, "Packs in the bundle"): each bundle's Contents/Resources/kit and
+      # /presets hold the build's packs byte for byte, and the plugin, hosted as a DAW hosts it, plays the Snare from
+      # the kit's and the ride from the presets'; the VST3 and AU natively, the VST3's x86_64 slice under Rosetta.
+      - name: Bundles play from their packed kit and presets
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.build_only) }}
+        run: |
+          CHECK=$(find build/ModalisBundleCheck_artefacts -type f -perm -u+x -name 'ModalisBundleCheck' | head -1)
+          "$CHECK" --kit build/bake --presets build/presets "$VST3" "$AU" | tee bundlecheck.txt
+          test "${PIPESTATUS[0]}" -eq 0
+          if ! arch -x86_64 /usr/bin/true 2>/dev/null; then
+            sudo softwareupdate --install-rosetta --agree-to-license
+          fi
+          echo "--- x86_64 slice under Rosetta ---"
+          arch -x86_64 "$CHECK" --kit build/bake --presets build/presets "$VST3" | tee -a bundlecheck.txt
+          test "${PIPESTATUS[0]}" -eq 0
+          {
+            echo "### Bundles and their packs"
+            echo '```'
+            cat bundlecheck.txt
+            for B in "$VST3" "$AU"; do
+              echo "$(basename "$B"): $(du -sk "$B" | cut -f1) KB in all; code $(du -sk "$B/Contents/MacOS" | cut -f1) KB; kit $(du -sk "$B/Contents/Resources/kit" | cut -f1) KB; presets $(du -sk "$B/Contents/Resources/presets" | cut -f1) KB"
+            done
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Validate VST3 (pluginval)
         if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.build_only) }}

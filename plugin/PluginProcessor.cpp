@@ -1,6 +1,6 @@
 #include "PluginProcessor.h"
 
-#include "BinaryData.h"
+#include "DhBundle.h" // Cymbalis's shared/dhbundle: the packs' folder in the plugin's bundle
 #include "PackedBake.h"
 #include "PluginEditor.h"
 
@@ -532,33 +532,42 @@ juce::NormalisableRange<float> levelRange()
     return r;
 }
 
-// The baked kit is embedded packed (resources/bake/*.bake.json -> tools/pack_bake -> BinaryData;
-// plugin/PackedBake.h): it unpacks to the bake's JSON tree, bit for bit.
-json::Value bakeTree(const juce::String& key)
+// Any object of the plugin's own code: where dhbundle looks for the bundle that holds it.
+const char bundleAnchor = 0;
+
+// The tools' folders (setPackFoldersForTools; empty in the plugin).
+std::string& toolKitFolder()
 {
-    const juce::String file = key + ".bake.json";
-    const juce::String res = packed::resourceName(file).replaceCharacter('.', '_');
-    int size = 0;
-    const char* data = BinaryData::getNamedResource(res.toRawUTF8(), size);
-    if (data == nullptr) throw std::runtime_error(("missing resource " + res).toStdString());
-    return packed::unpack(data, (size_t) size, file.toStdString());
+    static std::string folder;
+    return folder;
+}
+std::string& toolPresetsFolder()
+{
+    static std::string folder;
+    return folder;
 }
 
-// A cymbal preset's packed bake (Cymbalis's packer, CMakeLists.txt), compiled in beside the drums'
-// bakes, found by its file name (nova_ride.bake.pack) as Cymbalis's findResource finds it: the
-// preset library's lookup.
-const void* findCymbalPack(const std::string& packName, std::size_t& size)
+// A folder of packs (docs/BUILDS.md, "Packs in the bundle"): `name` in the plugin bundle's resources,
+// Contents/Resources/<name>, kept once there since 2026-12-26 (compiled into the code until then, once per
+// architecture), found from the plugin's own code; a tool's own folder when it set one. Empty outside a bundle.
+std::string packFolder(const std::string& toolFolder, const char* name)
 {
-    for (int i = 0; i < BinaryData::namedResourceListSize; ++i)
-        if (packName == BinaryData::originalFilenames[i])
-        {
-            int n = 0;
-            const char* data = BinaryData::getNamedResource(BinaryData::namedResourceList[i], n);
-            size = data != nullptr ? (std::size_t) n : 0;
-            return data;
-        }
-    size = 0;
-    return nullptr;
+    if (! toolFolder.empty())
+        return toolFolder;
+    const std::string resources = dhbundle::resourcesFolderOf(&bundleAnchor);
+    return resources.empty() ? std::string() : resources + "/" + name;
+}
+
+// The baked kit, packed (resources/bake/*.bake.json -> tools/pack_bake -> <bundle>/Contents/Resources/kit;
+// plugin/PackedBake.h): it unpacks to the bake's JSON tree, bit for bit.
+json::Value bakeTree(dhbundle::FileFolder& kit, const juce::String& key)
+{
+    const juce::String file = key + ".bake.json";
+    const juce::String name = packed::resourceName(file);
+    std::size_t size = 0;
+    const void* data = kit.find(name.toStdString(), size);
+    if (data == nullptr) throw std::runtime_error(("the kit's " + name + " is missing from the plugin").toStdString());
+    return packed::unpack(data, size, file.toStdString());
 }
 
 } // namespace
@@ -734,13 +743,14 @@ TympanisProcessor::TympanisProcessor()
     try
     {
         kitData = std::make_unique<KitData>();
+        dhbundle::FileFolder kit(packFolder(toolKitFolder(), "kit")); // read once, here; dropped once the kit is parsed
         std::vector<std::string> keys;
-        parseKitHeader(bakeTree("kit"), *kitData, keys);
+        parseKitHeader(bakeTree(kit, "kit"), *kitData, keys);
         if (keys.size() != kEngineDrums.size()) throw std::runtime_error("baked kit has the wrong number of drums");
         for (size_t e = 0; e < kEngineDrums.size(); ++e)
         {
             if (keys[e] != kEngineDrums[e].key) throw std::runtime_error("baked kit order differs from KitMap.h");
-            kitData->drums.push_back(parseDrum(bakeTree(kEngineDrums[e].key)));
+            kitData->drums.push_back(parseDrum(bakeTree(kit, kEngineDrums[e].key)));
             if (std::abs(kitData->drums.back().nativeIn - kEngineDrums[e].sizeIn) > 1e-9)
                 throw std::runtime_error("baked size differs from KitMap.h for " + std::string(kEngineDrums[e].key));
         }
@@ -761,9 +771,14 @@ TympanisProcessor::TympanisProcessor()
     }
 
     // The kit cymbals: Cymbalis's presets parsed once, here, off the audio thread, into one library
-    // the ten instruments share (one copy of each bake). A preset that fails to load plays nothing
-    // and keeps its error (getKitCymbalPresetError).
-    cymbalLibrary = cymbalis::PresetLibrary::load(findCymbalPack);
+    // the ten instruments share (one copy of each bake), from the packs in the bundle's
+    // Contents/Resources/presets, as Cymbalis reads its own (the folder dropped once they are parsed). A preset
+    // whose pack fails to load or is missing plays nothing and keeps its error (getKitCymbalPresetError).
+    {
+        dhbundle::FileFolder presets(packFolder(toolPresetsFolder(), "presets"));
+        cymbalLibrary = cymbalis::PresetLibrary::load(
+            [&presets](const std::string& packName, std::size_t& size) { return presets.find(packName, size); });
+    }
     for (auto& c : cymbals)
     {
         c.instrument = std::make_unique<cymbalis::CymbalInstrument>(cymbalLibrary);
@@ -776,6 +791,12 @@ TympanisProcessor::TympanisProcessor()
     cymbalLoader->startThread();
     lugSolver = std::make_unique<LugSolver>(*this);
     lugSolver->startThread();
+}
+
+void TympanisProcessor::setPackFoldersForTools(std::string kitFolder, std::string presetsFolder)
+{
+    toolKitFolder() = std::move(kitFolder);
+    toolPresetsFolder() = std::move(presetsFolder);
 }
 
 TympanisProcessor::~TympanisProcessor()

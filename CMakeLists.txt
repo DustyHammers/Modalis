@@ -16,6 +16,11 @@ option(MODALIS_BUILD_PLUGIN "Build the JUCE plugin (VST3/AU)" ON)
 # drum engine and console tools (no JUCE).
 set(MODALIS_CYMBALIS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/cymbalis")
 add_subdirectory(third_party/cymbalis/shared/dhpool)
+# dhbundle (Cymbalis's shared/dhbundle, since the pin at 438003d): the packed kit and presets are files in each
+# plugin bundle's resources folder, found from the plugin's own code (docs/BUILDS.md, "Packs in the bundle").
+# Its self-test is Cymbalis's (run in Cymbalis's CI), not built here.
+set(DHBUNDLE_BUILD_TESTS OFF)
+add_subdirectory(third_party/cymbalis/shared/dhbundle)
 
 # The cymbals: Cymbalis's engine (plugin/dsp: cymbalis_engine, cymbalis_fast) and its instrument
 # layer (shared/cymbal: cymbalis_instrument, which links the system zlib), in that order after
@@ -77,8 +82,9 @@ juce_add_plugin(Modalis
 )
 
 # The baked kit. The JSON bakes in resources/bake/ (tools/bake_kit.py) are the source; at build
-# time tools/pack_bake packs each into the compact form the plugin embeds (plugin/PackedBake.h,
-# docs/BUILDS.md), as Cymbalis does with its presets.
+# time tools/pack_bake packs each into the compact form the plugin reads (plugin/PackedBake.h,
+# docs/BUILDS.md), as Cymbalis does with its presets: <build>/bake/<key>.bake.pack, copied into each
+# plugin bundle's Contents/Resources/kit (below; compiled into the code until 2026-12-26).
 juce_add_console_app(ModalisPackBake PRODUCT_NAME "modalis_pack_bake")
 target_sources(ModalisPackBake PRIVATE tools/pack_bake/main.cpp plugin/PackedBake.cpp)
 target_include_directories(ModalisPackBake PRIVATE plugin)
@@ -94,7 +100,7 @@ target_link_libraries(ModalisPackBake
 
 # The kit's engine drums (tools/bake_kit.py KIT): Snare 3 and snare3_off are the Snare at PICCOLO; the roto-toms last.
 set(MODALIS_BAKE_KEYS kit kick1 kick2 snare1 snare2 snare4 snare4_off tom1 tom2 tom3 tom4 tom5 tom6 gong octo1 octo2 octo3 octo4 snare3 snare3_off roto8 roto10 roto12 snarecu snarecu_off tom15 kick3 kick4)
-set(MODALIS_RESOURCES)
+set(MODALIS_PACKED_KIT)
 foreach(key ${MODALIS_BAKE_KEYS})
     set(json "${CMAKE_CURRENT_SOURCE_DIR}/resources/bake/${key}.bake.json")
     set(packed "${CMAKE_CURRENT_BINARY_DIR}/bake/${key}.bake.pack")
@@ -104,7 +110,7 @@ foreach(key ${MODALIS_BAKE_KEYS})
         DEPENDS ModalisPackBake "${json}"
         COMMENT "Packing ${key}.bake.json"
         VERBATIM)
-    list(APPEND MODALIS_RESOURCES "${packed}")
+    list(APPEND MODALIS_PACKED_KIT "${packed}")
 endforeach()
 
 # The cymbals' presets: Cymbalis's JSON bakes, from the submodule, packed by Cymbalis's own
@@ -131,13 +137,14 @@ target_link_libraries(CymbalisPackBake
 # 15" RAVEN HIHATS, 14" THIN DARK HI HATS and 20" HEAVY EARTH RIDE, #132, #139, #136), the list Cymbalis's
 # own CMakeLists.txt packs. 15" RAVEN HIHATS is a part delta of 14" THIN DARK HI HATS' bake (#139), packed beside it. A part delta (the chime stacks' chimes: Cymbalis's plugin/dsp/PartDelta.h) is
 # packed as it is, checked against the base bake it names, and packed again when either changes, as
-# Cymbalis does. Their packed names (nova_ride.bake.pack, ...) sit beside the drums' in the binary data, so
-# none may be a drum's.
+# Cymbalis does. Their packed names (nova_ride.bake.pack, ...) are files in <build>/presets, copied into each
+# plugin bundle's Contents/Resources/presets (below), a folder apart from the drums'; none may be a drum's all the same.
 set(MODALIS_CYMBAL_PRESETS nova_ride stine_flat_ride hammered_thin_ride swish raven paperthin azcrash crash18 hihat
     primal_stack_china primal_stack_hats primal_stack_chime
     chime_stack_9_6_chime_9 chime_stack_9_6_chime_6 chime_stack_10_7_chime_10 chime_stack_10_7_chime_7
     splash_10 splash_8 splash_6 china_18_low thin_dark_crash_18 raven_hihats_15 thin_dark_hihats_14
     heavy_earth_ride)
+set(MODALIS_PACKED_PRESETS)
 foreach(preset ${MODALIS_CYMBAL_PRESETS})
     if(preset IN_LIST MODALIS_BAKE_KEYS)
         message(FATAL_ERROR "Cymbalis preset ${preset} has a drum's packed name (${preset}.bake.pack)")
@@ -158,11 +165,12 @@ foreach(preset ${MODALIS_CYMBAL_PRESETS})
         DEPENDS CymbalisPackBake "${json}" ${base_json}
         COMMENT "Packing Cymbalis's ${preset}.bake.json"
         VERBATIM)
-    list(APPEND MODALIS_RESOURCES "${packed}")
+    list(APPEND MODALIS_PACKED_PRESETS "${packed}")
 endforeach()
+add_custom_target(ModalisPacks DEPENDS ${MODALIS_PACKED_KIT} ${MODALIS_PACKED_PRESETS})
 
-# The editor's artwork and fonts (docs/UI.md).
-list(APPEND MODALIS_RESOURCES
+# The editor's artwork and fonts (docs/UI.md): the only data compiled into the code.
+set(MODALIS_RESOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/resources/ui/MODALIS_Background.png"
     "${CMAKE_CURRENT_SOURCE_DIR}/resources/ui/Carlito-Regular.ttf"
     "${CMAKE_CURRENT_SOURCE_DIR}/resources/ui/PinyonScript-Regular.ttf"
@@ -206,6 +214,7 @@ endif()
 target_link_libraries(Modalis
     PRIVATE
         ModalisBinaryData
+        dhbundle # the packs' folder in the plugin's bundle (Cymbalis's shared/dhbundle)
         modalis_engine
         cymbalis_cymbal_ui # the cymbal page's sources (shared/cymbal_ui), before the instrument layer it needs
         cymbalis_instrument # the cymbals (it links cymbalis_fast, Cymbalis's engine)
@@ -216,11 +225,42 @@ target_link_libraries(Modalis
         juce::juce_recommended_warning_flags
 )
 
+# The packs in each format's bundle (docs/BUILDS.md, "Packs in the bundle"; Cymbalis #141's way): the drums' kit in
+# <bundle>/Contents/Resources/kit, the kit cymbals' presets in <bundle>/Contents/Resources/presets, one copy for every
+# architecture, beside the code (Contents/MacOS on macOS, Contents/<arch>-linux on Linux), not compiled into it (where
+# a universal binary carried them once per architecture). Each format's copy step runs before its plugin target, so
+# its ad-hoc signature (JUCE's, and CI's) covers them, and again whenever a pack changes; the folders are emptied
+# first, so a pack no longer built doesn't stay.
+foreach(format IN LISTS MODALIS_FORMATS)
+    set(plugin_target Modalis_${format})
+    set(kit_dest "$<TARGET_FILE_DIR:${plugin_target}>/../Resources/kit")
+    set(presets_dest "$<TARGET_FILE_DIR:${plugin_target}>/../Resources/presets")
+    set(stamp "${CMAKE_CURRENT_BINARY_DIR}/bake/${format}.copied")
+    add_custom_command(OUTPUT "${stamp}"
+        COMMAND "${CMAKE_COMMAND}" -E rm -rf "${kit_dest}" "${presets_dest}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${kit_dest}" "${presets_dest}"
+        COMMAND "${CMAKE_COMMAND}" -E copy ${MODALIS_PACKED_KIT} "${kit_dest}"
+        COMMAND "${CMAKE_COMMAND}" -E copy ${MODALIS_PACKED_PRESETS} "${presets_dest}"
+        COMMAND "${CMAKE_COMMAND}" -E touch "${stamp}"
+        DEPENDS ${MODALIS_PACKED_KIT} ${MODALIS_PACKED_PRESETS}
+        COMMENT "Copying the packed kit and presets into the ${format} bundle"
+        VERBATIM)
+    add_custom_target(${plugin_target}_Packs DEPENDS "${stamp}")
+    add_dependencies(${plugin_target} ${plugin_target}_Packs)
+endforeach()
+
+# The tools that link the processor run outside a plugin bundle: they read the build's folders, handed to the
+# processor at start (TympanisProcessor::setPackFoldersForTools), never set in the plugin.
+set(MODALIS_TOOL_DEFINITIONS
+    MODALIS_TOOL_KIT_DIR="${CMAKE_CURRENT_BINARY_DIR}/bake"
+    MODALIS_TOOL_PRESETS_DIR="${CMAKE_CURRENT_BINARY_DIR}/presets")
+
 # Console host for the processor checks, the CPU figure and renders through processBlock.
 juce_add_console_app(ModalisHostTest PRODUCT_NAME "modalis_hosttest")
 target_sources(ModalisHostTest PRIVATE tools/modalis_hosttest/main.cpp)
 target_include_directories(ModalisHostTest PRIVATE plugin)
-target_compile_definitions(ModalisHostTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_compile_definitions(ModalisHostTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 ${MODALIS_TOOL_DEFINITIONS})
+add_dependencies(ModalisHostTest ModalisPacks)
 target_link_libraries(ModalisHostTest
     PRIVATE
         Modalis
@@ -237,7 +277,8 @@ target_link_libraries(ModalisHostTest
 juce_add_gui_app(ModalisUiTiming PRODUCT_NAME "modalis_uitiming")
 target_sources(ModalisUiTiming PRIVATE tools/modalis_uitiming/main.cpp)
 target_include_directories(ModalisUiTiming PRIVATE plugin)
-target_compile_definitions(ModalisUiTiming PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_compile_definitions(ModalisUiTiming PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 ${MODALIS_TOOL_DEFINITIONS})
+add_dependencies(ModalisUiTiming ModalisPacks)
 target_link_libraries(ModalisUiTiming
     PRIVATE
         Modalis
@@ -255,13 +296,37 @@ target_link_libraries(ModalisUiTiming
 juce_add_console_app(ModalisSnapshot PRODUCT_NAME "modalis_snapshot")
 target_sources(ModalisSnapshot PRIVATE tools/modalis_snapshot/main.cpp)
 target_include_directories(ModalisSnapshot PRIVATE plugin)
-target_compile_definitions(ModalisSnapshot PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+target_compile_definitions(ModalisSnapshot PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 ${MODALIS_TOOL_DEFINITIONS})
+add_dependencies(ModalisSnapshot ModalisPacks)
 target_link_libraries(ModalisSnapshot
     PRIVATE
         Modalis
         modalis_engine
         cymbalis_instrument
         cymbalis_cymbal_ui
+        juce::juce_audio_utils
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags
+)
+
+# modalis_bundlecheck: a built bundle carries the build's packed kit and presets and plays from them, the bundle hosted
+# with JUCE's plugin hosting (tools/modalis_bundlecheck/main.cpp; docs/BUILDS.md, "Packs in the bundle"). CI runs it
+# on both formats of every build, after signing.
+juce_add_console_app(ModalisBundleCheck PRODUCT_NAME "modalis_bundlecheck")
+target_sources(ModalisBundleCheck PRIVATE tools/modalis_bundlecheck/main.cpp)
+target_compile_definitions(ModalisBundleCheck PRIVATE
+    JUCE_PLUGINHOST_VST3=1
+    JUCE_PLUGINHOST_AU=1
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+)
+if(APPLE)
+    target_compile_options(ModalisBundleCheck PRIVATE -Xarch_x86_64 -msse4.1)
+endif()
+target_link_libraries(ModalisBundleCheck
+    PRIVATE
+        juce::juce_audio_processors
         juce::juce_audio_utils
     PUBLIC
         juce::juce_recommended_config_flags

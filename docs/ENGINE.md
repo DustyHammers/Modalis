@@ -64,7 +64,7 @@ An off kit cymbal is never called (no CPU). An on one is called every block, sil
 - per-band level corrections: the prototype measures each band filter's noise gain on a fixed random sequence; the ratio to the exact gain is kept so the levels match at any sample rate
 - the snare-head bank for the snare buzz
 
-The JSON bake stays the source. The plugin embeds it packed (docs/BUILDS.md, "The packed kit"): every number keeps its exact bits, so the plugin loads the same values as the JSON gives and sounds the same. `python3 tools/bake_kit.py --check` fails if the committed bake differs from what the tool makes. Its `KIT` list is the engine's drum order (and the snare-buzz order); `RESERVED` drums are baked and checked but not in the kit or the plugin (Snare 3, since 2026-11-26); `NO_SYM` snares get no sympathetic bank (the Popcorn Snare's wires-off model). `python3 tools/snares_off.py --check` fails if the derived wires-off model differs from what that tool makes.
+The JSON bake stays the source. The plugin reads it packed, from its bundle (docs/BUILDS.md, "The packed kit", "Packs in the bundle"): every number keeps its exact bits, so the plugin loads the same values as the JSON gives and sounds the same. `python3 tools/bake_kit.py --check` fails if the committed bake differs from what the tool makes. Its `KIT` list is the engine's drum order (and the snare-buzz order); `RESERVED` drums are baked and checked but not in the kit or the plugin (Snare 3, since 2026-11-26); `NO_SYM` snares get no sympathetic bank (the Popcorn Snare's wires-off model). `python3 tools/snares_off.py --check` fails if the derived wires-off model differs from what that tool makes.
 
 ## Port notes (deliberate differences from the prototype)
 

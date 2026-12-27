@@ -1139,8 +1139,30 @@ void cymbalChecks()
             if (! lib->preset(k).error.empty()) errors << " " << cymbalis::kPresets[(size_t) k].id << ": " << lib->preset(k).error;
         for (int k = 0; k < kNumKitCymbals; ++k)
             if (h.p->getKitCymbalPresetError(k).isNotEmpty()) errors << " kit cymbal " << k << ": " << h.p->getKitCymbalPresetError(k);
-        check(errors.isEmpty(), "all 9 presets load from the plugin's binary data; no kit cymbal reports a preset error" + errors);
+        check(errors.isEmpty(), "every preset loads from the packs (the plugin's bundle; here the build's folder); no kit cymbal reports a preset error" + errors);
         check(h.p->getParameters().size() == 2, "the kit cymbals add no host parameters (2)");
+    }
+    {
+        // Packs in the bundle (docs/BUILDS.md): a processor that finds no packs (an empty folder, as a damaged bundle
+        // would give) loads without its kit, every preset with its error, and plays nothing without failing; a kit pack
+        // missing names it
+        const auto empty = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("ModalisHostTestNoPacks");
+        empty.deleteRecursively();
+        empty.createDirectory();
+        TympanisProcessor::setPackFoldersForTools(empty.getFullPathName().toStdString(), empty.getFullPathName().toStdString());
+        bool silent = false, errors = true;
+        juce::String why;
+        {
+            Host n(sr, blk);
+            for (int k = 0; k < cymbalis::kNumPresets; ++k) errors = errors && ! n.p->cymbalLibraryForTesting()->preset(k).error.empty();
+            const auto y = n.playMidi({ { 10, noteOn(10, 38, 120) }, { 20, noteOn(10, 51, 120) } }, 8192, blk);
+            silent = allZero(y);
+            why = n.p->getLoadError();
+            check(! n.p->isKitLoaded() && why.contains("kit.bake.pack") && why.contains("missing") && errors && silent,
+                  "no packs found: the kit not loaded (\"" + why + "\"), every preset with its error, a Snare and a ride hit silent, no failure");
+        }
+        empty.deleteRecursively();
+        TympanisProcessor::setPackFoldersForTools(MODALIS_TOOL_KIT_DIR, MODALIS_TOOL_PRESETS_DIR);
     }
     gCymbalisLayout = true; // the checks below: how kit cymbals play (useCymbalisLayout)
     {
@@ -5436,6 +5458,8 @@ int runRender(const std::string& seqPath, const std::string& outPath, const std:
 int main(int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
+    // not in a plugin bundle: the build's packed kit and presets (CMakeLists.txt; docs/BUILDS.md, "Packs in the bundle")
+    TympanisProcessor::setPackFoldersForTools(MODALIS_TOOL_KIT_DIR, MODALIS_TOOL_PRESETS_DIR);
     const std::string mode = argc > 1 ? argv[1] : "checks";
     if (mode == "checks" && argc > 2 && std::string(argv[2]) == "--kit")
     {

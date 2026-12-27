@@ -32,6 +32,12 @@ public:
     TympanisProcessor();
     ~TympanisProcessor() override;
 
+    // The packs' folders (docs/BUILDS.md, "Packs in the bundle"): the plugin reads its drums' kit and the kit cymbals'
+    // presets from its own bundle's Contents/Resources/kit and /presets. A tool that links the processor runs outside
+    // a bundle: it sets its build's folders here once, before it makes a processor (MODALIS_TOOL_KIT_DIR and
+    // MODALIS_TOOL_PRESETS_DIR, CMakeLists.txt). The plugin never calls it.
+    static void setPackFoldersForTools(std::string kitFolder, std::string presetsFolder);
+
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override { renderPool.release(); }
     bool isBusesLayoutSupported(const BusesLayout& layouts) const override;

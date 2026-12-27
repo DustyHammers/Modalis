@@ -540,6 +540,8 @@ public:
     void unhandledException (const std::exception*, const juce::String&, int) override {}
     void initialise (const juce::String&) override
     {
+        // not in a plugin bundle: the build's packed kit and presets (CMakeLists.txt; docs/BUILDS.md, "Packs in the bundle")
+        TympanisProcessor::setPackFoldersForTools (MODALIS_TOOL_KIT_DIR, MODALIS_TOOL_PRESETS_DIR);
         float scale = 1.0f;
         bool gl = true;
         juce::String only;
