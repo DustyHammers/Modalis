@@ -692,7 +692,12 @@ public:
     // bit-identical to setDrumGains (g, g).
     static constexpr double kBleedDb = 4.0, kBleedItdMs = 0.4, kBleedShadowHz = 6000.0;
     void setDrumImage(int drum, double gain, double pan);
-    void snapGains() { gainL_ = targetL_; gainR_ = targetR_; panNow_ = panTarget_; for (auto& s : shell_) s.amt = s.target; }
+    // A stereo drum's width (Kris, 2026-12-27, mockup WIDTH_in_PAN E): its own image narrowed or widened before Pan places
+    // it, every part of it (tones, noise, rim, wires) alike: its side (L - R) / 2 times w, its middle (L + R) / 2 as it is.
+    // 0 mono, 1 as recorded (the default: bit-identical, nothing done), 2 twice the side. Changes ramp over a render call.
+    // Not in the prototype (modalis_render never calls it). A mono drum: nothing.
+    void setDrumWidth(int drum, double w);
+    void snapGains() { gainL_ = targetL_; gainR_ = targetR_; panNow_ = panTarget_; widthNow_ = widthTarget_; for (auto& s : shell_) s.amt = s.target; }
 
     // Shell resonance (Kris, 2026-11-28; Shell.h): the drum's maple shell ringing in its own
     // bending modes, driven by the drum's sound and added to it, before the mix (so the snare
@@ -745,6 +750,7 @@ private:
     std::vector<double> gainL_, gainR_, targetL_, targetR_;
     // the stereo image's far channel, per drum: the pan, its delay line, the high cut's state
     std::vector<double> panNow_, panTarget_, farLp_, far_;
+    std::vector<double> widthNow_, widthTarget_, wideL_, wideR_;   // setDrumWidth: per drum, and the scratch for one drum
     std::vector<std::array<double, 512>> farLine_;
     std::vector<int> farPos_;
     // the shell resonance, per drum: its modes' band-passes b = [b0, 0, -b0], a = [1, a1, a2] with

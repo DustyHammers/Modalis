@@ -2112,6 +2112,7 @@ void Kit::init(const KitData* data, const std::vector<Instance>& instances, bool
     bandEnv_.assign((size_t) chunk_ * nbMax, 0.0);
     gainL_.assign(drums_.size(), 1.0); gainR_ = gainL_; targetL_ = gainL_; targetR_ = gainL_;
     panNow_.assign(drums_.size(), 0.0); panTarget_ = panNow_; farLp_ = panNow_;
+    widthNow_.assign(drums_.size(), 1.0); widthTarget_ = widthNow_;
     farLine_.assign(drums_.size(), {}); farPos_.assign(drums_.size(), 0);
     shell_.assign(drums_.size(), Shell {});
 }
@@ -2212,6 +2213,11 @@ void Kit::setDrumImage(int drum, double gain, double pan)
     const double r = std::pow(10.0, -kBleedDb * std::fabs(p) / 20.0), gn = std::sqrt(2.0 / (1 + r * r)), gf = r * gn;
     setDrumGains(drum, gain * (p > 0 ? gf : gn), gain * (p > 0 ? gn : gf));
     panTarget_[(size_t) drum] = p;
+}
+
+void Kit::setDrumWidth(int drum, double w)
+{
+    widthTarget_[(size_t) drum] = clampd(w, 0, 2);
 }
 
 void Kit::setShellResonance(int drum, double setting)
@@ -2540,12 +2546,28 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
             gainR_[d] = targetR_[d];
             const double p0 = panNow_[d], p1 = panTarget_[d];
             panNow_[d] = p1;
+            const double w0 = widthNow_[d], w1 = widthTarget_[d];
+            widthNow_[d] = w1;
             if (l0 == 0 && r0 == 0 && dl == 0 && dr == 0) continue;
             const double* o = outs_[d].data();
             // a stereo drum: each side from its own channel, Pan a balance (the same law; the far side's own
             // channel delayed and high-cut); a mono drum: its one output on both sides
             const double* oL = o;
             const double* oRt = outsR_[d].empty() ? o : outsR_[d].data();
+            // its width first (setDrumWidth): the side times w, ramped from the last width to this one; at 1 nothing
+            if (! outsR_[d].empty() && (w0 != 1.0 || w1 != 1.0))
+            {
+                if ((int) wideL_.size() < n) { wideL_.assign((size_t) n, 0.0); wideR_.assign((size_t) n, 0.0); }
+                const double dw = (w1 - w0) * inv;
+                for (int i = 0; i < n; ++i)
+                {
+                    const double m = 0.5 * (oL[i] + oRt[i]), s = 0.5 * (oL[i] - oRt[i]) * (w0 + dw * (i + 1));
+                    wideL_[(size_t) i] = m + s;
+                    wideR_[(size_t) i] = m - s;
+                }
+                oL = wideL_.data();
+                oRt = wideR_.data();
+            }
             if (p0 != 0 || p1 != 0)
             {
                 // the far channel: delayed (ramped from the last pan's delay to this one's) and high-cut
