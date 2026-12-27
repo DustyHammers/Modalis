@@ -682,7 +682,7 @@ public:
     // measured against its href x g). The plugin brings the piccolo's down to the Standard's level
     // (Kris, 2026-11-29).
     void setSymRing(int drum, double g);
-    static constexpr double kPiccoloSymRing = 0.65;   // -3.7 dB
+    static constexpr double kPiccoloSymRing = 0.55;   // -5.2 dB (0.65, -3.7 dB, until the buzz from its own wires, 2026-12-27)
     static constexpr double kWiresOffSym = 0.1;   // the ring -20 dB, the wires far below
     // A snare's sympathetic head ring and wire buzz on or off (on by default, as in the prototype,
     // where every snare rings along). The plugin turns off the models of the Snare size not chosen
