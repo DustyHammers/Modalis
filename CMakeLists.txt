@@ -57,6 +57,11 @@ FetchContent_MakeAvailable(JUCE)
 # it needs, and after JUCE. An INTERFACE library: its sources compile inside the target that links
 # it (the plugin, below), with that target's JUCE modules and flags, as in Cymbalis's own build.
 add_subdirectory(third_party/cymbalis/shared/cymbal_ui)
+# The tuning files in the bundle (Cymbalis #142, its shared/cymbal_tuning: cymbalis_tuning_files; Cymbalis's
+# docs/TUNING.md, "Tuning files in the bundle"): a tuning file saved by Cymbalis's TUNING page in a Modalis bundle's
+# Contents/Resources/tuning overrides that preset's bake in the kit cymbals, read by Cymbalis's own code. An INTERFACE
+# library: its sources compile inside the target that links it (the plugin), as the cymbal page's.
+add_subdirectory(third_party/cymbalis/shared/cymbal_tuning)
 
 if(APPLE)
     set(MODALIS_FORMATS VST3 AU)
@@ -215,6 +220,7 @@ target_link_libraries(Modalis
     PRIVATE
         ModalisBinaryData
         dhbundle # the packs' folder in the plugin's bundle (Cymbalis's shared/dhbundle)
+        cymbalis_tuning_files # the tuning files in the bundle (Cymbalis's shared/cymbal_tuning)
         modalis_engine
         cymbalis_cymbal_ui # the cymbal page's sources (shared/cymbal_ui), before the instrument layer it needs
         cymbalis_instrument # the cymbals (it links cymbalis_fast, Cymbalis's engine)
@@ -230,20 +236,23 @@ target_link_libraries(Modalis
 # architecture, beside the code (Contents/MacOS on macOS, Contents/<arch>-linux on Linux), not compiled into it (where
 # a universal binary carried them once per architecture). Each format's copy step runs before its plugin target, so
 # its ad-hoc signature (JUCE's, and CI's) covers them, and again whenever a pack changes; the folders are emptied
-# first, so a pack no longer built doesn't stay.
+# first, so a pack no longer built doesn't stay. The same step makes the bundle's empty tuning folder,
+# Contents/Resources/tuning (Cymbalis's docs/TUNING.md, "Tuning files in the bundle"), where Kris puts a tuning file
+# saved in Cymbalis to override that preset's bake in the kit cymbals; nothing is copied into it and it is never emptied.
 foreach(format IN LISTS MODALIS_FORMATS)
     set(plugin_target Modalis_${format})
     set(kit_dest "$<TARGET_FILE_DIR:${plugin_target}>/../Resources/kit")
     set(presets_dest "$<TARGET_FILE_DIR:${plugin_target}>/../Resources/presets")
+    set(tuning_dest "$<TARGET_FILE_DIR:${plugin_target}>/../Resources/tuning")
     set(stamp "${CMAKE_CURRENT_BINARY_DIR}/bake/${format}.copied")
     add_custom_command(OUTPUT "${stamp}"
         COMMAND "${CMAKE_COMMAND}" -E rm -rf "${kit_dest}" "${presets_dest}"
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "${kit_dest}" "${presets_dest}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${kit_dest}" "${presets_dest}" "${tuning_dest}"
         COMMAND "${CMAKE_COMMAND}" -E copy ${MODALIS_PACKED_KIT} "${kit_dest}"
         COMMAND "${CMAKE_COMMAND}" -E copy ${MODALIS_PACKED_PRESETS} "${presets_dest}"
         COMMAND "${CMAKE_COMMAND}" -E touch "${stamp}"
         DEPENDS ${MODALIS_PACKED_KIT} ${MODALIS_PACKED_PRESETS}
-        COMMENT "Copying the packed kit and presets into the ${format} bundle"
+        COMMENT "Copying the packed kit and presets into the ${format} bundle (its tuning folder made)"
         VERBATIM)
     add_custom_target(${plugin_target}_Packs DEPENDS "${stamp}")
     add_dependencies(${plugin_target} ${plugin_target}_Packs)

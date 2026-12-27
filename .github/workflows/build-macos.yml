@@ -279,14 +279,20 @@ jobs:
           arch -x86_64 auval -strict -v $AU_TYPE $AU_SUBTYPE $AU_MANUFACTURER
 
       # The packs in the bundles (docs/BUILDS.md, "Packs in the bundle"): each bundle's Contents/Resources/kit and
-      # /presets hold the build's packs byte for byte, and the plugin, hosted as a DAW hosts it, plays the Snare from
-      # the kit's and the ride from the presets'; the VST3 and AU natively, the VST3's x86_64 slice under Rosetta. After
+      # /presets hold the build's packs byte for byte, its tuning folder is there, and the plugin, hosted as a DAW hosts
+      # it, plays the Snare from the kit's and the ride from the presets'; the VST3 and AU natively, the VST3's x86_64
+      # slice under Rosetta; and a tuning file in a copy of the VST3 (below). After
       # auval's step, which installs the AU: an AU is hosted through its registered component, not its path.
-      - name: Bundles play from their packed kit and presets
+      - name: Bundles play from their packed kit and presets, and a tuning file in the bundle
         if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.build_only) }}
         run: |
           CHECK=$(find build/ModalisBundleCheck_artefacts -type f -perm -u+x -name 'ModalisBundleCheck' | head -1)
-          "$CHECK" --kit build/bake --presets build/presets "$VST3" "$AU" | tee bundlecheck.txt
+          "$CHECK" --kit build/bake --presets build/presets "$AU" | tee bundlecheck.txt
+          test "${PIPESTATUS[0]}" -eq 0
+          # The VST3 with the tuning file test (Cymbalis's docs/TUNING.md, "Tuning files in the bundle"): a copy of it
+          # with nova_ride.tuning.json in its tuning folder plays the ride quieter, and a refused one leaves the bake. The
+          # VST3 only: an AU is found by its registered component, not by its path, so a copy can't be told from another.
+          "$CHECK" --kit build/bake --presets build/presets --tuning-test "$VST3" | tee -a bundlecheck.txt
           test "${PIPESTATUS[0]}" -eq 0
           if ! arch -x86_64 /usr/bin/true 2>/dev/null; then
             sudo softwareupdate --install-rosetta --agree-to-license

@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 
+#include "BundleTuning.h" // Cymbalis's shared/cymbal_tuning: the tuning files in the plugin's bundle
 #include "DhBundle.h" // Cymbalis's shared/dhbundle: the packs' folder in the plugin's bundle
 #include "PackedBake.h"
 #include "PluginEditor.h"
@@ -546,6 +547,11 @@ std::string& toolPresetsFolder()
     static std::string folder;
     return folder;
 }
+std::string& toolTuningFolder()
+{
+    static std::string folder;
+    return folder;
+}
 
 // A folder of packs (docs/BUILDS.md, "Packs in the bundle"): `name` in the plugin bundle's resources,
 // Contents/Resources/<name>, kept once there since 2026-12-26 (compiled into the code until then, once per
@@ -556,6 +562,16 @@ std::string packFolder(const std::string& toolFolder, const char* name)
         return toolFolder;
     const std::string resources = dhbundle::resourcesFolderOf(&bundleAnchor);
     return resources.empty() ? std::string() : resources + "/" + name;
+}
+
+// The bundle's tuning folder, Contents/Resources/tuning (Cymbalis's docs/TUNING.md, "Tuning files in the bundle"); a
+// tool's when it gave one, otherwise none for a tool (it plays the bakes as they are).
+std::string tuningFolder()
+{
+    if (! toolTuningFolder().empty() || ! toolKitFolder().empty())
+        return toolTuningFolder();
+    const std::string resources = dhbundle::resourcesFolderOf(&bundleAnchor);
+    return resources.empty() ? std::string() : resources + "/" + cymbalis::bundle_tuning::kFolderName;
 }
 
 // The baked kit, packed (resources/bake/*.bake.json -> tools/pack_bake -> <bundle>/Contents/Resources/kit;
@@ -779,10 +795,25 @@ TympanisProcessor::TympanisProcessor()
         cymbalLibrary = cymbalis::PresetLibrary::load(
             [&presets](const std::string& packName, std::size_t& size) { return presets.find(packName, size); });
     }
+    // The tuning files in the bundle (Cymbalis #142; Kris, 2026-12-26: "change the tuning in Cymbalis, save the file,
+    // and load it into Modalis"): a file Cymbalis's TUNING page saved, <preset id>.tuning.json, in
+    // Contents/Resources/tuning, is that preset's tuning over its bake in every kit cymbal, read and checked by
+    // Cymbalis's own code when the instance is made. Modalis saves no cymbal tuning in its sessions, so the file is the
+    // last word: removed, the preset plays its bake again. A refused file leaves its preset on its bake.
+    cymbalis::bundle_tuning::Set tuning;
+    if (const std::string folder = tuningFolder(); ! folder.empty())
+    {
+        dhbundle::FileFolder files(folder);
+        tuning = cymbalis::bundle_tuning::read([&files](const std::string& name, std::size_t& size) { return files.find(name, size); },
+                                               *cymbalLibrary);
+    }
+    tuningApplied = tuning.applied;
+    tuningRefused = tuning.refused;
     for (auto& c : cymbals)
     {
         c.instrument = std::make_unique<cymbalis::CymbalInstrument>(cymbalLibrary);
         c.noteMap = std::make_unique<cymbalis::NoteMap>(*c.instrument);
+        if (tuning.any()) cymbalis::bundle_tuning::applyTo(tuning, *c.instrument);
     }
     resetKitCymbals();
     for (auto& c : cymbals)
@@ -793,10 +824,11 @@ TympanisProcessor::TympanisProcessor()
     lugSolver->startThread();
 }
 
-void TympanisProcessor::setPackFoldersForTools(std::string kitFolder, std::string presetsFolder)
+void TympanisProcessor::setPackFoldersForTools(std::string kitFolder, std::string presetsFolder, std::string tuningFolder)
 {
     toolKitFolder() = std::move(kitFolder);
     toolPresetsFolder() = std::move(presetsFolder);
+    toolTuningFolder() = std::move(tuningFolder);
 }
 
 TympanisProcessor::~TympanisProcessor()
