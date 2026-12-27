@@ -140,6 +140,8 @@ int main (int argc, char** argv)
         return 2;
     }
     juce::ScopedJuceInitialiser_GUI gui;
+    // not in a plugin bundle: the build's packed kit and presets (CMakeLists.txt; docs/BUILDS.md, "Packs in the bundle")
+    TympanisProcessor::setPackFoldersForTools (MODALIS_TOOL_KIT_DIR, MODALIS_TOOL_PRESETS_DIR);
     cymbalis::ui::CymbalView::setOpenGLAllowed (false); // the CYMBAL tab's cymbal drawn still, without OpenGL
     // MODALIS_KIT_SS=n: the KIT page's cymbals drawn at n times the pixels (1: no antialiasing; 8: the
     // reference the drawing is judged against); unset: as the plugin draws them
