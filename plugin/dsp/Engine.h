@@ -370,6 +370,27 @@ public:
     void buzzWires(const double* h, int n, double* out, double* outR);
     void buzzIdle(int n);   // nothing drives the head this block: the wires' bands ring down
     bool hasWires() const noexcept { return wc_ != nullptr; }
+    // The wires thrown on or off by the strainer (Kris, 2026-12-27: his recordings of another snare's wires turned off and
+    // on at three tensions, "do something like this sound when we do turn wires off or on (modeled sound) but matching the
+    // snare"; "It doesn't seem to excite the sound of the open bottom head"). Their shape: the lever moving the wires across
+    // the head (a swell kThrowSwellMs up, kThrowSwellDb under the snap), the snap (kThrowSnapMs on, kThrowSnapOffMs off) and
+    // its bounces (kThrowBounceMs, kThrowBounceDb). Each is this drum's own noise bands at a head hit of kThrowVel at its
+    // Wire Tension: a quick rattle (kThrowFastRate) over its wires' ring at their decay there (kThrowTailDb under, less
+    // toward tight; off: kThrowOffRate times faster), the bands above kThrowClickHz a sharp click. The snap knocks the
+    // head: the open drum's own tones below kThrowHeadHz (its wires-off model on the same slots, setWireRange, where it has
+    // one) at that hit, kThrowHeadDb under it and kThrowHeadTilt per octave up from the main note (the wires slap the
+    // snare-side head along their length), ringing as the open drum (off) or as this one (on); less toward tight, none at
+    // the tightest. renderThrow adds it while it lasts (L into out, its R channel's noise into outR, the head to both).
+    // Plugin only.
+    void throwWires(bool on);
+    bool throwing() const noexcept { return thLeft_ > 0; }
+    void renderThrow(double* out, double* outR, int n);
+    static constexpr double kThrowVel = 0.3, kThrowSwellMs = 40, kThrowSwellDb = -4, kThrowSnapMs = 120, kThrowSnapOffMs = 80,
+                            kThrowOffRate = 1.3, kThrowClickHz = 3000, kThrowClickRate = 400, kThrowHeadHz = 2000, kThrowHeadDb = -9,
+                            kThrowFastRate = 60, kThrowTailDb[2] = { -22, -10 },   // the tail: tightest, fully loose
+                            kThrowHeadTilt = 6.0;                                  // dB per octave above the main note
+    static constexpr int kThrowBounces = 3;
+    static constexpr double kThrowBounceMs[kThrowBounces] = { 32, 70, 115 }, kThrowBounceDb[kThrowBounces] = { -9, -12, -18 };
     static constexpr double kBuzzWireT = 0.5, kBuzzLevel = 0.5, kBuzzSeat = 0.004, kBuzzFull = 0.25;
     // The wires choking the head (the copper, Kris 2026-12-23; tools/fit/new_drums/copper_v3.py): after each head or rim
     // hit the tones below cut x the main note fall depthDb (linear in dB, an extra damping) from tLand over ramp s, as the
@@ -590,6 +611,14 @@ private:
         double hp1 = 0, hp2 = 0, e = 0;             // the buzz's high pass, its rms over kWireEnvT
     };
     WireSim wSim_, wFit_;
+    // throwWires: on or off, samples since and left; per band its peak, rate and the click's peak; the head's tones (their
+    // state and step per sample); the rows; its own noise
+    bool thOn_ = false;
+    int64_t thT_ = 0, thLeft_ = 0;
+    double thHead_ = 0, thTail_ = 0;
+    std::vector<double> thP_, thR_, thC_, thRow_;
+    std::vector<std::complex<double>> thZ_, thStep_;
+    NoiseBank thNoise_;
     // buzzWires: the head motion's envelope; the bands' levels, rates, envelopes, rows; the seated share; their noise
     double bzPrev_ = 0;
     std::vector<double> bzPeak_, bzRate_, bzEnv_, bzRow_, bzEb_;
@@ -671,6 +700,9 @@ public:
     // colouring. A model without wires (a wires-off model) still rings and buzzes as before (its baked bands). Snare Buzz
     // still sets how strongly the kit drives the head.
     void setBuzzFromWires(bool on) { buzzWires_ = on; }
+    // A snare's wires thrown on or off (Drum::throwWires; the plugin, when its Snares switch moves): its own sound, into its
+    // own channels before its level, Width and Pan, and the mix (it does not drive the buzz)
+    void throwWires(int drum, bool on) { drums_[(size_t) drum].throwWires(on); }
     void setWireAir(int drum, double share);
     // A snare's sympathetic drive x g (1 by default): its head's ring along with the kit, and so its
     // wires' buzz. The plugin sets kWiresOffSym on a snare's models while its Snares switch is off

@@ -1600,6 +1600,7 @@ bool TympanisProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
 
 void TympanisProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
+    throwArmed.store(false);
     left.assign((size_t) std::max(samplesPerBlock, 32), 0.0);
     right = left;
     // The kit cymbals: each instrument loaded with its preset and prepared at this rate (a new rate
@@ -1768,9 +1769,17 @@ void TympanisProcessor::applyParameters()
         // the Snares switch: off, the snare rings along with the kit at kWiresOffSym (its ring and
         // buzz very low; Kris, 2026-11-29)
         if (p.snares != nullptr)
+        {
+            const float was = p.last[8];
             if (const float v = p.snares->load(); changed(8, v))
+            {
                 for (const int e : engines)
                     if (e >= 0) kit->setSymDrive(e, v > 0.5f ? 1.0 : Kit::kWiresOffSym);
+                // the wires thrown on or off (Drum::throwWires), when the switch moves (not when the kit is set up)
+                if (! std::isnan(was) && (was > 0.5f) != (v > 0.5f) && slots[d].engine >= 0 && throwArmed.load())
+                    kit->throwWires(slots[d].engine, v > 0.5f);
+            }
+        }
         // Snare Wood Hoops: the Snare's two models (their cross sticks strike the wood from the
         // next hit); the piccolo has die-cast hoops
         if (p.hoops != nullptr)
@@ -2199,6 +2208,7 @@ void TympanisProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     if (! lock.owns_lock()) return;
     claimLearnedNote(midi); // a learn's note replaces what played it (before anything plays)
     if (kitLoaded && kit != nullptr) renderDrums(buffer, midi);
+    throwArmed.store(true);
     // then the kit cymbals, one after another on this thread, added to the drums
     renderCymbals(buffer, midi, n);
 }
@@ -2647,6 +2657,7 @@ void TympanisProcessor::setStateInformation(const void* data, int sizeInBytes)
 void TympanisProcessor::applyStateTree(const juce::ValueTree& root)
 {
     const std::lock_guard<std::recursive_mutex> editLock(structureLock);   // the audio thread waits out the edit (silent blocks)
+    throwArmed.store(false);   // a loaded session's or kit's Snares switch throws no wires
     drumPoses.fill({});
     cymbalPoses.fill({});
     hatPedalPoses.fill({});

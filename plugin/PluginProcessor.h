@@ -386,6 +386,9 @@ private:
     dhpool::JobPool renderPool;       // the drums' pool: only with setRenderThreadsForTesting
     int testThreads = 1, testTimingSamples = 0;
     bool kitLoaded = false;
+    // the wires thrown on or off (Drum::throwWires) play only for a Snares switch moved while the plugin plays: not for the
+    // values a prepare or a loaded session or kit sets (off until the first block after them has rendered)
+    std::atomic<bool> throwArmed { false };
     juce::String loadError;
     std::vector<std::string> tuningApplied, tuningRefused; // the bundle's tuning files (bundleTuningApplied)
 

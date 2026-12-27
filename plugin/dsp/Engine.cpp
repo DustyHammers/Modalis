@@ -83,6 +83,7 @@ void Drum::init(const DrumData* data, const KitData* kit, bool restrikeDamp, boo
     noiseSeed_ = 7 + crc32(d_->seedName()) + salt + chanSeed;
     noise_.resize((int) nb, noiseSeed_);
     bzNoise_.resize((int) nb, noiseSeed_ + 7919u);   // buzzWires: its own streams
+    thNoise_.resize((int) nb, noiseSeed_ + 104729u);  // throwWires: its own streams
     for (size_t j = 0; j < nb; ++j) bandfc_[j] = std::sqrt(d_->bands[j][0] * d_->bands[j][1]);
     tr_.assign(kMaxTransients, Transient {});
     pulses_.assign(kMaxPulses, Pulse {});
@@ -208,11 +209,12 @@ void Drum::designBands()
         const double lo0 = d_->bands[j][0] * sf_, hi0 = std::min(d_->bands[j][1] * sf_, 21000.0);
         const double lo = std::max(lo0, 20.0);
         const double hi = std::min(std::max(hi0, lo0 * 1.05 + 1), 0.45 * sr_);
-        if (lo >= 0.95 * hi) { bnorm_[j] = 0; bp_[j] = BandPass {}; noise_.setBand((int) j, bp_[j], 0); bzNoise_.setBand((int) j, bp_[j], 0); continue; }
+        if (lo >= 0.95 * hi) { bnorm_[j] = 0; bp_[j] = BandPass {}; noise_.setBand((int) j, bp_[j], 0); bzNoise_.setBand((int) j, bp_[j], 0); thNoise_.setBand((int) j, bp_[j], 0); continue; }
         bp_[j].design(lo, hi, sr_);
         bnorm_[j] = d_->bandNormCorr[j] * bp_[j].whiteNoiseNorm(sr_);
         noise_.setBand((int) j, bp_[j], bnorm_[j]);
         bzNoise_.setBand((int) j, bp_[j], bnorm_[j]);
+        thNoise_.setBand((int) j, bp_[j], bnorm_[j]);
     }
 }
 
@@ -230,6 +232,7 @@ void Drum::reset()
     std::fill(env_.begin(), env_.end(), 0.0);
     std::fill(env2_.begin(), env2_.end(), 0.0);
     bzPrev_ = 0; std::fill(bzEnv_.begin(), bzEnv_.end(), 0.0); bzNoise_.reset();
+    thLeft_ = 0; thNoise_.reset();
     wSim_ = WireSim {}; wFit_ = WireSim {}; hPrev_ = 0; eS_ = 0; gS_ = 0; wcL_ = wcW_ = 0; shT_ = 0; wcTrim_ = 1; split_ = false; chAge_ = chRate_ = chNow_ = 0;
     noiseActive_ = false;
     noise_.reset();
@@ -682,6 +685,107 @@ void Drum::buzzWires(const double* h, int n, double* out, double* outR)
     bzPrev_ = e;
     buzzNoise(bzEb_.data(), n, out);
     if (r_ && outR) r_->buzzNoise(bzEb_.data(), n, outR);
+}
+void Drum::throwWires(bool on)
+{
+    if (r_) r_->throwWires(on);
+    const size_t nb = env_.size();
+    thP_.assign(nb, 0.0); thR_.assign(nb, 0.0); thC_.assign(nb, 0.0);
+    // the wires at a soft head hit, at the knob (its colours, level and decay)
+    const double t = clampd(wireT_, 0, 1);
+    wireImage(kThrowVel, t, thP_.data(), thR_.data());
+    for (size_t j = 0; j < nb; ++j)
+    {
+        if (! on) thR_[j] *= kThrowOffRate;   // lifting off, they rattle shorter
+        thC_[j] = bandfc_[j] >= kThrowClickHz ? thP_[j] : 0.0;
+    }
+    // the head knocked: less toward tight (none at the tightest), more loose
+    const double v0 = wc_ != nullptr ? wc_->v0 : 0.15;
+    const double loose = t < v0 ? t / v0 : 1.0 + wireLoose(t);
+    thHead_ = std::pow(10.0, kThrowHeadDb / 20.0) * 0.5 * loose;
+    thTail_ = std::pow(10.0, (kThrowTailDb[0] + (kThrowTailDb[1] - kThrowTailDb[0]) * 0.5 * loose) / 20.0);
+    thZ_.clear(); thStep_.clear();
+    // the open drum's tones (its wires-off model on the same slots, where it has one: setWireRange), ringing as that
+    // drum (off: the wires gone) or as this one (on: the wires landing on its snare-side head)
+    const std::vector<Layer>& Lown = d_->arts[(size_t) Art::Head];
+    const bool open = rangeOff_ != nullptr && ! rangeOff_->arts[(size_t) Art::Head].empty()
+                      && rangeOff_->arts[(size_t) Art::Head].size() == Lown.size();
+    const std::vector<Layer>& L = open ? rangeOff_->arts[(size_t) Art::Head] : Lown;
+    if (! L.empty() && thHead_ > 0 && ! noBank_)
+    {
+        const int nl = (int) L.size();
+        const double lp = (1 - kThrowVel) * (nl - 1);
+        const int i = (int) std::floor(lp), i2 = std::min(i + 1, nl - 1);
+        const double fr = lp - i, g = hitGain_ * std::pow(10.0, -velRange_ * std::pow(1 - kThrowVel, 1.3) / 20.0);
+        const Layer& A = L[(size_t) i];
+        const Layer& B = L[(size_t) i2];
+        const Layer& D = on ? Lown[(size_t) i] : A;   // whose decays
+        for (size_t k = 0; k < A.freq.size() && k < A.amp.size() && k < B.amp.size(); ++k)
+        {
+            if (A.freq[k] >= kThrowHeadHz || (A.amp[k] <= 0 && B.amp[k] <= 0)) continue;
+            // the wires slap the snare-side head along their length, not a stick at one point: its upper tones more
+            // (kThrowHeadTilt per octave above the main note), as in the recordings
+            const double tilt = std::pow(std::max(1.0, A.freq[k] / d_->fMain), kThrowHeadTilt / 6.0206);
+            const double amp = thHead_ * g * tilt * std::exp((1 - fr) * std::log(A.amp[k] + 1e-12) + fr * std::log(B.amp[k] + 1e-12));
+            const double ph = k < A.phase.size() ? A.phase[k] : 0.0;
+            const double dk = k < D.decay.size() ? D.decay[k] : (k < A.decay.size() ? A.decay[k] : 1.0);
+            thZ_.push_back(amp * std::exp(C(0, ph)));
+            thStep_.push_back(std::exp(C(-dk * decayMul(A.freq[k]), 2 * kPi * A.freq[k] * tune_) / sr_));
+        }
+    }
+    thOn_ = on;
+    thT_ = 0;
+    thLeft_ = (int64_t) (2.5 * sr_);
+}
+void Drum::renderThrow(double* out, double* outR, int n)
+{
+    if (r_ && outR) r_->renderThrow(outR, nullptr, n);
+    if (thLeft_ <= 0 || n <= 0) return;
+    const size_t nb = thP_.size();
+    if (thRow_.size() < (size_t) n * nb) thRow_.resize((size_t) n * nb);
+    const double msS = 0.001 * sr_;
+    const double tSnap = (thOn_ ? kThrowSnapMs : kThrowSnapOffMs) * msS, tRise = kThrowSwellMs * msS;
+    const double sw = std::pow(10.0, kThrowSwellDb / 20.0);
+    double tb[kThrowBounces + 1], gb[kThrowBounces + 1];
+    tb[0] = tSnap; gb[0] = 1.0;
+    for (int b = 0; b < kThrowBounces; ++b) { tb[b + 1] = tSnap + kThrowBounceMs[b] * msS; gb[b + 1] = std::pow(10.0, kThrowBounceDb[b] / 20.0); }
+    double mx = 0;
+    for (int i = 0; i < n; ++i)
+    {
+        const double t = (double) (thT_ + i);
+        // the swell: up over tRise (a raised cosine), then ringing down; the snap and its bounces, each ringing down
+        const double up = t < tRise ? 0.5 - 0.5 * std::cos(kPi * t / tRise) : 1.0;
+        double* row = thRow_.data() + (size_t) i * nb;
+        for (size_t j = 0; j < nb; ++j)
+        {
+            const double r = thR_[j] / sr_;
+            const double e = sw * up * thP_[j] * std::exp(-r * std::max(0.0, t - tRise));
+            double ev = 0;
+            for (int b = 0; b <= kThrowBounces; ++b)
+                if (t >= tb[b])
+                {
+                    const double dt = t - tb[b];
+                    ev += gb[b] * (thP_[j] * ((1 - thTail_) * std::exp(-kThrowFastRate * dt / sr_) + thTail_ * std::exp(-r * dt))
+                                   + thC_[j] * std::exp(-kThrowClickRate * dt / sr_));
+                }
+            row[j] = std::max(e, ev);
+            mx = std::max(mx, e);
+        }
+    }
+    if (mx > 1e-9) thNoise_.processEnv(out, n, thRow_.data(), (int) nb);
+    // the head knocked at the snap (L only: a stereo drum's R channel has no bank of its own, the same tones go to both)
+    const int64_t s0 = (int64_t) tSnap;
+    if (! thZ_.empty())
+        for (int i = 0; i < n; ++i)
+            if (thT_ + i >= s0)
+            {
+                double y = 0;
+                for (size_t k = 0; k < thZ_.size(); ++k) { y += thZ_[k].real(); thZ_[k] *= thStep_[k]; }
+                out[i] += y;
+                if (outR) outR[i] += y;
+            }
+    thT_ += n;
+    thLeft_ -= n;
 }
 void Drum::buzzIdle(int n)
 {
@@ -2697,6 +2801,22 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
             }
         }
     }
+    // the wires thrown on or off (Drum::throwWires): into the drum's own channels and the mix
+    for (size_t d = 0; d < drums_.size(); ++d)
+        if (drums_[d].throwing())
+        {
+            double* o = outs_[d].data();
+            double* oR = outsR_[d].empty() ? nullptr : outsR_[d].data();
+            std::fill(wire_.begin(), wire_.begin() + n, 0.0);
+            if (oR) std::fill(wireR_.begin(), wireR_.begin() + n, 0.0);
+            drums_[d].renderThrow(wire_.data(), oR ? wireR_.data() : nullptr, n);
+            for (int i = 0; i < n; ++i)
+            {
+                o[i] += wire_[(size_t) i];
+                if (oR) oR[i] += wireR_[(size_t) i];
+                mix_[(size_t) i] += oR ? 0.5 * (wire_[(size_t) i] + wireR_[(size_t) i]) : wire_[(size_t) i];
+            }
+        }
     if (out) std::copy(mix_.begin(), mix_.begin() + n, out);
     if (L && R)
     {

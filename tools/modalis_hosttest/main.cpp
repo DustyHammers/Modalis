@@ -3635,7 +3635,24 @@ int runChecks()
             double eOn = 0, eFlip = 0;
             for (size_t i = 4410; i < yOn.size(); ++i) { eOn += (double) yOn[i] * yOn[i]; eFlip += (double) yFlip[i] * yFlip[i]; }
             const double flipDb = 10 * std::log10(eFlip / eOn);
-            check(std::abs(flipDb) < 1.0, juce::String(key) + ": flipping the switch leaves a ringing hit ringing (" + juce::String(flipDb, 2) + " dB)");
+            // since 2026-12-27 the switch also throws the wires (Drum::throwWires): the hit is not cut, the throw adds its own sound
+            check(flipDb > -1.0, juce::String(key) + ": flipping the switch leaves a ringing hit ringing (" + juce::String(flipDb, 2) + " dB, the wires' throw added)");
+            {
+                // the wires thrown (Kris, 2026-12-27): moving the switch while the plugin plays sounds the snare with no hit; a
+                // switch set before playing (a loaded session or kit) throws nothing
+                Host q(44100, 256), pre(44100, 256);
+                pre.set(sw.toRawUTF8(), 0.0f);
+                const auto quiet = pre.play({}, 44100, 256);
+                const auto thrown = q.play({}, 66150, 256, 10, [&](int64_t s) {
+                    if (s == 2560) q.set(sw.toRawUTF8(), 0.0f);
+                    if (s == 33280) q.set(sw.toRawUTF8(), 1.0f);
+                });
+                const double pOff = peak(thrown, 2560, 33280), pOn = peak(thrown, 33280, thrown.size());
+                check(peak(quiet) == 0.0 && pOff > 0.003 && pOff < 0.2 && pOn > 0.003 && pOn < 0.2,
+                      juce::String(key) + ": the switch moved while playing throws the wires (off peak " + juce::String(juce::Decibels::gainToDecibels(pOff), 1)
+                          + " dB, on " + juce::String(juce::Decibels::gainToDecibels(pOn), 1) + " dB); set before playing, none (silent: "
+                          + (peak(quiet) == 0.0 ? "yes" : "no") + ")");
+            }
             // Snare Wire Tension: looser rings longer with the snares on (the tail 0.2 .. 1 s up);
             // with them off it changes nothing (the wires-off model has no wires)
             Host loose(44100, 256), looseOff(44100, 256);
