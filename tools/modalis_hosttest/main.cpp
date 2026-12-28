@@ -26,6 +26,7 @@
 //                                      roto-toms, their rows on notes from 65 up; events "<name>",
 //                                      "<name>_rim", "<name>_side" (a side stick row), settings "<name>_<setting>")
 #include "PluginProcessor.h"
+#include "PackedBake.h"
 #include "SessionState.h"
 #include "dsp/Shell.h"
 #include "PluginEditor.h"
@@ -1190,6 +1191,44 @@ void cymbalChecks()
         }
         empty.deleteRecursively();
         TympanisProcessor::setPackFoldersForTools(MODALIS_TOOL_KIT_DIR, MODALIS_TOOL_PRESETS_DIR);
+    }
+    {
+        // The kit's shapes (format 2, plugin/PackedBake.h): the kit without its shapes.pack, or with another kit's shapes,
+        // does not load, and says why; with them it loads and plays
+        const auto kitDir = juce::File(MODALIS_TOOL_KIT_DIR);
+        const auto copy = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("ModalisHostTestShapes");
+        const auto loads = [&](const char* what, std::function<void()> change) {
+            copy.deleteRecursively();
+            copy.createDirectory();
+            for (const auto& f : kitDir.findChildFiles(juce::File::findFiles, false, "*.pack")) f.copyFileTo(copy.getChildFile(f.getFileName()));
+            change();
+            TympanisProcessor::setPackFoldersForTools(copy.getFullPathName().toStdString(), MODALIS_TOOL_PRESETS_DIR);
+            Host n(sr, blk);
+            const bool ok = n.p->isKitLoaded();
+            const juce::String why = n.p->getLoadError();
+            const double p = peak(n.playMidi({ { 10, noteOn(10, 38, 120) } }, 8192, blk));
+            TympanisProcessor::setPackFoldersForTools(MODALIS_TOOL_KIT_DIR, MODALIS_TOOL_PRESETS_DIR);
+            std::cout << "        " << what << ": " << (ok ? juce::String("loads") : "\"" + why + "\"") << ", Snare peak " << p << "\n";
+            return std::make_tuple(ok, why, p);
+        };
+        const auto [okAll, whyAll, pAll] = loads("the kit's packs as built", [] {});
+        const auto [okNone, whyNone, pNone] = loads("without shapes.pack", [&] { copy.getChildFile("shapes.pack").deleteFile(); });
+        const auto [okOther, whyOther, pOther] = loads("another kit's shapes", [&] {
+            // the same columns, one number's last bit flipped: other shapes, another checksum
+            juce::MemoryBlock b;
+            copy.getChildFile("shapes.pack").loadFileAsData(b);
+            auto s = tympanis::packed::unpackShapes(b.getData(), b.getSize(), "shapes.pack");
+            uint64_t u;
+            std::memcpy(&u, &s.values[0], sizeof u);
+            u ^= 1;
+            std::memcpy(&s.values[0], &u, sizeof u);
+            const auto o = tympanis::packed::packShapes(s);
+            copy.getChildFile("shapes.pack").replaceWithData(o.getData(), o.getSize());
+        });
+        copy.deleteRecursively();
+        check(okAll && pAll > 1e-3 && ! okNone && whyNone.contains("shapes.pack") && whyNone.contains("missing") && pNone == 0.0
+                  && ! okOther && whyOther.contains("other shapes") && pOther == 0.0,
+              "the kit's shapes: the kit loads with its shapes.pack; without it, or with other shapes, it does not load, and says why");
     }
     {
         // The tuning files in the bundle (Cymbalis #142, read by its shared/cymbal_tuning): a tuning folder with
