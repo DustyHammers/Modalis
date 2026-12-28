@@ -575,15 +575,23 @@ std::string tuningFolder()
 }
 
 // The baked kit, packed (resources/bake/*.bake.json -> tools/pack_bake -> <bundle>/Contents/Resources/kit;
-// plugin/PackedBake.h): it unpacks to the bake's JSON tree, bit for bit.
-json::Value bakeTree(dhbundle::FileFolder& kit, const juce::String& key)
+// plugin/PackedBake.h): each drum unpacks to the bake's JSON tree, bit for bit, its grids from the kit's shapes.
+json::Value bakeTree(dhbundle::FileFolder& kit, const juce::String& key, const packed::Shapes* shapes)
 {
     const juce::String file = key + ".bake.json";
     const juce::String name = packed::resourceName(file);
     std::size_t size = 0;
     const void* data = kit.find(name.toStdString(), size);
     if (data == nullptr) throw std::runtime_error(("the kit's " + name + " is missing from the plugin").toStdString());
-    return packed::unpack(data, size, file.toStdString());
+    return packed::unpack(data, size, file.toStdString(), shapes);
+}
+// The kit's shapes (format 2, since 2026-12-28): every drum's grid columns, stored once for the kit
+packed::Shapes kitShapes(dhbundle::FileFolder& kit)
+{
+    std::size_t size = 0;
+    const void* data = kit.find(packed::kShapesFile, size);
+    if (data == nullptr) throw std::runtime_error(std::string("the kit's ") + packed::kShapesFile + " is missing from the plugin");
+    return packed::unpackShapes(data, size, packed::kShapesFile);
 }
 
 } // namespace
@@ -768,12 +776,13 @@ TympanisProcessor::TympanisProcessor()
         kitData = std::make_unique<KitData>();
         dhbundle::FileFolder kit(packFolder(toolKitFolder(), "kit")); // read once, here; dropped once the kit is parsed
         std::vector<std::string> keys;
-        parseKitHeader(bakeTree(kit, "kit"), *kitData, keys);
+        parseKitHeader(bakeTree(kit, "kit", nullptr), *kitData, keys);
         if (keys.size() != kEngineDrums.size()) throw std::runtime_error("baked kit has the wrong number of drums");
+        const packed::Shapes shapes = kitShapes(kit);   // dropped with the folder, once the drums are parsed
         for (size_t e = 0; e < kEngineDrums.size(); ++e)
         {
             if (keys[e] != kEngineDrums[e].key) throw std::runtime_error("baked kit order differs from KitMap.h");
-            kitData->drums.push_back(parseDrum(bakeTree(kit, kEngineDrums[e].key)));
+            kitData->drums.push_back(parseDrum(bakeTree(kit, kEngineDrums[e].key, &shapes)));
             if (std::abs(kitData->drums.back().nativeIn - kEngineDrums[e].sizeIn) > 1e-9)
                 throw std::runtime_error("baked size differs from KitMap.h for " + std::string(kEngineDrums[e].key));
         }

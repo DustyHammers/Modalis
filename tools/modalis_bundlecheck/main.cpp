@@ -43,7 +43,7 @@ juce::File bundleBinaryFolder (const juce::File& bundle)
 void checkFolder (const juce::File& bundle, const char* folder, const juce::File& built)
 {
     const auto inBundle = bundle.getChildFile ("Contents/Resources").getChildFile (folder);
-    auto want = built.findChildFiles (juce::File::findFiles, false, "*.bake.pack");
+    auto want = built.findChildFiles (juce::File::findFiles, false, "*.pack");   // the bakes' packs (and the kit's shapes.pack)
     auto got = inBundle.findChildFiles (juce::File::findFiles, false, "*");
     want.sort();
     got.sort();
