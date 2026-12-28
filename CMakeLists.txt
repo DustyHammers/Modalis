@@ -87,9 +87,10 @@ juce_add_plugin(Modalis
 )
 
 # The baked kit. The JSON bakes in resources/bake/ (tools/bake_kit.py) are the source; at build
-# time tools/pack_bake packs each into the compact form the plugin reads (plugin/PackedBake.h,
-# docs/BUILDS.md), as Cymbalis does with its presets: <build>/bake/<key>.bake.pack, copied into each
-# plugin bundle's Contents/Resources/kit (below; compiled into the code until 2026-12-26).
+# time tools/pack_bake packs the whole kit into the compact form the plugin reads (plugin/PackedBake.h,
+# format 2, docs/BUILDS.md): <build>/bake/<key>.bake.pack for each and <build>/bake/shapes.pack, the kit's
+# grids' columns stored once (since 2026-12-28), copied into each plugin bundle's Contents/Resources/kit
+# (below; compiled into the code until 2026-12-26).
 juce_add_console_app(ModalisPackBake PRODUCT_NAME "modalis_pack_bake")
 target_sources(ModalisPackBake PRIVATE tools/pack_bake/main.cpp plugin/PackedBake.cpp)
 target_include_directories(ModalisPackBake PRIVATE plugin)
@@ -105,18 +106,18 @@ target_link_libraries(ModalisPackBake
 
 # The kit's engine drums (tools/bake_kit.py KIT): Snare 3 and snare3_off are the Snare at PICCOLO; the roto-toms last.
 set(MODALIS_BAKE_KEYS kit kick1 kick2 snare1 snare2 snare4 snare4_off tom1 tom2 tom3 tom4 tom5 tom6 gong octo1 octo2 octo3 octo4 snare3 snare3_off roto8 roto10 roto12 snarecu snarecu_off tom15 kick3 kick4)
-set(MODALIS_PACKED_KIT)
+# One packer run makes them all: the shapes are the whole kit's, so every pack follows every bake.
+set(MODALIS_BAKE_JSONS)
+set(MODALIS_PACKED_KIT "${CMAKE_CURRENT_BINARY_DIR}/bake/shapes.pack")
 foreach(key ${MODALIS_BAKE_KEYS})
-    set(json "${CMAKE_CURRENT_SOURCE_DIR}/resources/bake/${key}.bake.json")
-    set(packed "${CMAKE_CURRENT_BINARY_DIR}/bake/${key}.bake.pack")
-    add_custom_command(OUTPUT "${packed}"
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/bake"
-        COMMAND ModalisPackBake "${json}" "${packed}"
-        DEPENDS ModalisPackBake "${json}"
-        COMMENT "Packing ${key}.bake.json"
-        VERBATIM)
-    list(APPEND MODALIS_PACKED_KIT "${packed}")
+    list(APPEND MODALIS_BAKE_JSONS "${CMAKE_CURRENT_SOURCE_DIR}/resources/bake/${key}.bake.json")
+    list(APPEND MODALIS_PACKED_KIT "${CMAKE_CURRENT_BINARY_DIR}/bake/${key}.bake.pack")
 endforeach()
+add_custom_command(OUTPUT ${MODALIS_PACKED_KIT}
+    COMMAND ModalisPackBake --kit "${CMAKE_CURRENT_BINARY_DIR}/bake" ${MODALIS_BAKE_JSONS}
+    DEPENDS ModalisPackBake ${MODALIS_BAKE_JSONS}
+    COMMENT "Packing the kit (its bakes and shapes)"
+    VERBATIM)
 
 # The cymbals' presets: Cymbalis's JSON bakes, from the submodule, packed by Cymbalis's own
 # packer (its tools/pack_bake and plugin/PackedBake.cpp, built here as Cymbalis builds it: a JUCE
