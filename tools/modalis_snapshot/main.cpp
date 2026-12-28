@@ -378,6 +378,19 @@ int main (int argc, char** argv)
             e->content().setSettingsScrollForTest (10000);
             save (*e, dir.getChildFile ("roto-settings-bottom.png"));
         }
+        // their LUGS pages (Kris, 2026-12-28: one head each): lug 2 two turns down and lug 4 one up
+        for (int i = 0; i < 3; ++i)
+        {
+            const juce::String key (processor.drumInfo (rs[i]).key);
+            for (const auto& [n, v] : { std::pair<int, float> { 2, -2.0f }, { 4, 1.0f } })
+                if (auto* prm = processor.parameter (key + "_lug_top_" + juce::String (n))) prm->setValueNotifyingHost (prm->convertTo0to1 (v));
+            processor.solveLugsNow();
+            auto e = open (Content::tuningPage, rs[i]);
+            e->content().setLugsOpenForTest (true);
+            save (*e, dir.getChildFile ("roto-lugs-" + juce::String (8 + 2 * i) + ".png"));
+            e->content().setLugsOpenForTest (false);
+        }
+        shot ("roto-drum-10-lugs.png", Content::drumPage, r10);
         return 0;
     }
 

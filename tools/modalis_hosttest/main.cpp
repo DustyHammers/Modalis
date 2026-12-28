@@ -637,6 +637,33 @@ void kitSlotChecks()
                         types[i], fh, fUp, fDn, oct, 20 * std::log10(peak(yh)), 20 * std::log10(peak(yr)));
             check(finite(yh) && finite(yr) && peak(yh) > 0.01 && peak(yr) > 0.01 && yh != yr && std::abs(fh / f0[i] - 1) < 0.04 && std::abs(oct - 12) < 0.6,
                   juce::String(types[i]) + ": head and rim shot play on notes given them; the head near its recorded pitch; Tune -6 .. +6 spans an octave");
+            // their lugs (Kris, 2026-12-28): one head, the rods as drawn (5, 6, 6); every rod 2 turns up raises the
+            // fundamental as on the gong drum and the octobans (+158-160 cents), one rod turned changes the hit
+            const int rods = i == 0 ? 5 : 6;
+            const auto id = [&](const char* head, int n) { return (k + "_lug_" + head + "_" + juce::String(n)).toStdString(); };
+            const bool counts = q.lugCount(d) == rods && q.lugSingleHead(d) && q.parameter(id("top", rods)) != nullptr
+                                && q.parameter(id("top", rods + 1)) == nullptr && q.parameter(id("bottom", 1)) == nullptr;
+            // each hit in a host of its own (Hit Variation's generator moves on with every hit)
+            const auto fresh = [&](const std::vector<std::pair<int, float>>& turns) {
+                Host hr(44100, 256);
+                const int dd = hr.p->addDrum(types[i]);
+                for (size_t rr = 0; rr < hr.p->rows().size(); ++rr)
+                    if (hr.p->rows()[rr].drum == dd && hr.p->rows()[rr].art == tympanis::Art::Head) hr.p->setRowNote((int) rr, 65);
+                const juce::String kk(hr.p->drumInfo(dd).key);
+                for (const auto& [n, v] : turns) hr.set((kk + "_lug_top_" + juce::String(n)).toRawUTF8(), v);
+                return hr.play({ { 10, 65, 100 } }, 44100, 256);
+            };
+            const auto y0 = fresh({});
+            const auto y1 = fresh({ { 1, -2.0f } });
+            const bool back = fresh({ { 1, -2.0f }, { 1, 0.0f } }) == y0;
+            for (int n = 1; n <= rods; ++n) r.set(id("top", n).c_str(), 2.0f);
+            const float up = q.lugFundCents(d);
+            for (int n = 1; n <= rods; ++n) r.set(id("top", n).c_str(), 0.0f);
+            std::printf("        %s: rods %d, one head %d; one turned %s; back at 0 %s\n", types[i], q.lugCount(d), (int) q.lugSingleHead(d),
+                        y1 != y0 ? "changes it" : "SAME", back ? "same bits" : "DIFFERS");
+            check(counts && y1 != y0 && back && up > 150.0f && up < 170.0f,
+                  juce::String(types[i]) + ": " + juce::String(rods) + " rods on one head; one turned changes the hit, back at 0 the same bits; "
+                      "every rod 2 turns up " + juce::String(up, 1) + " cents");
         }
     }
 
