@@ -2359,6 +2359,12 @@ void Kit::setSymRing(int drum, double g)
         if (s.drum == drum) s.ring = g;
 }
 
+void Kit::setSymWires(int drum, double g, bool headOut)
+{
+    for (auto& s : sym_)
+        if (s.drum == drum) { s.wiresG = g; s.headOut = headOut; }
+}
+
 void Kit::setSymDrive(int drum, double g)
 {
     for (auto& s : sym_)
@@ -2654,7 +2660,7 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
                 s.env *= std::exp(-n / (0.03 * sr_));
                 if (wireTone_)
                     for (double& a : s.air) a *= std::exp(-2 * kPi * kWireAirHz * n / sr_);
-                if (buzzWires_ && dr.hasWires()) dr.buzzIdle(n);
+                if (buzzWires_) dr.buzzIdle(n);
                 continue;
             }
             const double tune = dr.tuneRatio();
@@ -2687,10 +2693,12 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
             double* ownOut = outs_[(size_t) s.drum].data();
             // a stereo snare: its ring and wires go to both its channels (its mono gets them once, as the mix)
             double* ownOutR = outsR_[(size_t) s.drum].empty() ? nullptr : outsR_[(size_t) s.drum].data();
-            if (buzzWires_ && dr.hasWires())
+            if (buzzWires_)
             {
                 // its own wires (setBuzzFromWires): the head's motion as they see it (its href the full hit's), with the
                 // bass drums' air below the head's modes (setWireTone), into Drum::buzzWires; the ring along as before
+                // (unless setSymWires keeps it to its wires). A model without wires (a wires-off model) rings along and does
+                // not buzz
                 const double kl = std::exp(-2 * kPi * kWireAirHz / sr_);
                 const double air = wireTone_ ? kWireAirGain * buzz_ * s.drive * (s.href * s.ring) : 0.0;
                 const double inv = 1 / (s.href * s.ring);
@@ -2706,18 +2714,21 @@ void Kit::renderChunk(double* out, double* L, double* R, int n)
                         for (int k = 1; k < 4; ++k) s.air[k] = kl * s.air[k] + (1 - kl) * s.air[k - 1];
                         ax = air * s.air[3];
                     }
-                    mix_[(size_t) i] += head_[(size_t) i];
-                    ownOut[i] += head_[(size_t) i];
-                    if (ownOutR) ownOutR[i] += head_[(size_t) i];
+                    if (s.headOut)
+                    {
+                        mix_[(size_t) i] += head_[(size_t) i];
+                        ownOut[i] += head_[(size_t) i];
+                        if (ownOutR) ownOutR[i] += head_[(size_t) i];
+                    }
                     drive_[(size_t) i] = (head_[(size_t) i] + ax) * inv;
                 }
-                if (noiseless_) continue;
+                if (noiseless_ || ! dr.hasWires()) continue;
                 std::fill(wire_.begin(), wire_.begin() + n, 0.0);
                 if (ownOutR) std::fill(wireR_.begin(), wireR_.begin() + n, 0.0);
                 dr.buzzWires(drive_.data(), n, wire_.data(), ownOutR ? wireR_.data() : nullptr);
                 for (int i = 0; i < n; ++i)
                 {
-                    const double wL = s.ring * wire_[(size_t) i], wR = ownOutR ? s.ring * wireR_[(size_t) i] : wL;
+                    const double wL = s.ring * s.wiresG * wire_[(size_t) i], wR = ownOutR ? s.ring * s.wiresG * wireR_[(size_t) i] : wL;
                     mix_[(size_t) i] += 0.5 * (wL + wR);
                     ownOut[i] += wL;
                     if (ownOutR) ownOutR[i] += wR;

@@ -3714,8 +3714,10 @@ int runChecks()
             for (const float v : y) e += (double) v * v;
             return 10 * std::log10(e + 1e-30);
         };
+        // since 2026-12-27 only the model that plays rings along: off, the snares-off drum at kWiresOffSym (-20 dB) and the
+        // snares-on drum's wires at kWiresOffBuzz (-6 dB; Kris: "commit the changes with -6 for snares off"); 6.3 dB lower then
         const double offDb = alone(false) - alone(true);
-        check(offDb < -15.0, "the Snare's wires off: it rings along with the kit " + juce::String(-offDb, 1) + " dB lower");
+        check(offDb < -4.0 && offDb > -10.0, "the Snare's wires off: it rings along with the kit " + juce::String(-offDb, 1) + " dB lower (its wires at -6 dB)");
     }
     {
         // The piccolo, a drum of its own (Kris, 2026-12-13): + ADD's PICCOLO SNARE (Snare 3 and its derived wires-off
@@ -3879,14 +3881,15 @@ int runChecks()
         };
         check(tomBuzz(false) != tomBuzz(true), "the snare buzz: the piccolo, not the Snare, rings along with Tom 3 in the Snare's slot");
         // a drum's models ring along with the rest of the kit, not with each other (Kris, 2026-11-30):
-        // the Snare struck alone, with the Popcorn Snare's wires off, gets nothing from Snare Buzz
-        // (before, its wires-off model rang along with it, about -16 dB under the hit)
+        // the Snare struck alone, the Popcorn Snare unheard, gets nothing from Snare Buzz
+        // (before, its wires-off model rang along with it, about -16 dB under the hit). Until 2026-12-27 the Popcorn
+        // Snare's wires off kept it out; since then its wires buzz at -6 dB with them off (kWiresOffBuzz), so its level
         for (const bool wiresOn : { true, false })
         {
             auto alone = [wiresOn](float buzz) {
                 Host hh(44100, 256);
                 hh.set("snare_buzz", buzz);
-                hh.set("snare4_snares", 0.0f);
+                hh.set("snare4_level", TympanisProcessor::kLevelMinDb);
                 hh.set("snare1_snares", wiresOn ? 1.0f : 0.0f);
                 return hh.play({ { 100, kRows[(size_t) rowIndex("snare1")].defaultNote, 120 } }, 44100, 256);
             };

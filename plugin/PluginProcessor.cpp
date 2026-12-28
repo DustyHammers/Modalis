@@ -1773,8 +1773,18 @@ void TympanisProcessor::applyParameters()
             const float was = p.last[8];
             if (const float v = p.snares->load(); changed(8, v))
             {
-                for (const int e : engines)
-                    if (e >= 0) kit->setSymDrive(e, v > 0.5f ? 1.0 : Kit::kWiresOffSym);
+                // only the model that plays rings along (Kris, 2026-12-27: "With SNARES ON, Snares off model shouldn't ring or
+                // buzz at all"; "No wires off model contributes additional buzz to the kit buzz"): on, the snares-on drum, its buzz
+                // from its own wires; off, the snares-off drum rings along low with no buzz, and the snares-on drum's wires buzz
+                // faintly (kWiresOffBuzz, -6 dB), its head unheard. A snare with one model: it, low, as before
+                const bool on = v > 0.5f, two = slots[d].engineOff >= 0;
+                if (slots[d].engine >= 0)
+                {
+                    const int e = slots[d].engine;
+                    if (on || ! two) { kit->setSymDrive(e, on ? 1.0 : Kit::kWiresOffSym); kit->setSymWires(e, 1.0, true); }
+                    else { kit->setSymDrive(e, 1.0); kit->setSymWires(e, Kit::kWiresOffBuzz, false); }
+                }
+                if (two) kit->setSymDrive(slots[d].engineOff, on ? 0.0 : Kit::kWiresOffSym);
                 // the wires thrown on or off (Drum::throwWires), when the switch moves (not when the kit is set up)
                 if (! std::isnan(was) && (was > 0.5f) != (v > 0.5f) && slots[d].engine >= 0 && throwArmed.load())
                     kit->throwWires(slots[d].engine, v > 0.5f);

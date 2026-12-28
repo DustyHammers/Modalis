@@ -700,6 +700,9 @@ public:
     // colouring. A model without wires (a wires-off model) still rings and buzzes as before (its baked bands). Snare Buzz
     // still sets how strongly the kit drives the head.
     void setBuzzFromWires(bool on) { buzzWires_ = on; }
+    // A snare's own wires' buzz (setBuzzFromWires) x g, and whether its head's ring is heard or only moves its wires (1, true
+    // by default)
+    void setSymWires(int drum, double g, bool headOut);
     // A snare's wires thrown on or off (Drum::throwWires; the plugin, when its Snares switch moves): its own sound, into its
     // own channels before its level, Width and Pan, and the mix (it does not drive the buzz)
     void throwWires(int drum, bool on) { drums_[(size_t) drum].throwWires(on); }
@@ -714,8 +717,11 @@ public:
     // measured against its href x g). The plugin brings the piccolo's down to the Standard's level
     // (Kris, 2026-11-29).
     void setSymRing(int drum, double g);
-    static constexpr double kPiccoloSymRing = 0.55;   // -5.2 dB (0.65, -3.7 dB, until the buzz from its own wires, 2026-12-27)
+    static constexpr double kPiccoloSymRing = 1.84;   // +5.3 dB (0.65 until 2026-12-27, then 0.55; see docs/ENGINE.md)
     static constexpr double kWiresOffSym = 0.1;   // the ring -20 dB, the wires far below
+    // a snare's Snares switch off (setBuzzFromWires; Kris, 2026-12-27, "commit the changes with -6 for snares off"): its
+    // snares-off drum rings along at kWiresOffSym, without buzz; its snares-on drum's wires buzz this much (-6 dB), its head unheard
+    static constexpr double kWiresOffBuzz = 0.5011872336272722;   // -6 dB
     // A snare's sympathetic head ring and wire buzz on or off (on by default, as in the prototype,
     // where every snare rings along). The plugin turns off the models of the Snare size not chosen
     // (Kris, 2026-11-28: STANDARD or PICCOLO), so only one main snare rings along. Off, nothing
@@ -788,6 +794,8 @@ private:
         double air[4] {}, zc = 0, lastH = 0;
         double drive = 1;   // setSymDrive
         double ring = 1;    // setSymRing
+        double wiresG = 1;  // setSymWires: its own wires' buzz x this
+        bool headOut = true; // setSymWires: its head's ring heard (false: it only moves its wires)
         std::vector<int> twins;   // setSymTwins
         std::vector<double> bandMul, bandCen;
         NoiseBank wires;                      // gain per band: band norm x wire-noise peak
