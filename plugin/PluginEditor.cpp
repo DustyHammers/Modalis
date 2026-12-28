@@ -3309,8 +3309,10 @@ void Content::layoutTuningRows()
     {
         const juce::String sfx (kDrumTuneSpecs[i].suffix);
         // Lug Detune does nothing on the bass drums (Kris, 2026-11-27); Size (the shell's depth) plays on Toms
-        // 1-4 and the floor toms only; the bass drums have their SIZE switch in its place, the snares none
-        drumRowShown[i] = ! (sfx == "lug_detune" && kick) && ! (sfx == "size" && ! info.depth);
+        // 1-4 and the floor toms only; the bass drums have their SIZE switch in its place, the snares none; Shell
+        // Resonance not on the roto-toms (no shell; Kris, 2026-12-28: until then its row stayed shown on one chosen
+        // after a drum with it, still holding that drum's setting, and RESET DRUM reset it)
+        drumRowShown[i] = ! (sfx == "lug_detune" && kick) && ! (sfx == "size" && ! info.depth) && ! (sfx == "shell" && ! hasShell (info));
     }
     // the rows by name: put one at a row's top
     const auto put = [this, &info] (const juce::String& what, int top) {

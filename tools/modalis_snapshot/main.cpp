@@ -391,6 +391,11 @@ int main (int argc, char** argv)
             e->content().setLugsOpenForTest (false);
         }
         shot ("roto-drum-10-lugs.png", Content::drumPage, r10);
+        {   // the TUNING page on Tom 3, then the 8" roto-tom chosen: no SHELL RESONANCE row left over (Kris, 2026-12-28)
+            auto e = open (Content::tuningPage, drumOf ("tom3"));
+            e->content().selectDrumForTest (r8);
+            save (*e, dir.getChildFile ("roto-tuning-8-after-tom3.png"));
+        }
         return 0;
     }
 

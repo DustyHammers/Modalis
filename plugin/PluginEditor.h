@@ -67,6 +67,7 @@ public:
     CymbalTab& cymbalTabForTest() const { return *cymbalTab; }
     void openCymbalMenuForTest() { openCymbalMenu(); }
     void openDrumMenuForTest() { openDrumMenu(); }
+    void selectDrumForTest (int d) { selectDrum (d); }
     tympanis::Pose poseOfCymbalForTest (int k) const { return poseOf ({ SelKind::cymbal, k }); }
     tympanis::Pose poseOfDrumForTest (int d) const { return poseOf ({ SelKind::drum, d }); }
     // every drum, kit cymbal drawn and hi-hat pedal with its pose as the edit mode reads it
