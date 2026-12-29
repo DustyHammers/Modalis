@@ -338,7 +338,18 @@ void Drum::renderOneShot(double* out, int n)
 void Drum::setTune(double semi)
 {
     if (r_) r_->setTune(semi);
-    const double t = std::pow(2.0, clampd(semi, -6, 6) / 12.0);
+    tuneSemi_ = semi;
+    applyTune();
+}
+void Drum::setBaseTune(double semi)
+{
+    if (r_) r_->setBaseTune(semi);
+    baseTune_ = semi;
+    applyTune();
+}
+void Drum::applyTune()
+{
+    const double t = std::pow(2.0, (clampd(tuneSemi_, -6, 6) + baseTune_) / 12.0);   // base 0: as before, bit for bit
     if (t != tune_) { tune_ = t; polesDirty_ = true; magDirty_ = true; tuneDecay_ = tunePhysics_ ? std::pow(t, decayN_) : 1.0; }
 }
 void Drum::setLugDetune(double x)
@@ -1399,6 +1410,11 @@ void Drum::strike(double vel, Art art)
         if (wl > 0 && j < A.noiseDecay.size() && j < B.noiseDecay.size())   // the loose wires: the bands ring as one, longer (per layer, then blended)
             nd = (1 - fr) * std::pow(A.noiseDecay[j], 1 - wl) * std::pow(medA, wl) + fr * std::pow(B.noiseDecay[j], 1 - wl) * std::pow(medB, wl),
             nd *= 1 - wc_->dl * wl;
+        if (art == Art::Head && j < hnGain_.size())   // setHeadNoiseShape (the roto-toms: the 10"'s head noise)
+        {
+            pk *= hnGain_[j];
+            nd /= hnLen_[j];
+        }
         double lL = looseL, lD = looseD;
         if (ranged && j < offA->noisePeak.size())
         {

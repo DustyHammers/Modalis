@@ -4954,7 +4954,7 @@ int runChecks()
                 if (p >= kHeadroom) over << " " << kRows[r].id << (pic ? " piccolo " : " ") << juce::String(20 * std::log10(p), 1) << ";";
             }
         // the roto-toms' rows (not in the default kit: added, their notes given them)
-        for (const char* type : { "roto8", "roto10", "roto12" })
+        for (const char* type : { "roto6", "roto8", "roto10", "roto12", "roto14", "roto16" })
             for (const auto art : { tympanis::Art::Head, tympanis::Art::Rim })
             {
                 Host h(44100, 512);
