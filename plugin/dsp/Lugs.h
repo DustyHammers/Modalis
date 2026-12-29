@@ -96,8 +96,8 @@ public:
     // From a drum's head layers (the middle one labels its slots) with `lugs` lugs a head. False: no model (no head).
     // off: a snare's wires-off model on the same slots (or null): the extra tones are ranked by each slot's larger
     // energy of the two, so a tone the wires-off model sounds more splits too. singleHead: a drum with one head (the
-    // gong drum, the octobans; Kris, 2026-12-26): no bottom head, so no two heads (its tones near the fundamental, which
-    // its recording has too, move with the batter) and no bottom lugs
+    // gong drum, the octobans, Kris 2026-12-26; the roto-toms, 2026-12-28): no bottom head, so no two heads (its tones
+    // near the fundamental, which its recording has too, move with the batter) and no bottom lugs
     bool build(const DrumData& d, int lugs, const DrumData* off = nullptr, bool singleHead = false);
     bool valid() const noexcept;
     // the fundamental taken as the batter and the bottom head's coupled pair (its recording has the second tone: kPairShare)

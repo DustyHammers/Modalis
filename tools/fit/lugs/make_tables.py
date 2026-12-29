@@ -3,7 +3,7 @@ prototype (perlug.py), so the two agree:
   - kQT: the calibration (perlug.calibrate: one lug on a 10-lug head opens the (1,1) pair by 2 %);
   - kZeros: the ideal membrane's modes (m, n, j_mn) up to 12.5 x the fundamental, by frequency (perlug.table);
   - kPatterns: LUG DETUNE's random lug turns per model and lug count, top and bottom (perlug.random_turns at 1 turn),
-    for the toms' and the snares' models (numpy's generator, so the plugin plays the patterns the prototype rendered).
+    for the drums on lugs (numpy's generator, so the plugin plays the patterns the prototype rendered).
 Usage, from the repo root: python3 tools/fit/lugs/make_tables.py"""
 import os, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
@@ -21,6 +21,8 @@ MODELS += [('SNRE_993_Main_on_shared', 8), ('SNRE_725_SPsnare4_shared', 8), ('SN
            ('SNRE_960_Copper14x7', 10)]
 # the single-headed drums (Kris, 2026-12-26; their top heads only): the gong drum 8, the octobans 4, as drawn
 MODELS += [('TOM_735_Gong22_stereo', 8)] + [('TOM_73%d_SPoctoban%d_DRY7S' % (5 + i, i), 4) for i in range(1, 5)]
+# the roto-toms (Kris, 2026-12-28; one head each): 5, 6 and 6 rods, as drawn
+MODELS += [('TOM_950_Roto_8tom', 5), ('TOM_951_Roto_10tom', 6), ('TOM_952_Roto_12tom', 6)]
 
 
 def main():

@@ -462,13 +462,16 @@ int lugCountOf(const DrumInfo& d)
     // the single-headed drums (Kris, 2026-12-26): as drawn, the gong drum 8, the octobans 4
     if (t == "gong") return 8;
     if (t == "octo1" || t == "octo2" || t == "octo3" || t == "octo4") return 4;
+    // the roto-toms (Kris, 2026-12-28): one head each, their rods as drawn, the 8" 5, the 10" and 12" 6
+    if (t == "roto8") return 5;
+    if (t == "roto10" || t == "roto12") return 6;
     return 0;
 }
-// a drum with one head (the gong drum, the octobans): its lugs on the top head only
+// a drum with one head (the gong drum, the octobans, the roto-toms): its lugs on the top head only
 bool lugSingleHeadOf(const DrumInfo& d)
 {
     const auto t = typeKey(d);
-    return t == "gong" || t.rfind("octo", 0) == 0;
+    return t == "gong" || t.rfind("octo", 0) == 0 || t.rfind("roto", 0) == 0;
 }
 double lugShare(const char* key)
 {
@@ -672,7 +675,8 @@ void TympanisProcessor::makeSlotSettings(size_t d)
         drumSettings.add(std::make_unique<SettingFloat>(juce::ParameterID { pid(d, "lug_detune"), 1 }, name + " Lug Detune",
             juce::NormalisableRange<float>(0.0f, 1.0f, 0.001f), 0.0f));
         // Per-lug tuning (Kris, 2026-12-25; docs/LUGS.md): each lug of the top and bottom heads, whole turns, 8 either way
-        // (+ tighter); the toms and the snares, and the gong drum's and the octobans' one head (Kris, 2026-12-26: top only).
+        // (+ tighter); the toms and the snares, and the gong drum's, the octobans' (Kris, 2026-12-26: top only) and the
+        // roto-toms' (2026-12-28) one head.
         // Saved with the session and the kit file, as every drum setting (not host parameters)
         if (const int n = lugCountOf(slots[d]); n > 0)
             for (const char* head : { "top", "bottom" })
@@ -1782,8 +1786,18 @@ void TympanisProcessor::applyParameters()
             const float was = p.last[8];
             if (const float v = p.snares->load(); changed(8, v))
             {
-                for (const int e : engines)
-                    if (e >= 0) kit->setSymDrive(e, v > 0.5f ? 1.0 : Kit::kWiresOffSym);
+                // only the model that plays rings along (Kris, 2026-12-27: "With SNARES ON, Snares off model shouldn't ring or
+                // buzz at all"; "No wires off model contributes additional buzz to the kit buzz"): on, the snares-on drum, its buzz
+                // from its own wires; off, the snares-off drum rings along low with no buzz, and the snares-on drum's wires buzz
+                // faintly (kWiresOffBuzz, -6 dB), its head unheard. A snare with one model: it, low, as before
+                const bool on = v > 0.5f, two = slots[d].engineOff >= 0;
+                if (slots[d].engine >= 0)
+                {
+                    const int e = slots[d].engine;
+                    if (on || ! two) { kit->setSymDrive(e, on ? 1.0 : Kit::kWiresOffSym); kit->setSymWires(e, 1.0, true); }
+                    else { kit->setSymDrive(e, 1.0); kit->setSymWires(e, Kit::kWiresOffBuzz, false); }
+                }
+                if (two) kit->setSymDrive(slots[d].engineOff, on ? 0.0 : Kit::kWiresOffSym);
                 // the wires thrown on or off (Drum::throwWires), when the switch moves (not when the kit is set up)
                 if (! std::isnan(was) && (was > 0.5f) != (v > 0.5f) && slots[d].engine >= 0 && throwArmed.load())
                     kit->throwWires(slots[d].engine, v > 0.5f);

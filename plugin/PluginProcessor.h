@@ -301,7 +301,7 @@ public:
     // lugs make (cents, the LUGS page's PITCH FROM LUGS); solveLugsNow: the turns solved and posted now (the solver does
     // it within 40 ms on its own; host test renders call it after setting turns)
     int lugCount(int d) const;
-    bool lugSingleHead(int d) const;   // one head (the gong drum, the octobans): top lugs only
+    bool lugSingleHead(int d) const;   // one head (the gong drum, the octobans, the roto-toms): top lugs only
     float lugFundCents(int d) const;
     // a snare's Wire Tension as the wires feel it: the knob, less kResoWire a turn of its snare-side head's lugs' mean
     // (tighter, crisper; looser, looser); the knob alone with those lugs at 0. Audio thread.
