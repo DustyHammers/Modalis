@@ -4912,6 +4912,40 @@ int runChecks()
               "tom 3 strike near the rim is brighter than at the centre (zero crossings " + juce::String(crossings(yr, 441, 22050)) + " vs " + juce::String(crossings(yc, 441, 22050)) + ")");
     }
     {
+        // strike position by frequency (Kris, 2026-12-29; plugin/dsp/StrikeShapes.h): each snare's edge hit (0.95) against
+        // its centre hit (0), the first 300 ms, wires on and off: soft (velocity 40) about level to 2 dB under, hard (127)
+        // about 5 dB under; the default's bits as without the tables (the same-bits renders)
+        for (const char* type : { "snare1", "snare4", "snarepic", "snarecu" })
+            for (const int wires : { 1, 0 })
+            {
+                double lv[2][2] {};
+                for (int pi = 0; pi < 2; ++pi)
+                    for (int vi = 0; vi < 2; ++vi)
+                    {
+                        Host hh(44100, 256);
+                        const int d = hh.p->addDrum(type);
+                        int head = -1;
+                        for (size_t rr = 0; rr < hh.p->rows().size(); ++rr)
+                            if (hh.p->rows()[rr].drum == d && hh.p->rows()[rr].art == tympanis::Art::Head) head = (int) rr;
+                        if (head < 0) continue;
+                        hh.p->setRowNote(head, 65);
+                        const juce::String k(hh.p->drumInfo(d).key);
+                        hh.set((k + "_strike_pos").toRawUTF8(), pi == 0 ? 0.0f : 0.95f);
+                        hh.set((k + "_hit_variation").toRawUTF8(), 0.0f);
+                        hh.set((k + "_snares").toRawUTF8(), (float) wires);
+                        hh.set("snare_buzz", 0.0f);
+                        const auto y = hh.play({ { 0, 65, vi == 0 ? 40 : 127 } }, 13230, 256);
+                        double e = 0;
+                        for (size_t i = 0; i < y.size(); ++i) e += (double) y[i] * y[i] + (double) hh.lastRight[i] * hh.lastRight[i];
+                        lv[pi][vi] = 10 * std::log10(e + 1e-30);
+                    }
+                const double soft = lv[1][0] - lv[0][0], hard = lv[1][1] - lv[0][1];
+                check(soft > -3.0 && soft < 0.5 && hard > -6.5 && hard < -3.5,
+                      juce::String(type) + (wires ? " wires on" : " wires off") + ": the edge hit under the centre's, velocity 40 "
+                          + juce::String(soft, 1) + " dB, 127 " + juce::String(hard, 1) + " dB (strike position by frequency)");
+            }
+    }
+    {
         // tail: the kit falls silent, 29 s after the hits. With Shell Resonance at 0.5 Floor Tom 2's
         // tail rings longer (a head mode on one of its shell's; Kris, 2026-11-28, kept as heard
         // in render 68): 39 s.

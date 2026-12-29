@@ -886,6 +886,40 @@ void Drum::gridRow(const std::vector<std::vector<double>>& grid, double r, std::
     for (int k = 0; k < K_; ++k) out[(size_t) k] = (1 - fr) * a[(size_t) k] + fr * b[(size_t) k];
 }
 
+Drum::ShapeNow Drum::shapeAt(double vel) const
+{
+    ShapeNow s;
+    const StrikeShape* t = strikeShape_;
+    // the knob's default reaches here as 0.35f (0.3499999940...): within a millionth of r0 is r0 (its step is 0.005)
+    if (t == nullptr || d_ == nullptr || std::fabs(strikePos_ - d_->r0) < 1e-6) return s;
+    const double r0 = d_->r0;
+    const bool out = strikePos_ > r0;
+    const double w = out ? clampd((strikePos_ - r0) / (0.95 - r0), 0.0, 1.0) : clampd((r0 - strikePos_) / r0, 0.0, 1.0);
+    if (w <= 0) return s;
+    const double v = clampd(vel, StrikeShape::kVel[0], StrikeShape::kVel[StrikeShape::kVels - 1]);
+    int i = 0;
+    while (i < StrikeShape::kVels - 2 && v > StrikeShape::kVel[i + 1]) ++i;
+    const double f = (v - StrikeShape::kVel[i]) / (StrikeShape::kVel[i + 1] - StrikeShape::kVel[i]);
+    const auto& db = out ? t->edgeDb : t->centreDb;
+    const double* ring = out ? t->edgeRing : t->centreRing;
+    for (int b = 0; b < StrikeShape::kBands; ++b)
+    {
+        s.db[b] = w * ((1 - f) * db[i][b] + f * db[i + 1][b]);
+        s.ring[b] = w * ring[b];
+    }
+    s.on = true;
+    return s;
+}
+double Drum::shapeBand(const double* v, double f)
+{
+    const double x = std::log2(std::max(f, 1.0) / StrikeShape::kBandHz[0]);
+    if (x <= 0) return v[0];
+    if (x >= StrikeShape::kBands - 1) return v[StrikeShape::kBands - 1];
+    const int b = (int) x;
+    const double u = x - b;
+    return (1 - u) * v[b] + u * v[b + 1];
+}
+
 void Drum::strikeGain(double r, Art art, std::vector<double>& g) const
 {
     const auto& grid = d_->strikeGainGrid[(size_t) art];
@@ -1217,6 +1251,11 @@ void Drum::strike(double vel, Art art)
             eNew += amp[k] * amp[k] * cl2;
         }
     }
+    // strike position's level by frequency (setStrikeShape): each tone at its own (the model's) frequency
+    const ShapeNow shape = art == Art::Head && ! isKick_ ? shapeAt(vel) : ShapeNow {};
+    if (shape.on)
+        for (size_t k = 0; k < K; ++k)
+            amp[k] *= std::pow(10.0, shapeBand(shape.db, (1 - fr) * A.freq[k] + fr * B.freq[k]) / 20.0);
     // new hit's mode amplitudes; with uneven lug tension the split pairs share them by strike angle
     if (lugT_ != nullptr)
     {
@@ -1295,6 +1334,7 @@ void Drum::strike(double vel, Art art)
         if (hu > 0)   // the loose wires: each layer's decay rate toward the target's (as the reference: per layer, then blended)
             D_[k] = (1 - fr) * A.decay[k] * std::pow(offA->decay[k] / A.decay[k], hu) + fr * B.decay[k] * std::pow(offB->decay[k] / B.decay[k], hu);
         if (edgeW > 0 && F_[k] < 3.6 * d_->fMain) D_[k] *= 1 + d_->edgeAlpha * edgeW;
+        if (shape.on) D_[k] *= std::exp(-shapeBand(shape.ring, F_[k]));   // setStrikeShape: its ring
         gw_[k] = hasGw_ ? (1 - fr) * A.glideW[k] + fr * B.glideW[k] : 1.0;
         if (ranged)
         {
@@ -1322,6 +1362,7 @@ void Drum::strike(double vel, Art art)
                 ec = cpol(gain * hg * edgeW * std::exp((1 - fr) * std::log(A.edge[k] + 1e-12) + fr * std::log(B.edge[k] + 1e-12)), nearPh[k]);
             else
                 continue;
+            if (shape.on) ec *= std::pow(10.0, shapeBand(shape.db, F_[k]) / 20.0);   // setStrikeShape
             if (lugT_ == nullptr) { z_[k] += ec; continue; }
             // the lug tones: the edge tones shared as the hit
             z_[k] += ec * lugFac_[k];
@@ -1399,6 +1440,11 @@ void Drum::strike(double vel, Art art)
         if (wl > 0 && j < A.noiseDecay.size() && j < B.noiseDecay.size())   // the loose wires: the bands ring as one, longer (per layer, then blended)
             nd = (1 - fr) * std::pow(A.noiseDecay[j], 1 - wl) * std::pow(medA, wl) + fr * std::pow(B.noiseDecay[j], 1 - wl) * std::pow(medB, wl),
             nd *= 1 - wc_->dl * wl;
+        if (shape.on)   // setStrikeShape: the band's level and ring at its centre
+        {
+            pk *= std::pow(10.0, shapeBand(shape.db, bandfc_[j]) / 20.0);
+            nd *= std::exp(-shapeBand(shape.ring, bandfc_[j]));
+        }
         double lL = looseL, lD = looseD;
         if (ranged && j < offA->noisePeak.size())
         {
