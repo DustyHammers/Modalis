@@ -4786,33 +4786,34 @@ const juce::Rectangle<int> kEditDone (36, 262, 277, 44), kEditBehind (36, 322, 6
 constexpr int kPoseRowTop = 557, kPoseRowStep = 36;
 const char* const kPoseLabels[] { "LEFT / RIGHT", "BACK / FRONT", "HEAD HEIGHT", "TILT FORWARD", "TILT SIDEWAYS", "TURN", "DRAWN SIZE" };
 
-// A drum type for + ADD and the selection's box: its label, its type key, and its Size switch on (the
-// 18" bass drum).
+// A drum type for + ADD and the selection's box: its label and its type key. No entry sets a Size switch: the 22"
+// bass drums' 18" is their TUNING page's SIZE (Kris, 2026-12-30; until then an 18" BASS DRUM entry, a bass drum with
+// its Size switch on).
 struct AddEntry
 {
     int id;
     const char* label;
     const char* type;
-    bool sizeOn;
 };
 const std::vector<AddEntry>& addEntries()
 {
     static const std::vector<AddEntry> e {
-        { 0, "22\" BASS DRUM", "kick1", false },    { 1, "18\" BASS DRUM", "kick1", true },
-        { 2, "14\" SNARE", "snare1", false },       { 3, "13\" PICCOLO SNARE", "snarepic", false },  { 4, "10\" POPCORN SNARE", "snare4", false },
-        { 5, "OCTOBAN 1  6\" x 17.5\"", "octo1", false }, { 6, "OCTOBAN 2  6\" x 18.5\"", "octo2", false },
-        { 7, "OCTOBAN 3  6\" x 21\"", "octo3", false },   { 8, "OCTOBAN 4  6\" x 23.5\"", "octo4", false },
-        { 9, "22\" GONG DRUM", "gong", false },
-        { 10, "8\" RACK TOM", "tom8", false },      { 11, "10\" RACK TOM", "tom1", false },        { 12, "12\" RACK TOM", "tom2", false },
-        { 13, "13\" RACK TOM", "tom3", false },     { 14, "14\" RACK TOM", "tom4", false },
-        { 15, "12\" FLOOR TOM", "floor12", false }, { 16, "13\" FLOOR TOM", "floor13", false },   { 17, "14\" FLOOR TOM", "floor14", false },
-        { 18, "16\" FLOOR TOM", "tom5", false },    { 19, "18\" FLOOR TOM", "tom6", false },
-        { 20, "8\" ROTO-TOM", "roto8", false },     { 21, "10\" ROTO-TOM", "roto10", false },     { 22, "12\" ROTO-TOM", "roto12", false },
-        { 23, "14\" COPPER SNARE", "snarecu", false },
-        { 24, "15\" RACK TOM", "tom15", false },
-        { 25, "24\" BASS DRUM  KICK 3", "kick3", false }, { 26, "24\" BASS DRUM  KICK 4", "kick4", false },
+        // Kick 1 and Kick 2 by name, as Kick 3 and Kick 4 (Kris, 2026-12-30)
+        { 0, "22\" BASS DRUM  KICK 1", "kick1" },  { 1, "22\" BASS DRUM  KICK 2", "kick2" },
+        { 2, "14\" SNARE", "snare1" },       { 3, "13\" PICCOLO SNARE", "snarepic" },  { 4, "10\" POPCORN SNARE", "snare4" },
+        { 5, "OCTOBAN 1  6\" x 17.5\"", "octo1" }, { 6, "OCTOBAN 2  6\" x 18.5\"", "octo2" },
+        { 7, "OCTOBAN 3  6\" x 21\"", "octo3" },   { 8, "OCTOBAN 4  6\" x 23.5\"", "octo4" },
+        { 9, "22\" GONG DRUM", "gong" },
+        { 10, "8\" RACK TOM", "tom8" },      { 11, "10\" RACK TOM", "tom1" },        { 12, "12\" RACK TOM", "tom2" },
+        { 13, "13\" RACK TOM", "tom3" },     { 14, "14\" RACK TOM", "tom4" },
+        { 15, "12\" FLOOR TOM", "floor12" }, { 16, "13\" FLOOR TOM", "floor13" },   { 17, "14\" FLOOR TOM", "floor14" },
+        { 18, "16\" FLOOR TOM", "tom5" },    { 19, "18\" FLOOR TOM", "tom6" },
+        { 20, "8\" ROTO-TOM", "roto8" },     { 21, "10\" ROTO-TOM", "roto10" },     { 22, "12\" ROTO-TOM", "roto12" },
+        { 23, "14\" COPPER SNARE", "snarecu" },
+        { 24, "15\" RACK TOM", "tom15" },
+        { 25, "24\" BASS DRUM  KICK 3", "kick3" }, { 26, "24\" BASS DRUM  KICK 4", "kick4" },
         // the roto-toms made from the 8"'s and 12"'s models (Kris, 2026-12-29)
-        { 27, "6\" ROTO-TOM", "roto6", false },     { 28, "14\" ROTO-TOM", "roto14", false },    { 29, "16\" ROTO-TOM", "roto16", false },
+        { 27, "6\" ROTO-TOM", "roto6" },     { 28, "14\" ROTO-TOM", "roto14" },    { 29, "16\" ROTO-TOM", "roto16" },
     };
     return e;
 }
@@ -4833,38 +4834,40 @@ GroupedList::Group addGroup (const char* header, int from, int to)
 }
 // SNARE DRUM by size: the 14", the copper snare (Kris, 2026-12-12), the 13" piccolo (Kris, 2026-12-13), the Popcorn Snare
 GroupedList::Group snareGroup() { return addGroup ("SNARE DRUM", { 2, 23, 3, 4 }); }
-// BASS DRUM by size: the 22" and 18" (Kick 1 and 2), then the 24" Kick 3 and Kick 4 (Kris, 2026-12-24)
+// BASS DRUM: the 22" Kick 1 and Kick 2 (their 18" by their Size switch), then the 24" Kick 3 and Kick 4 (Kris,
+// 2026-12-24; by name since 2026-12-30)
 GroupedList::Group bassGroup() { return addGroup ("BASS DRUM", { 0, 1, 25, 26 }); }
 // RACK TOM by size, the 15" (Kris, 2026-12-20) after the 14"
 GroupedList::Group rackGroup() { return addGroup ("RACK TOM", { 10, 11, 12, 13, 14, 24 }); }
 // ROTO-TOM by size: the 6", 8", 10", 12", 14" and 16" (the 6", 14" and 16" made from the 8"'s and 12"'s models, 2026-12-29)
 GroupedList::Group rotoGroup() { return addGroup ("ROTO-TOM", { 27, 20, 21, 22, 28, 29 }); }
 
-// A slot's entry (its type and Size switch), or -1.
+// A slot's entry (its type), or -1.
 int entryOf (const TympanisProcessor& p, int d)
 {
     if (! p.drumActive (d))
         return -1;
     const auto type = std::string (typeKey (p.drumInfo (d)));
-    auto* size = p.parameterRaw (juce::String (p.drumInfo (d).key) + "_size");
-    const bool on = size != nullptr && size->load() > 0.5f && (type == "kick1" || type == "kick2");
     for (const auto& e : addEntries())
-        if ((type == e.type || (type == "kick2" && std::string (e.type) == "kick1")) && on == e.sizeOn)
+        if (type == e.type)
             return e.id;
     return -1;
 }
 
-// The entries of the selection's kind (the box's list): its other sizes (a floor tom's: the 12", 13" and 14" in its
-// place too, which + ADD doesn't offer).
+// FLOOR TOM in the box's list: with the 12", 13" and 14" that can take a floor tom's place, which + ADD doesn't offer
+GroupedList::Group floorGroup() { return addGroup ("FLOOR TOM", 15, 19); }
+
+// The entries that can take the selection's place (the box's list): its kind's other sizes, and a roto-tom in any
+// snare's, rack tom's or floor tom's place (Kris, 2026-12-30); a roto-tom's list has those back.
 std::vector<GroupedList::Group> kindGroups (int entry)
 {
     if (entry <= 1 || entry == 25 || entry == 26) return { bassGroup() };
-    if (entry <= 4 || entry == 23) return { snareGroup() };
+    if (entry <= 4 || entry == 23) return { snareGroup(), rotoGroup() };
     if (entry <= 8) return { addGroup ("OCTOBAN", 5, 8) };
     if (entry == 9) return { addGroup ("PERCUSSION", 9, 9) };
-    if (entry <= 14 || entry == 24) return { rackGroup() };
-    if (entry <= 19) return { addGroup ("FLOOR TOM", 15, 19) };
-    return { rotoGroup() };
+    if (entry <= 14 || entry == 24) return { rackGroup(), rotoGroup() };
+    if (entry <= 19) return { floorGroup(), rotoGroup() };
+    return { rotoGroup(), snareGroup(), rackGroup(), floorGroup() };
 }
 
 wire::KitPose toWire (const tympanis::Pose& p) { return { p.x, p.y, p.z, p.forward, p.sideways, p.turn }; }
@@ -6205,26 +6208,13 @@ void Content::openAddMenu()
     showPopup (std::move (panel), { 330, kEditAdd.getY(), w, h }, [this] { addButton->setLit (false); });
 }
 
-// A drum of an entry added (its Size switch set), selected, placed in front of the kit if its key has no
-// place in the default kit.
+// A drum of an entry added, selected, placed in front of the kit if its key has no place in the default kit.
 void Content::addDrumEntry (int id)
 {
     const auto& e = addEntries()[(size_t) id];
-    juce::String type (e.type);
-    if (type == "kick1")
-    {
-        // the bass drum model not in the kit yet, else the first
-        bool has1 = false;
-        for (int d = 0; d < kMaxDrums; ++d)
-            has1 = has1 || (processor.drumActive (d) && typeKey (processor.drumInfo (d)) == "kick1");
-        type = has1 ? "kick2" : "kick1";
-    }
-    const int d = processor.addDrum (type);
+    const int d = processor.addDrum (juce::String (e.type));
     if (d < 0)
         return;
-    if (e.sizeOn)
-        if (auto* s = processor.parameter (juce::String (processor.drumInfo (d).key) + "_size"))
-            s->setValueNotifyingHost (1.0f);
     kitChanged();
     selectDrum (d);
     refreshEdit();
@@ -6318,19 +6308,14 @@ void Content::openEditSelMenu()
     showPopup (std::move (popup), { kEditSel.getX(), kEditSel.getBottom() + 2, w, h }, [this] { editSelBox->setOpen (false); });
 }
 
-// The selected drum as another entry of its kind: its type (its place, MIDI and name kept), its Size switch.
+// The selected drum as another entry of its list: its type (its place, MIDI and name kept; a bass drum's
+// Size switch as it was, its TUNING page's).
 void Content::replaceWithEntry (int id)
 {
     const auto& e = addEntries()[(size_t) id];
     const auto now = std::string (typeKey (processor.drumInfo (drum)));
-    std::string type = e.type;
-    if (type == "kick1" && now == "kick2")
-        type = "kick2";   // a bass drum keeps its model; only its Size switch changes
-    if (type != now)
-        processor.replaceDrum (drum, juce::String (type));
-    if (std::string (e.type) == "kick1" || std::string (e.type) == "snare1")
-        if (auto* s = processor.parameter (juce::String (processor.drumInfo (drum).key) + "_size"))
-            s->setValueNotifyingHost (e.sizeOn ? 1.0f : 0.0f);
+    if (e.type != now)
+        processor.replaceDrum (drum, juce::String (e.type));
     kitChanged();
 }
 

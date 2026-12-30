@@ -6,6 +6,7 @@
 #include "PluginEditor.h"
 
 #include "SessionState.h" // Cymbalis's saved-state fall-backs (third_party/cymbalis/shared/cymbal)
+#include "dsp/StrikeShapes.h" // the snares' strike position by frequency (tools/fit/strike/edge_cal.py)
 #include <cmath>
 
 using namespace tympanis;
@@ -1189,6 +1190,11 @@ void TympanisProcessor::configureKit(Kit& kk)
                     kk.drum(e).setBaseTune(rotoBaseTuneSt(info));
                 }
         }
+        // strike position by frequency (Kris, 2026-12-29: the snares, from his recording of another snare's centre and
+        // edge hits): each model with a table (wires on and off its own)
+        for (const int e : { info.engine, info.engineOff })
+            if (e >= 0)
+                if (const StrikeShape* sh = strikeShapeOf(kEngineDrums[(size_t) kk.modelOf(e)].key)) kk.drum(e).setStrikeShape(sh);
         if (typeKey(info) == "snarecu")
             for (const int e : { info.engine, info.engineOff })
                 if (e >= 0)

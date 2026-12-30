@@ -176,3 +176,27 @@ Tried and not taken (scripts kept): `shortfix.py`, `shortalign.py`, `transient_j
    - Its k table and head normalisation: `snare_wires.py table` (`docs/ENGINE.md`).
 
 `compare.py` (one-third-octave levels in four windows and the main note's pitch track, each exact layer against its recording), `track.py`, `tail_tones.py` and `late_peaks.py` measure; `ladder.py` renders the exact-layer ladders Kris judged.
+
+## Strike position by frequency: the snares (2026-12-29)
+
+Not a model change: tables for the engine's strike position (`plugin/dsp/StrikeShapes.h`, `docs/ENGINE.md`), one per snare model, wires on and off: the Snare (`snare1`, `snare2`), the Popcorn Snare (`snare4`, `snare4_off`), the piccolo (`snare3`, `snare3_off`), the copper (`snarecu`, `snarecu_off`). From Kris's recording of another snare (not modelled): 6 centre and 6 edge hits, softest first, wires on and off (six files: the head and the edge hits, wires on and off, and the rim shots; 48 kHz 24-bit stereo; not in the repo, its measure is `tools/fit/strike/rec.json`). `tools/fit/strike/edge_cal.py` (its docstring has the rules and Kris's words):
+
+1. `edge_cal.py rec DIR rec.json`: the recording, per octave band (125 Hz - 16 kHz) at the centre and the edge: the body (20-200 ms), the tail (0.2-0.6 s), the late ring, the width, the level, each file's floor.
+2. `edge_cal.py ours HOSTTEST base.json`: the models without tables (`strikeShapeOf` returning nullptr), single-drum renders at Strike Position 0, 0.35 and 0.95, velocity 1, 20, 40, 64, 90, 127, Hit Variation 0, Snare Buzz 0.
+3. The second tables (Kris heard them, 2026-12-29 13:00): `edge_cal.py tables rec.json base.json it1`, then each round: build with `it<n>/StrikeShapes.h`, `ours` -> `ach<n>.json`, `tables rec.json base.json it<n+1> ach<n>.json it<n>/tables.json` (six rounds). The recording's change by band (each recorded hit placed at the velocity where the model's centre hit sits as far under its hardest; per band a line in velocity, held past the hits the model can play), the edge within 2 dB of the centre, the ring from 500 Hz up as the recording's edge. Their measure: `tools/fit/strike/heard.json`.
+4. The tables in the plugin: the same rounds with `EDGE_CAL_HEARD=tools/fit/strike/heard.json`: heard.json's change up to velocity 50 as it is, above it the change at 50 brought down to -2.5 / -3.6 / -5 dB at 64 / 90 / 127 (six rounds, started from the second tables' soft rows). Through the plugin: the soft hits within 0.2 dB of heard.json, the character at 127 within 0.4-1.0 dB of 40's, the levels on target within 0.3 dB.
+
+The first tables (2026-12-29, not kept: Kris, "Now and new sound horrible on all of them honestly"): the body's level by band alone, the edge kept 2 dB down by lifting every band about 4 dB over the recording's change, 250 Hz ringing up to 1.8 x longer: boxy, harsh, wide. And their renders put six snares in one kit, the sixth's note on the Nova ride's EDGE, so the wires-off edge hits struck the ride: renders are now one hit per render. `claude/modalis-strike-position-refine.md` in the project has every step.
+
+## Strike position by frequency: the toms, the octobans and the roto-toms (2026-12-29)
+
+Kris: "We need to look at adding toms and other drums". Tables the same way for the toms (`tom1`-`tom6`, `tom15`), the octobans (`octo1`-`octo4`) and the roto-toms (`roto8`, `roto10`, `roto12`); their derived sizes (the 8" and 12"-14" floor toms, the 6", 14" and 16" roto-toms) play these models and their tables (a tone's place in the table is its model frequency, so a derived size's change follows its own pitch). Not the gong drum (its edge as approved, version D, 2026-12-22). `EDGE_CAL_SET=others` (the snares' tables carried over as they are), five rounds from the models without tables, the snares' tables as PREV:
+
+- The target: the recording's wires-off change at velocity 50, at every velocity, read relative to the fundamental: the band at f takes the recording's change at f x 204 Hz / the model's f_main (204 Hz: the recording's fundamental, its centre hits' strongest peak); the 125 Hz band takes the fundamental's change when the drum's fundamental is under 125 Hz.
+- The level as the snares': the drops eased (never into a rise) or the whole change brought down, to 2 dB under the centre up to velocity 50, then 2.5 / 3.6 / 5 dB at 64 / 90 / 127.
+- All of it on the edge side: the centre tables are 0, so from r0 to the centre every hit is the model's own, bit for bit.
+- The edge table within -12 .. +9 dB, smoothed over three bands, 8 and 16 kHz as 4 kHz; the ring the models' own.
+
+Through the plugin: the levels within 0.5 dB of the target (the first octoban's soft hits about 1 dB under it, its drops fully eased); the edge's attack no higher over the centre's than the models' own edge already was (the floor toms' now under it). The edge's ring is wider than the centre's (the overtones the edge brings up are the models' wider ones; the recording's edge ring is as wide as its centre's).
+
+Not kept (2026-12-29): a flat level step on the edge side (the mids up to 12 dB over the centre, the ring wide) and, before it, the snares' rule unchanged (boosts to 18 dB, the gong drum's edge over full scale, the attack spiked).

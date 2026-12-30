@@ -18,6 +18,7 @@
 
 #include "Filters.h"
 #include "KitData.h"
+#include "StrikeShape.h"
 
 #include <atomic>
 #include <memory>
@@ -193,6 +194,11 @@ public:
     static constexpr double kStickMass = 0.012, kStickTip = 0.006, kStickVmin = 0.3, kStickVmax = 6.0;   // kg, m, m/s
     static constexpr double kBeaterMass = 0.06, kBeaterFace = 0.03, kBeaterVmin = 0.3, kBeaterVmax = 5.0;
     static constexpr double kEdgeDead = 0.045;   // strike position's edge tones: the dead zone past r0 (prototype EDGE_DEAD)
+    // Strike position's level and ring by frequency (plugin only: the snares, Kris 2026-12-29): a head hit aimed off
+    // r0 (the Strike Position knob; Hit Variation's scatter adds nothing) scales each tone and noise band at frequency f
+    // by the table's change toward the edge (0.95) or the centre (0), w of the way there (linear from r0), at the
+    // hit's velocity; its ring the same way. nullptr (the default) or aimed at r0: as before, bit for bit.
+    void setStrikeShape(const StrikeShape* s) { strikeShape_ = s; if (r_) r_->setStrikeShape(s); }
     static constexpr double kPadP = 1.5, kPadLambda = 0.3, kPadPoisson = 0.4;
     static constexpr double kFeltMass = 0.06, kFeltK = 1e10, kFeltP = 2.5, kFeltLambda = 0.3;
     void setFeltBeater(bool on) { felt_ = on; if (r_) r_->setFeltBeater(on); }
@@ -516,6 +522,11 @@ private:
     double tuneSemi_ = 0, baseTune_ = 0;   // setTune, setBaseTune
     void applyTune();
     std::vector<double> hnGain_, hnLen_;   // setHeadNoiseShape
+    const StrikeShape* strikeShape_ = nullptr;   // setStrikeShape
+    // this hit's strike shape (strike): each band's dB and ln ring factor, w and the velocity applied
+    struct ShapeNow { bool on = false; double db[StrikeShape::kBands] {}, ring[StrikeShape::kBands] {}; };
+    ShapeNow shapeAt(double vel) const;
+    static double shapeBand(const double* v, double f);   // log-frequency interpolation, flat past the ends
     double hitGain_ = 1;   // setHitGain
     bool stay_ = false; double headGain_ = 1, wiresGain_ = 1;   // setWiresStay
     std::array<double, kNumArts> artTrim_ { 1.0, 1.0, 1.0 };

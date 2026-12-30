@@ -342,6 +342,32 @@ int main (int argc, char** argv)
         return failures == 0 ? 0 : 1;
     }
 
+    // + ADD and SELECTED's lists (Kris, 2026-12-30): the bass drums as KICK 1 .. KICK 4 (no 18" entry), a roto-tom in
+    // a snare's, rack tom's or floor tom's place, and a roto-tom's list with those back; then the Snare and Tom 1
+    // replaced by roto-toms on the KIT page
+    if (argc > 2 && juce::String (argv[2]) == "replace")
+    {
+        auto list = [&] (const char* name, int d, bool add) {
+            auto e = open (Content::kitPage, d);
+            e->content().setEditingForTest (true, false);
+            if (add) e->content().openAddMenuForTest();
+            else e->content().openEditSelMenuForTest();
+            save (*e, dir.getChildFile (name));
+        };
+        list ("replace-add.png", drumOf ("kick1"), true);
+        list ("replace-sel-kick1.png", drumOf ("kick1"), false);
+        list ("replace-sel-kick2.png", drumOf ("kick2"), false);
+        list ("replace-sel-snare.png", drumOf ("snare1"), false);
+        list ("replace-sel-tom1.png", drumOf ("tom1"), false);
+        list ("replace-sel-floor1.png", drumOf ("tom5"), false);
+        const int sn = drumOf ("snare1"), t1 = drumOf ("tom1");
+        processor.replaceDrum (sn, "roto12");
+        processor.replaceDrum (t1, "roto8");
+        list ("replace-sel-roto-in-tom1.png", t1, false);
+        { auto e = open (Content::kitPage, t1); save (*e, dir.getChildFile ("replace-kit-rotos.png")); }
+        return 0;
+    }
+
     if (argc > 2 && juce::String (argv[2]) == "roto")
     {
         auto shot = [&] (const char* name, int page, int d) {
