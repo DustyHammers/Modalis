@@ -4918,10 +4918,14 @@ int runChecks()
     {
         // strike position by frequency (Kris, 2026-12-29; plugin/dsp/StrikeShapes.h): each snare's edge hit (0.95) against
         // its centre hit (0), the first 300 ms, wires on and off: soft (velocity 40) about level to 2 dB under, hard (127)
-        // about 5 dB under; the default's bits as without the tables (the same-bits renders)
-        for (const char* type : { "snare1", "snare4", "snarepic", "snarecu" })
+        // about 5 dB under; the toms, the octobans and the roto-toms the same (no wires; not the gong drum, its edge as
+        // approved); the default's bits as without the tables (the same-bits renders)
+        for (const char* type : { "snare1", "snare4", "snarepic", "snarecu", "tom1", "tom2", "tom3", "tom4", "tom5", "tom6", "tom15",
+                                  "octo1", "octo2", "octo3", "octo4", "roto8", "roto10", "roto12" })
             for (const int wires : { 1, 0 })
             {
+                const bool snare = std::string(type).rfind("snare", 0) == 0;
+                if (! snare && wires == 0) continue;
                 double lv[2][2] {};
                 for (int pi = 0; pi < 2; ++pi)
                     for (int vi = 0; vi < 2; ++vi)
@@ -4936,7 +4940,7 @@ int runChecks()
                         const juce::String k(hh.p->drumInfo(d).key);
                         hh.set((k + "_strike_pos").toRawUTF8(), pi == 0 ? 0.0f : 0.95f);
                         hh.set((k + "_hit_variation").toRawUTF8(), 0.0f);
-                        hh.set((k + "_snares").toRawUTF8(), (float) wires);
+                        if (snare) hh.set((k + "_snares").toRawUTF8(), (float) wires);
                         hh.set("snare_buzz", 0.0f);
                         const auto y = hh.play({ { 0, 65, vi == 0 ? 40 : 127 } }, 13230, 256);
                         double e = 0;
@@ -4945,7 +4949,7 @@ int runChecks()
                     }
                 const double soft = lv[1][0] - lv[0][0], hard = lv[1][1] - lv[0][1];
                 check(soft > -3.0 && soft < 0.5 && hard > -6.5 && hard < -3.5,
-                      juce::String(type) + (wires ? " wires on" : " wires off") + ": the edge hit under the centre's, velocity 40 "
+                      juce::String(type) + (! snare ? "" : wires ? " wires on" : " wires off") + ": the edge hit under the centre's, velocity 40 "
                           + juce::String(soft, 1) + " dB, 127 " + juce::String(hard, 1) + " dB (strike position by frequency)");
             }
     }

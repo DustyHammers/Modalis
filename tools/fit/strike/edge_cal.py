@@ -1,4 +1,6 @@
-"""Strike position by frequency for the snares (Kris, 2026-12-29), as run. The tables: plugin/dsp/StrikeShapes.h.
+"""Strike position by frequency for the snares, then the toms, the octobans and the roto-toms (Kris, 2026-12-29), as
+run. The tables: plugin/dsp/StrikeShapes.h. The other drums (EDGE_CAL_SET=others; Kris: "We need to look at adding toms
+and other drums"): their rules at OTHERS below.
 
 Kris: "The attached is a different snare recording but has true edge hits. I want to try and use this to first refine
 our snares"; "the edge hits can get to quiet compared with head. Note that the recording here is head center as
@@ -56,8 +58,26 @@ def level_target():
 STEP = 0.7         # each round's share of the bands' remaining shape error, smoothed across neighbouring bands; the
                    # level is set apart, exactly, by one flat step (edge and centre tables, every band)
 # each snare model: its type, its Snares switch, the recording's wires
-MODELS = [('snare1', 'snare1', 1), ('snare2', 'snare1', 0), ('snare4', 'snare4', 1), ('snare4_off', 'snare4', 0),
+SNARES = [('snare1', 'snare1', 1), ('snare2', 'snare1', 0), ('snare4', 'snare4', 1), ('snare4_off', 'snare4', 0),
           ('snare3', 'snarepic', 1), ('snare3_off', 'snarepic', 0), ('snarecu', 'snarecu', 1), ('snarecu_off', 'snarecu', 0)]
+# the other drums with a head to strike (Kris, 2026-12-29: "We need to look at adding toms and other drums"): no wires,
+# their target from the recording's wires-off edge (the drum without wires); their derived sizes (the 8" and 12"-14"
+# floor toms, the 6", 14" and 16" roto-toms) play these models and their tables
+# (not the gong drum: its edge as approved, version D, 2026-12-22, its whole hit quieter toward the rim)
+OTHERS = [(k, k, None) for k in ('tom1', 'tom2', 'tom3', 'tom4', 'tom5', 'tom6', 'tom15',
+                                  'octo1', 'octo2', 'octo3', 'octo4', 'roto8', 'roto10', 'roto12')]
+# the other drums' tables kept gentle (the first try's boosts reached +18 dB and spiked the stick's attack; the
+# second's flat level step lifted every band, the mids to +12 dB over the centre, and the edge's ring came out wide):
+#   - the recording's change read relative to the fundamental: a band at f takes the recording's change at
+#     f * REC_F0 / f_main (the model's main mode, its bake's f_main); the 125 Hz band, which also holds everything
+#     under it, takes the fundamental's change when the drum's fundamental is under 125 Hz
+#   - the level as the snares': the drops eased (never past 0) or the whole change brought down
+#   - the centre side untouched (the centre hit as the model's, bit for bit): the whole change on the edge side
+#   - the edge within OTHER_EDGE_DB, smoothed over three bands, 8 and 16 kHz following 4 kHz; their own ring
+REC_F0 = 204.0     # the recording's fundamental (its centre hits, wires off: the strongest peak, 203.6-203.8 Hz)
+OTHER_EDGE_DB = (-12.0, 9.0)
+MODELS = SNARES + OTHERS
+SET = {'snares': SNARES, 'others': OTHERS}.get(os.environ.get('EDGE_CAL_SET', ''), MODELS)   # the models a round works on
 
 
 def bandlev(y, t0, t1):
@@ -102,7 +122,7 @@ def width(y, t0, t1):
 
 def measure(y):
     return {'body': bandlev(y, *BODY).tolist(), 'tail': bandlev(y, *TAIL).tolist(), 'late': bandlev(y, *LATE).tolist(),
-            'level': level(y), 't30': t30(y).tolist(),
+            'level': level(y), 'peak': 20 * np.log10(np.abs(y).max() + 1e-15), 't30': t30(y).tolist(),
             'width': [width(y, *BODY), width(y, *TAIL), width(y, *LATE)]}
 
 
@@ -139,7 +159,8 @@ def cmd_rec(d, out):
 
 
 def render(ht, t, wires, vel, pos):
-    p = {'snare_buzz': 0.0, 'x_hit_variation': 0.0, 'x_strike_pos': pos, 'x_pan': 0.0, 'x_snares': wires}
+    p = {'snare_buzz': 0.0, 'x_hit_variation': 0.0, 'x_strike_pos': pos, 'x_pan': 0.0}
+    if wires is not None: p['x_snares'] = wires
     js = {'add_drums': [[t, 'x']], 'events': [[0.05, 'x', vel]], 'duration': 4.1, 'sample_rate': SR, 'block': 512, 'params': p}
     d = tempfile.mkdtemp(dir='/tmp'); s = os.path.join(d, 's.json'); json.dump(js, open(s, 'w'))
     subprocess.run([ht, 'render', s, os.path.join(d, 't.wav'), '--raw', os.path.join(d, 'm.f32')], check=True, capture_output=True)
@@ -152,7 +173,7 @@ def render(ht, t, wires, vel, pos):
 
 
 def cmd_ours(ht, out):
-    jobs = [(key, t, w, v, p) for key, t, w in MODELS for v in VELS for p in (0.0, 0.35, 0.95)]
+    jobs = [(key, t, w, v, p) for key, t, w in SET for v in VELS for p in (0.0, 0.35, 0.95)]
     with ThreadPoolExecutor(6) as ex:
         ms = list(ex.map(lambda a: measure(render(ht, a[1], a[2], a[3], a[4])), jobs))
     res = {}
@@ -165,6 +186,8 @@ def rec_fit(rec, ours_key, wires):
     """the recording's centre-to-edge change at the table's velocities: each hit placed at the velocity where the
     model's centre hit is as far under its hardest as the recorded centre hit is under its hardest; per band a line
     in velocity through the hits inside the model's range"""
+    template = wires is None   # a drum without wires: the recording's wires-off edge at SHAPE_VEL at every velocity
+    if template: wires = 0
     R = rec[str(wires)]
     lv = np.array([h['centre']['level'] for h in R]); lv -= lv[-1]
     ol = np.array([ours_key[str(v)]['0.00']['level'] for v in VELS]); ol -= ol[-1]
@@ -175,6 +198,7 @@ def rec_fit(rec, ours_key, wires):
     x = vh[use] / 127.0
     xv = np.clip(np.minimum(np.array(VELS), SHAPE_VEL) / 127.0, x.min(), x.max())   # held past the hits the model can
     # play (no guessing), and above SHAPE_VEL
+    if template: xv = np.full(len(VELS), np.clip(SHAPE_VEL / 127.0, x.min(), x.max()))
     fit = np.array([np.polyval(np.polyfit(x, d[use, b], 1), xv) for b in range(len(BANDS))]).T
     lfit = np.polyval(np.polyfit(x, dl[use], 1), xv)
     # how far each band falls from the body to the tail at the edge (hits 3-6), and where that can be read
@@ -182,6 +206,31 @@ def rec_fit(rec, ours_key, wires):
     over = np.array([np.array(h['edge']['tail']) for h in R[2:]]).mean(0) - np.array(rec['floor' + str(wires)]['tail'])
     ok = (np.arange(len(BANDS)) >= DAMP_FROM) & (over >= FLOOR_DB)
     return fit, lfit, (fall, ok), vh
+
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..'))
+
+
+def f_main(key):
+    """the model's main mode (its bake's f_main)"""
+    return float(json.load(open(os.path.join(ROOT, 'resources', 'bake', key + '.bake.json')))['f_main'])
+
+
+def relative(fit, key):
+    """the recording's change by band read relative to the fundamental: the band at f takes the change at
+    f * REC_F0 / f_main (log frequency, the ends held); under a fundamental below 125 Hz the 125 Hz band takes the
+    fundamental's"""
+    f0 = f_main(key); lb = np.log2(np.array(BANDS, float))
+    q = lb + np.log2(REC_F0 / f0)
+    if f0 < BANDS[0]: q[0] = np.log2(REC_F0)
+    return np.array([np.interp(q, lb, row) for row in fit])
+
+
+def ease(fit, F):
+    """the other drums' level: F > 0 eases each drop by up to F dB (never into a rise), F < 0 brings the whole
+    change down"""
+    up = np.maximum(F, 0.0)[:, None]; dn = np.minimum(F, 0.0)[:, None]
+    return np.minimum(fit + up, np.maximum(fit, 0.0)) + dn
 
 
 LOW = 2            # the low bands (125, 250 Hz): their drop eased to keep the edge within LEVEL_DB of the centre
@@ -198,6 +247,15 @@ def target(fit, F):
 
 def smooth(e):
     k = np.array([0.15, 0.7, 0.15]); out = np.empty_like(e)
+    for i in range(e.shape[-1]):
+        lo, hi = max(i - 1, 0), min(i + 2, e.shape[-1])
+        w = k[lo - i + 1:hi - i + 1]
+        out[..., i] = (e[..., lo:hi] * w).sum(-1) / w.sum()
+    return out
+
+
+def smooth3(e):
+    k = np.array([0.25, 0.5, 0.25]); out = np.empty_like(e)
     for i in range(e.shape[-1]):
         lo, hi = max(i - 1, 0), min(i + 2, e.shape[-1])
         w = k[lo - i + 1:hi - i + 1]
@@ -252,8 +310,37 @@ def cmd_tables(recp, basep, outd, achp=None, prevp=None):
     ach = json.load(open(achp)) if achp else None; prev = json.load(open(prevp)) if prevp else None
     tabs = {}
     for key, t, w in MODELS:
+        if (key, t, w) not in SET:   # not this round's: as it was
+            tabs[key] = prev[key]; continue
         fit, lfit, (fall_rec, ok), vh = rec_fit(rec, base[key], w)
-        if prev is None:
+        if w is None:
+            # the other drums (OTHERS): the recording's wires-off change relative to the fundamental, the level as the
+            # snares' (the drops eased or the whole brought down), all of it on the edge side, the centre untouched
+            fit = relative(fit, key)
+            C = np.zeros((len(VELS), len(BANDS)))
+            if prev is None or key not in prev:
+                F = level_target() - lfit
+                Rt = ease(fit, F)
+                E = Rt - change(base, key, '0.95', '0.00', 'body')
+            else:
+                P = prev[key]
+                got = np.array([ach[key][str(v)]['0.95']['level'] - ach[key][str(v)]['0.00']['level'] for v in VELS])
+                Fp = np.array(P['F']); err = level_target() - got
+                b = 10 ** (np.array([ach[key][str(v)]['0.95']['body'] for v in VELS]) / 10)
+                shd = (b * (fit < 0)).sum(1) / b.sum(1)   # the drops' share of the edge's energy
+                sh = np.maximum(np.where(Fp + err > 0, shd, 1.0), 0.2)
+                F = Fp + STEP * err / sh
+                Rt = ease(fit, F)
+                E = np.array(P['edgeDb']) + STEP * smooth3(Rt - change(ach, key, '0.95', '0.00', 'body'))
+            E = smooth3(E)
+            E[:, 6:] = E[:, 5:6]
+            E = np.clip(E, *OTHER_EDGE_DB)
+            Er = np.zeros(len(BANDS)); Cr = np.zeros(len(BANDS))
+            tabs[key] = {'F': F.tolist(), 'edgeDb': E.tolist(), 'centreDb': C.tolist(), 'edgeRing': Er.tolist(),
+                         'centreRing': Cr.tolist(), 'target': Rt.tolist(), 'fallRec': fall_rec.tolist(),
+                         'fallOk': ok.tolist(), 'recVel': vh.tolist(), 'fMain': f_main(key)}
+            continue
+        if prev is None or key not in prev:
             F = level_target() - lfit                 # first guess: the recording's level shortfall
             Rt = target(fit, F)
             E = (1 - S0) * Rt - change(base, key, '0.95', '0.35', 'body')
@@ -285,7 +372,7 @@ def cmd_tables(recp, basep, outd, achp=None, prevp=None):
     os.makedirs(outd, exist_ok=True)
     json.dump(tabs, open(os.path.join(outd, 'tables.json'), 'w'), indent=1)
     fm = lambda a: '{ ' + ', '.join('%.3f' % v for v in a) + ' }'
-    lines = ['// The snares\' strike position by frequency (StrikeShape.h; Kris, 2026-12-29). Generated by',
+    lines = ['// The drums\' strike position by frequency (StrikeShape.h; Kris, 2026-12-29). Generated by',
              '// tools/fit/strike/edge_cal.py from the recording\'s measure (tools/fit/strike/rec.json): do not edit by hand.',
              '#pragma once', '#include "StrikeShape.h"', '#include <cstring>', '', 'namespace tympanis', '{',
              'inline const StrikeShape kStrikeShapes[] = {']
@@ -305,14 +392,15 @@ def cmd_tables(recp, basep, outd, achp=None, prevp=None):
 def cmd_report(recp, ourp, tabp=None):
     rec = json.load(open(recp)); o = json.load(open(ourp)); tab = json.load(open(tabp)) if tabp else None
     np.set_printoptions(precision=1, suppress=True, linewidth=170)
-    for key, t, w in MODELS:
+    for key, t, w in SET:
         fit, lfit, (fall_rec, ok), vh = rec_fit(rec, o[key], w)
         got = change(o, key, '0.95', '0.00', 'body'); gl = [o[key][str(v)]['0.95']['level'] - o[key][str(v)]['0.00']['level'] for v in VELS]
         err = got - (np.array(tab[key]['target']) if tab else fit)
-        R = rec[str(w)][2:]
+        R = rec[str(w if w is not None else 0)][2:]
         wr = np.array([[h[p]['width'][i] for i in range(3)] for h in R for p in ('centre', 'edge')]).reshape(len(R), 2, 3).mean(0)
         wo = np.array([[o[key][str(v)][p]['width'][i] for i in range(3)] for v in VELS[2:] for p in ('0.00', '0.95')]).reshape(4, 2, 3).mean(0)
-        print('%-12s level %s dB; band error rms %.1f max %.1f' % (key, np.array(gl), np.sqrt(np.mean(err ** 2)), np.abs(err).max()))
+        pk = [o[key][str(v)]['0.95'].get('peak', 0) - o[key][str(v)]['0.00'].get('peak', 0) for v in VELS]
+        print('%-12s level %s dB; band error rms %.1f max %.1f; edge peak - centre peak %s' % (key, np.array(gl), np.sqrt(np.mean(err ** 2)), np.abs(err).max(), np.array(pk)))
         print('             edge fall body->tail: got %s\n                                   rec %s (used %s)' % (edgefall(o, key), fall_rec, ok.astype(int)))
         print('             width body/tail/late centre %s edge %s | rec centre %s edge %s' % (wo[0], wo[1], wr[0], wr[1]))
 
