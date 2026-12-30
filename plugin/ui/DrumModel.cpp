@@ -2720,6 +2720,9 @@ DrumLook typeLook (const std::string& type)
     if (type == "floor12") return { Kind::floor, 12, 9, 6 };
     if (type == "floor13") return { Kind::floor, 13, 10, 6 };
     if (type == "floor14") return { Kind::floor, 14, 11, 6 };
+    if (type == "roto6") return { Kind::roto, 6, 4.9, 4 };   // the derived sizes (2026-12-29), their rod counts
+    if (type == "roto14") return { Kind::roto, 14, 4.9, 8 };
+    if (type == "roto16") return { Kind::roto, 16, 4.9, 8 };
     if (type == "roto8") return { Kind::roto, 8, 4.9, 5 };
     if (type == "roto10") return { Kind::roto, 10, 4.9, 6 };
     if (type == "roto12") return { Kind::roto, 12, 4.9, 6 };

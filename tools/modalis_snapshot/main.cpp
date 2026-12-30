@@ -348,18 +348,20 @@ int main (int argc, char** argv)
             auto e = open (page, d);
             save (*e, dir.getChildFile (name));
         };
-        const int r8 = processor.addDrum ("roto8"), r10 = processor.addDrum ("roto10"), r12 = processor.addDrum ("roto12");
-        const double xs[] { -44, -30, -14 };
-        const int rs[] { r8, r10, r12 };
-        for (int i = 0; i < 3; ++i)
+        // the six sizes (the 6", 14" and 16" made from the 8"'s and 12"'s models, 2026-12-29), smallest on the left
+        const int sizes[] { 6, 8, 10, 12, 14, 16 };
+        int rs[6];
+        for (int i = 0; i < 6; ++i) rs[i] = processor.addDrum ((juce::String ("roto") + juce::String (sizes[i])).toRawUTF8());
+        const int r8 = rs[1], r10 = rs[2], r12 = rs[3];
+        const double xs[] { -50, -40, -29, -16, -2, 14 };
+        for (int i = 0; i < 6; ++i)
         {
             tympanis::Pose pose;
-            pose.placed = true; pose.x = xs[i]; pose.y = -14 + 3 * i; pose.z = 36 - 1.5 * i; pose.forward = 12; pose.sideways = 0;
+            pose.placed = true; pose.x = xs[i]; pose.y = -16 + 2.5 * i; pose.z = 37 - 1.6 * i; pose.forward = 12; pose.sideways = 0;
             processor.setDrumPose (rs[i], pose);
         }
-        shot ("roto-drum-8.png", Content::drumPage, r8);
-        shot ("roto-drum-10.png", Content::drumPage, r10);
-        shot ("roto-drum-12.png", Content::drumPage, r12);
+        for (int i = 0; i < 6; ++i)
+            shot ((juce::String ("roto-drum-") + juce::String (sizes[i]) + ".png").toRawUTF8(), Content::drumPage, rs[i]);
         shot ("roto-tuning-10.png", Content::tuningPage, r10);
         shot ("roto-kit.png", Content::kitPage, r10);
         {
@@ -373,13 +375,19 @@ int main (int argc, char** argv)
             e->content().openAddMenuForTest();
             save (*e, dir.getChildFile ("roto-edit-add.png"));
         }
+        {   // the selected roto-tom's list: the six sizes (2026-12-29)
+            auto e = open (Content::kitPage, r10);
+            e->content().setEditingForTest (true, false);
+            e->content().openEditSelMenuForTest();
+            save (*e, dir.getChildFile ("roto-edit-sel.png"));
+        }
         {
             auto e = open (Content::settingsPage, r10);
             e->content().setSettingsScrollForTest (10000);
             save (*e, dir.getChildFile ("roto-settings-bottom.png"));
         }
         // their LUGS pages (Kris, 2026-12-28: one head each): lug 2 two turns down and lug 4 one up
-        for (int i = 0; i < 3; ++i)
+        for (int i = 0; i < 6; ++i)
         {
             const juce::String key (processor.drumInfo (rs[i]).key);
             for (const auto& [n, v] : { std::pair<int, float> { 2, -2.0f }, { 4, 1.0f } })
@@ -387,7 +395,7 @@ int main (int argc, char** argv)
             processor.solveLugsNow();
             auto e = open (Content::tuningPage, rs[i]);
             e->content().setLugsOpenForTest (true);
-            save (*e, dir.getChildFile ("roto-lugs-" + juce::String (8 + 2 * i) + ".png"));
+            save (*e, dir.getChildFile ("roto-lugs-" + juce::String (sizes[i]) + ".png"));
             e->content().setLugsOpenForTest (false);
         }
         shot ("roto-drum-10-lugs.png", Content::drumPage, r10);

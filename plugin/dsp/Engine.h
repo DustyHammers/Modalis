@@ -74,6 +74,9 @@ public:
     // fourth power inverse (strike). At 0 exactly as recorded. The decay and glide parts are plugin
     // only (setTunePhysics; the engine as ported moves the modes alone, as the prototype does).
     void setTune(double semi);
+    // A fixed pitch under Tune, in semitones (plugin only: the 14" and 16" roto-toms made from the 12", their default
+    // pitch, Kris 2026-12-29). Tune's own range stays around it. 0 (the default): as before.
+    void setBaseTune(double semi);
     void setTunePhysics(bool on) { tunePhysics_ = on; tuneDecay_ = on ? std::pow(tune_, decayN_) : 1.0; magDirty_ = true; if (r_) r_->setTunePhysics(on); }
     void setLugDetune(double x);
     // Lug Detune's character (plugin only, not in the prototype; Kris, 2026-11-27, by ear). u, 0 ..
@@ -247,6 +250,14 @@ public:
         if (r_) r_->setWiresStay(on, headGain, wiresGain);
     }
     void setNoiseMix(double x) { noiseMix_ = x; if (r_) r_->setNoiseMix(x); }
+    // The head's noise layer reshaped band by band (plugin only: the roto-toms given the 10"'s head noise, Kris
+    // 2026-12-29): a head hit's noise band j x gain[j] as loud and length[j] x as long (its decay rate / length[j]).
+    // Empty (the default): as recorded. Rim shots and side sticks as recorded.
+    void setHeadNoiseShape(const std::vector<double>& gain, const std::vector<double>& length)
+    {
+        hnGain_ = gain; hnLen_ = length;
+        if (r_) r_->setHeadNoiseShape(gain, length);
+    }
     // the kit's velocity range; a model whose layers carry its recorded level steps keeps its own (DrumData::velRangeDb)
     void setVelRangeDb(double x) { velRange_ = d_ != nullptr && d_->velRangeDb > 0 ? d_->velRangeDb : x; if (r_) r_->setVelRangeDb(x); }
     // A fixed level trim for one articulation (gain, 1 = none): scales everything its strikes
@@ -502,6 +513,9 @@ private:
     double decayN_ = 1, tuneDecay_ = 1;   // Tune's loss law (init) and its factor on the decay rates (setTune)
     bool tunePhysics_ = false;            // setTunePhysics
     double tune_ = 1, lug_ = 0, decay_ = 1, glideAmt_ = 1, clickMix_ = 1, noiseMix_ = 1, velRange_ = 30;
+    double tuneSemi_ = 0, baseTune_ = 0;   // setTune, setBaseTune
+    void applyTune();
+    std::vector<double> hnGain_, hnLen_;   // setHeadNoiseShape
     double hitGain_ = 1;   // setHitGain
     bool stay_ = false; double headGain_ = 1, wiresGain_ = 1;   // setWiresStay
     std::array<double, kNumArts> artTrim_ { 1.0, 1.0, 1.0 };

@@ -607,9 +607,11 @@ void kitSlotChecks()
     {
         Host r(44100, 256);
         auto& q = *r.p;
-        const char* types[] { "roto8", "roto10", "roto12" };
-        const double f0[] { 344, 245, 187 };   // the recorded hits' main modes
-        for (int i = 0; i < 3; ++i)
+        // the 6", 14" and 16" made from the 8"'s and 12"'s models (2026-12-29): their main notes as played (the 14"
+        // and 16" a little lower by default, Drum::setBaseTune)
+        const char* types[] { "roto6", "roto8", "roto10", "roto12", "roto14", "roto16" };
+        const double f0[] { 476, 344, 245, 187, 143.6, 110.1 };   // the recorded hits' main modes, the derived sizes'
+        for (int i = 0; i < 6; ++i)
         {
             const int d = q.addDrum(types[i]);
             const juce::String k(d >= 0 ? q.drumInfo(d).key : "");
@@ -638,9 +640,11 @@ void kitSlotChecks()
                         types[i], fh, fUp, fDn, oct, 20 * std::log10(peak(yh)), 20 * std::log10(peak(yr)));
             check(finite(yh) && finite(yr) && peak(yh) > 0.01 && peak(yr) > 0.01 && yh != yr && std::abs(fh / f0[i] - 1) < 0.04 && std::abs(oct - 12) < 0.6,
                   juce::String(types[i]) + ": head and rim shot play on notes given them; the head near its recorded pitch; Tune -6 .. +6 spans an octave");
-            // their lugs (Kris, 2026-12-28): one head, the rods as drawn (5, 6, 6); every rod 2 turns up raises the
-            // fundamental as on the gong drum and the octobans (+158-160 cents), one rod turned changes the hit
-            const int rods = i == 0 ? 5 : 6;
+            // their lugs (Kris, 2026-12-28): one head, the rods as drawn (the 6" 4, the 8" 5, the 10" and 12" 6, the 14"
+            // and 16" 8); every rod 2 turns up raises the fundamental as on the gong drum and the octobans (+158-160
+            // cents), one rod turned changes the hit
+            const int rodsOf[] { 4, 5, 6, 6, 8, 8 };
+            const int rods = rodsOf[i];
             const auto id = [&](const char* head, int n) { return (k + "_lug_" + head + "_" + juce::String(n)).toStdString(); };
             const bool counts = q.lugCount(d) == rods && q.lugSingleHead(d) && q.parameter(id("top", rods)) != nullptr
                                 && q.parameter(id("top", rods + 1)) == nullptr && q.parameter(id("bottom", 1)) == nullptr;
@@ -4954,7 +4958,7 @@ int runChecks()
                 if (p >= kHeadroom) over << " " << kRows[r].id << (pic ? " piccolo " : " ") << juce::String(20 * std::log10(p), 1) << ";";
             }
         // the roto-toms' rows (not in the default kit: added, their notes given them)
-        for (const char* type : { "roto8", "roto10", "roto12" })
+        for (const char* type : { "roto6", "roto8", "roto10", "roto12", "roto14", "roto16" })
             for (const auto art : { tympanis::Art::Head, tympanis::Art::Rim })
             {
                 Host h(44100, 512);
