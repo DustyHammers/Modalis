@@ -45,6 +45,9 @@ struct KitCymbalInfo
 // sixteenth, not in the default kit. 18" THIN DARK CRASH (Cymbalis #120), 2026-12-17: the seventeenth, a crash, not in
 // the default kit. 20" HEAVY EARTH RIDE (Cymbalis #136), 15" RAVEN HIHATS (#132, #139) and 14" THIN DARK HI HATS (#139),
 // with the pin move to Cymbalis 438003d (2026-12-26): presets of the kit builder, not in the default kit (Kris).
+// With the pin move to Cymbalis 01a805a (2026-12-30): 14" HI HATS, 15" RAVEN HIHATS and 14" THIN DARK HI HATS gone
+// (Cymbalis #152), 14" MEDIUM-THIN HI HATS (#149), 14" MEDIUM TURK HI HATS (#151) and 21" MEDIUM TURK RIDE (#153) new;
+// the default kit's hi-hat 14" MEDIUM-THIN HI HATS (Kris, 2026-12-30), the other two kit builder presets.
 static_assert(cymbalis::kNumPresets == 20, "Cymbalis's 20 presets: the default kit names its nine by id");
 // Only what is seen plays (Kris, 2026-12-14): kit cymbals 3, 4 and 5 have no place on the KIT page in the default
 // kit, so they are off; each keeps its preset and its notes, which + ADD gives back when that preset is added.
@@ -57,7 +60,7 @@ constexpr std::array<KitCymbalInfo, kNumKitCymbals> kKitCymbals { {
     { "cymbal6", "paperthin", true, 10 },
     { "cymbal7", "azcrash", true, 10 },
     { "cymbal8", "crash18", true, 10 },
-    { "cymbal9", "hihat", true, 10 },
+    { "cymbal9", "medium_thin_hihats_14", true, 10 },
     { "cymbal10", nullptr, false, cymbalis::kDefaultMidiChannel },
     { "cymbal11", nullptr, false, cymbalis::kDefaultMidiChannel },
     { "cymbal12", nullptr, false, cymbalis::kDefaultMidiChannel },
@@ -169,14 +172,12 @@ constexpr std::array<PresetTypeLine, cymbalis::kNumPresets> kPresetTypes { {
     { "stine_flat_ride", CymbalType::ride },    // 20" THIN FLAT RIDE
     { "hammered_thin_ride", CymbalType::ride }, // 20" PAPER-THIN RIDE
     { "heavy_earth_ride", CymbalType::ride },   // 20" HEAVY EARTH RIDE
+    { "medium_turk_ride_21", CymbalType::ride }, // 21" MEDIUM TURK RIDE
     { "swish", CymbalType::china },             // 22" SWISH (a china, Kris 2026-12-16)
     { "raven", CymbalType::ride },              // 22" RAVEN MEDIUM-THIN RIDE
     { "paperthin", CymbalType::ride },          // 24" EXTRA PAPER-THIN RIDE
     { "azcrash", CymbalType::crash },           // 16" THIN CRASH
     { "crash18", CymbalType::crash },           // 18" MEDIUM-THIN CRASH
-    { "hihat", CymbalType::hiHats },            // 14" HI HATS
-    { "raven_hihats_15", CymbalType::hiHats },  // 15" RAVEN HIHATS
-    { "thin_dark_hihats_14", CymbalType::hiHats }, // 14" THIN DARK HI HATS
     { "primal_stack", CymbalType::multi },      // 20" 13" 9" PRIMAL STACK (a china, hats and a chime on one stand)
     { "chime_stack_9_6", CymbalType::multi },   // 9" 6" CHIME STACK (two chimes, bell to bell)
     { "chime_stack_10_7", CymbalType::multi },  // 10" 7" CHIME STACK
@@ -185,6 +186,8 @@ constexpr std::array<PresetTypeLine, cymbalis::kNumPresets> kPresetTypes { {
     { "splash_6", CymbalType::splash },         // 6" SPLASH
     { "china_18_low", CymbalType::china },      // 18" CHINA LOW
     { "thin_dark_crash_18", CymbalType::crash }, // 18" THIN DARK CRASH
+    { "medium_thin_hihats_14", CymbalType::hiHats }, // 14" MEDIUM-THIN HI HATS
+    { "medium_turk_hihats_14", CymbalType::hiHats }, // 14" MEDIUM TURK HI HATS
 } };
 
 // A preset's type (kPresetTypes; a preset with no line there is a ride).

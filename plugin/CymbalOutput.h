@@ -1,4 +1,4 @@
-// CymbalOutput.h — a kit cymbal's Volume and Pan: Cymbalis's output stage, copied.
+// CymbalOutput.h — a kit cymbal's Volume, WIDTH and Pan: Cymbalis's output stage, copied.
 //
 // Source: Cymbalis's shell, third_party/cymbalis/plugin/PluginProcessor.cpp at the pinned commit
 // (panGains, and the Volume and Pan stages of CymbalisProcessor::prepareToPlay and processBlock;
@@ -11,9 +11,12 @@
 //    the bottom of the range, is 0.001, not silence), smoothed multiplicatively over 20 ms; while it
 //    is steady, the buffer's applyGain (which leaves a buffer marked clear alone: Cymbalis's quirk
 //    9.2, a fade during a silent block ignores a steady Volume, kept).
+//  - WIDTH (Cymbalis #145, 2026-12-28; with the pin move to 01a805a): before Pan, the middle (L + R) / 2 as it is and
+//    the side (L - R) / 2 times the width (0 mono .. 1 as it plays .. 2), smoothed linearly over 20 ms; at 1 it does
+//    nothing.
 //  - Pan: constant power per input channel, smoothed linearly over 20 ms; at centre it does nothing.
 //
-// At 0 dB and centre a cymbal leaves this stage exactly as its instrument gave it.
+// At 0 dB, width 1 and centre a cymbal leaves this stage exactly as its instrument gave it.
 #pragma once
 
 #include <juce_audio_basics/juce_audio_basics.h>
@@ -42,26 +45,29 @@ inline void panGains (float p, float (&g)[4]) noexcept
 class Stage
 {
 public:
-    // CymbalisProcessor::prepareToPlay: both start at the values set.
-    void prepare (double sampleRate, float volumeDb, float pan)
+    // CymbalisProcessor::prepareToPlay: all three start at the values set.
+    void prepare (double sampleRate, float volumeDb, float pan, float width)
     {
         gain.reset (sampleRate, 0.02);
         gain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (volumeDb, -1000.0f));
         panPosition.reset (sampleRate, 0.02); // as the volume
         panPosition.setCurrentAndTargetValue (pan);
+        widthAmount.reset (sampleRate, 0.02);
+        widthAmount.setCurrentAndTargetValue (width);
     }
 
     // Not Cymbalis's: a kit cymbal switched back on starts at its values (it was silent).
-    void snap (float volumeDb, float pan)
+    void snap (float volumeDb, float pan, float width)
     {
         gain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (volumeDb, -1000.0f));
         panPosition.setCurrentAndTargetValue (pan);
+        widthAmount.setCurrentAndTargetValue (width);
     }
 
     // CymbalisProcessor::processBlock after the instrument's endBlock: `buffer` is the block (2
     // channels of n samples), `left` and `right` its two channels as taken before the block was
     // rendered (so a buffer cleared for a silent block stays marked clear, as in Cymbalis).
-    void process (juce::AudioBuffer<float>& buffer, float* left, float* right, int n, float volumeDb, float pan) noexcept
+    void process (juce::AudioBuffer<float>& buffer, float* left, float* right, int n, float volumeDb, float pan, float width) noexcept
     {
         gain.setTargetValue (juce::Decibels::decibelsToGain (volumeDb, -1000.0f));
         if (gain.isSmoothing())
@@ -77,6 +83,23 @@ public:
         {
             buffer.applyGain (0, 0, n, gain.getTargetValue());
             buffer.applyGain (1, 0, n, gain.getTargetValue());
+        }
+
+        // WIDTH, before Pan places the cymbal (Cymbalis's docs/UI_SPEC.md section 9): the middle (L + R) / 2 as it is, the
+        // side (L - R) / 2 times the width, smoothed like the pan. At 1 it does nothing (the same bits as before it); at 0
+        // the two channels are the same bits.
+        widthAmount.setTargetValue (width);
+        if (widthAmount.isSmoothing() || ! juce::exactlyEqual (widthAmount.getTargetValue(), 1.0f))
+        {
+            const bool smoothing = widthAmount.isSmoothing();
+            const float steady = widthAmount.getTargetValue();
+            for (int i = 0; i < n; ++i)
+            {
+                const float w = smoothing ? widthAmount.getNextValue() : steady;
+                const float mid = (left[i] + right[i]) * 0.5f, side = (left[i] - right[i]) * 0.5f * w;
+                left[i] = mid + side;
+                right[i] = mid - side;
+            }
         }
 
         // Pan, the last stage, smoothed like the volume. At centre it does nothing.
@@ -101,6 +124,7 @@ public:
 private:
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> gain { 1.0f };
     juce::SmoothedValue<float> panPosition { 0.0f }; // linear: it runs through 0 to negative values
+    juce::SmoothedValue<float> widthAmount { 1.0f };
 };
 
 } // namespace tympanis::cymbal_output

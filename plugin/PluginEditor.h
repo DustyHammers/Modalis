@@ -116,6 +116,7 @@ public:
     void setVelocityMapOpen (bool open);
     bool velocityMapOpen() const noexcept { return velMapOpen; }
     juce::Component* velocityMapWindowForTest() const;   // tools/modalis_snapshot: drives it with the mouse
+    cymbalis::ui::VelocityMapWindow* cymbalMapWindowForTest() const { return cymbalMapWindow.get(); }   // tools/modalis_snapshot: its tabs
     // tools/modalis_snapshot: a hit lit on the open map's graphs, as if it had played ageSeconds ago
     void showVelocityMapHitForTest (int velocityIn, float played, float rpos, bool hasPosition, double ageSeconds);
 

@@ -54,7 +54,7 @@
 //                           the pages in Antique Maple
 //   cymbal-<preset>.png     the CYMBAL tab on each kit cymbal of the default kit (its preset's id); the
 //                           cymbal drawn still, without OpenGL (CymbalView::setOpenGLAllowed)
-//   cymbal-nova_ride-list.png, cymbal-azcrash-list.png, cymbal-hihat-list.png: the CYMBAL box's list open
+//   cymbal-nova_ride-list.png, cymbal-azcrash-list.png, cymbal-medium_thin_hihats_14-list.png: the CYMBAL box's list open
 //   cymbal-960.png          the CYMBAL tab at 960 x 640
 //   kit-cymbals.png, kit-cymbals-2x.png: the KIT page with its cymbals at rest (Tom 3 selected)
 //   kit-nova-{bow,edge}-{0.12,0.45}-2x.png: the 20" NOVA struck at full velocity on its bow (TIP) and
@@ -76,6 +76,7 @@
 #include "ui/FaceOn.h"
 #include "CymbalView.h" // Cymbalis's (shared/cymbal_ui)
 #include "CymbalSpec.h" // Cymbalis's (shared/cymbal)
+#include "VelocityMapWindow.h" // Cymbalis's (shared/cymbal_ui): the cymbal map window's tabs
 
 #include <algorithm>
 #include <cstdio>
@@ -345,6 +346,69 @@ int main (int argc, char** argv)
     // + ADD and SELECTED's lists (Kris, 2026-12-30): the bass drums as KICK 1 .. KICK 4 (no 18" entry), a roto-tom in
     // a snare's, rack tom's or floor tom's place, and a roto-tom's list with those back; then the Snare and Tom 1
     // replaced by roto-toms on the KIT page
+    // The Cymbalis pin at 01a805a (2026-12-30): a kit cymbal's WIDTH inside PAN, the VELOCITY MAP's tabs (a bow row's own EDGE
+    // SWELL, the hats' FOOT and SPLASH with their pedal values), the new presets on the CYMBAL tab and the KIT page; it
+    // prints the default kit's level of detail
+    if (argc > 2 && juce::String (argv[2]) == "pin")
+    {
+        const auto presetIndex = [] (const char* id) { return cymbalis::presetIndexOfId (id); };
+        const auto tabs = [&] (int k, const char* name, int count) {
+            processor.setSelectedKitCymbal (k);
+            auto c = open (Content::cymbalPage, drumOf ("tom3"));
+            c->content().refresh();
+            save (*c, dir.getChildFile (juce::String ("pin-cymbal-") + name + ".png"));
+            c->content().setCymbalMapOpen (true);
+            for (int t = 0; t < count; ++t)
+            {
+                if (auto* w = c->content().cymbalMapWindowForTest()) w->choose (t);
+                save (*c, dir.getChildFile (juce::String ("pin-cymbal-") + name + "-map-" + juce::String (t) + ".png"));
+            }
+            c->content().setCymbalMapOpen (false);
+        };
+        processor.setKitCymbalWidth (0, 1.6f);
+        tabs (0, "nova-width160", 3);
+        processor.setKitCymbalWidth (0, 1.0f);
+        tabs (8, "medium-thin-hats", 8);
+        processor.setKitCymbalPreset (0, presetIndex ("medium_turk_ride_21"));
+        tabs (0, "medium-turk-ride", 0);
+        processor.setKitCymbalPreset (8, presetIndex ("medium_turk_hihats_14"));
+        tabs (8, "medium-turk-hats", 0);
+        {
+            auto e = open (Content::kitPage, drumOf ("tom3"));
+            save2x (*e, dir.getChildFile ("pin-kit-turk-ride-turk-hats-2x.png"));
+        }
+        processor.setKitCymbalPreset (0, presetIndex ("nova_ride"));
+        processor.setKitCymbalPreset (8, presetIndex ("medium_thin_hihats_14"));
+        {
+            auto e = open (Content::kitPage, drumOf ("tom3"));
+            save2x (*e, dir.getChildFile ("pin-kit-default-2x.png"));
+        }
+        // the default kit's level of detail (docs/UI.md's table): each position's rings apart and the ring stride at
+        // 960 x 640, 1104 x 736 and 1536 x 1024, at 1x and 2x
+        namespace wire = tympanis::ui::wire;
+        for (const auto& pos : wire::cymbalPositions())
+        {
+            const int pr = processor.getKitCymbalPreset (pos.kitCymbal);
+            if (pr < 0)
+                continue;
+            wire::KitCymbalWire w (pos, pr, wire::kitCamera());
+            std::printf ("  detail %-22s rings apart %.2f, every", cymbalis::kPresets[(size_t) pr].id, w.ringGap());
+            for (const double px : { 960.0 / 1536.0, 1104.0 / 1536.0, 1.0, 2.0 * 960.0 / 1536.0, 2.0 * 1104.0 / 1536.0, 2.0 })
+            {
+                w.setDetail (px);
+                std::printf (" %d", w.ringStride());
+            }
+            std::printf (" (spokes every");
+            for (const double px : { 960.0 / 1536.0, 2.0 })
+            {
+                w.setDetail (px);
+                std::printf (" %d", w.spokeStride());
+            }
+            std::printf (")\n");
+        }
+        return 0;
+    }
+
     if (argc > 2 && juce::String (argv[2]) == "replace")
     {
         auto list = [&] (const char* name, int d, bool add) {
@@ -638,19 +702,19 @@ int main (int argc, char** argv)
             save2x (*e, dir.getChildFile ("panels-kit-stack-jingles-shaking-2x.png"));
         }
         processor.setKitCymbalPreset (0, presetIndex ("heavy_earth_ride"));
-        processor.setKitCymbalPreset (8, presetIndex ("raven_hihats_15"));
+        processor.setKitCymbalPreset (8, presetIndex ("medium_turk_hihats_14"));
         {
             auto e = open (Content::kitPage, drumOf ("tom3"));
-            save2x (*e, dir.getChildFile ("panels-kit-earth-raven-2x.png"));
+            save2x (*e, dir.getChildFile ("panels-kit-earth-turk-hats-2x.png"));
         }
         tab (0, "earth");
-        tab (8, "raven");
-        processor.setKitCymbalPreset (8, presetIndex ("thin_dark_hihats_14"));
+        tab (8, "turk-hats");
+        processor.setKitCymbalPreset (8, presetIndex ("medium_thin_hihats_14"));
         {
             auto e = open (Content::kitPage, drumOf ("tom3"));
-            save2x (*e, dir.getChildFile ("panels-kit-thin-dark-2x.png"));
+            save2x (*e, dir.getChildFile ("panels-kit-medium-thin-hats-2x.png"));
         }
-        tab (8, "thin-dark");
+        tab (8, "medium-thin-hats");
         return 0;
     }
 
