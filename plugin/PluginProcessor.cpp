@@ -466,8 +466,26 @@ int lugCountOf(const DrumInfo& d)
     // the roto-toms (Kris, 2026-12-28): one head each, their rods as drawn, the 8" 5, the 10" and 12" 6
     if (t == "roto8") return 5;
     if (t == "roto10" || t == "roto12") return 6;
+    // the derived sizes (2026-12-29): the 6" 4, the 14" and 16" 8
+    if (t == "roto6") return 4;
+    if (t == "roto14" || t == "roto16") return 8;
     return 0;
 }
+// The 14" and 16" roto-toms' pitch under Tune, semitones (Kris, 2026-12-29, by ear: tuning B, 143.6 Hz and 110.1 Hz);
+// every other drum 0
+double rotoBaseTuneSt(const DrumInfo& d)
+{
+    const auto t = typeKey(d);
+    if (t == "roto14") return -1.60;
+    if (t == "roto16") return -3.58;
+    return 0.0;
+}
+// the 10" roto-tom's model, whose head noise the other roto-toms take (configureKit)
+const int kRoto10Model = [] {
+    for (size_t i = 0; i < kEngineDrums.size(); ++i)
+        if (std::string_view(kEngineDrums[i].key) == "roto10") return (int) i;
+    return -1;
+}();
 // a drum with one head (the gong drum, the octobans, the roto-toms): its lugs on the top head only
 bool lugSingleHeadOf(const DrumInfo& d)
 {
@@ -1123,6 +1141,55 @@ void TympanisProcessor::configureKit(Kit& kk)
             || typeKey(info) == "kick1" || typeKey(info) == "kick2" || typeKey(info).substr(0, 4) == "roto")
             for (const int e : { info.engine, info.engineOff })
                 if (e >= 0) kk.drum(e).setNoiseShare(kSnareShareRho0, kSnareShareRho1, kSnareShareTau, kSnareShareRhoB);
+        // Every roto-tom's head noise like the 10"'s (Kris, 2026-12-29, by ear: "similar character to 10""): band by band,
+        // its level against the drum's own tones and its length as the 10"'s, each averaged over the head's velocity
+        // layers (so each keeps its own rise with velocity). The 10" itself as recorded; rim shots as recorded.
+        if (drumKind(info) == KitKind::roto && typeKey(info) != "roto10")
+        {
+            const DrumData& own = kitData->drums[(size_t) kk.modelOf(info.engine)];
+            const DrumData& ref = kitData->drums[(size_t) kRoto10Model];   // the 10"'s model
+            const auto& H = own.arts[(size_t) Art::Head];
+            const auto& R = ref.arts[(size_t) Art::Head];
+            const size_t nl = std::min(H.size(), R.size()), nb = nl > 0 ? std::min(H[0].noisePeak.size(), R[0].noisePeak.size()) : 0;
+            const auto tones = [](const Layer& l) {
+                double e = 0;
+                for (size_t k = 0; k < l.amp.size(); ++k) e += l.amp[k] * l.amp[k] / (2 * std::max(l.decay[k], 1e-3));
+                return e;
+            };
+            std::vector<double> g(nb, 1.0), m(nb, 1.0);
+            for (size_t b = 0; b < nb; ++b)
+            {
+                double db = 0, tOwn = 0, tRef = 0;
+                for (size_t l = 0; l < nl; ++l)
+                {
+                    const double dO = std::max(H[l].noiseDecay[b], 1e-3), dR = std::max(R[l].noiseDecay[b], 1e-3);
+                    const double eO = (H[l].noisePeak[b] * H[l].noisePeak[b] + 1e-24) / (2 * dO) / tones(H[l]);
+                    const double eR = (R[l].noisePeak[b] * R[l].noisePeak[b] + 1e-24) / (2 * dR) / tones(R[l]);
+                    db += 10 * std::log10(eR / eO) / (double) nl;
+                    tOwn += 1 / dO / (double) nl;
+                    tRef += 1 / dR / (double) nl;
+                }
+                m[b] = tRef / tOwn;
+                g[b] = std::sqrt(std::pow(10.0, db / 10) / m[b]);
+            }
+            kk.drum(info.engine).setHeadNoiseShape(g, m);
+        }
+        // a roto-tom made from another's model (Kris, 2026-12-29): the model at its own head diameter, as the 8" rack tom
+        // and the 18" bass drum (Drum::setSize: every mode's frequency and decay rate x native / played), the
+        // fundamental's group's air loading by the same rule as theirs (x 1.03 at 0.8 x the diameter), as a power of the
+        // ratio: smaller heads a little sharper, larger ones a little flatter
+        if (! info.depth && info.playIn > 0)
+        {
+            const double native = kEngineDrums[(size_t) kk.modelOf(info.engine)].sizeIn;   // its model's (info.engine: its instance)
+            const double air = std::pow(native / info.playIn, std::log(1.03) / std::log(1.25));
+            for (const int e : { info.engine, info.engineOff })
+                if (e >= 0)
+                {
+                    kk.drum(e).setSize(info.playIn);
+                    kk.drum(e).setAirLoadingPitch(air);
+                    kk.drum(e).setBaseTune(rotoBaseTuneSt(info));
+                }
+        }
         // strike position by frequency (Kris, 2026-12-29: the snares, from his recording of another snare's centre and
         // edge hits): each model with a table (wires on and off its own)
         for (const int e : { info.engine, info.engineOff })

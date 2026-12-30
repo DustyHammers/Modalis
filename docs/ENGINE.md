@@ -462,6 +462,8 @@ Three models, `TOM_950_Roto_8tom`, `TOM_951_Roto_10tom`, `TOM_952_Roto_12tom` (l
 - **No shell, wood hoops or calftone heads.** Native sizes 8", 10", 12" (`CATALOG_IN`); rods 5, 6, 6 (`ROTO_LUGS`, Lug Detune's pattern).
 - **Tune:** `Drum::setTune` clamps at +/-6 semitones (was 4) for their octave; the other drums' setting stops at +/-4, so nothing else changes. Over -6 .. +6 the head's main mode tracks within 0.6 semitone of the octave (`modalis_hosttest checks`).
 - Port check (`tools/ref_check.py`): with them, C++ vs Python -127 dB.
+- **The 6", 14" and 16"** (Kris, 2026-12-29; plugin only): the 8"'s and 12"'s models at another diameter (`Drum::setSize`, as the 8" tom and the 18" bass drum), the fundamental's group's air loading x (native / played)^(ln 1.03 / ln 1.25) (`setAirLoadingPitch`: the 1.03 at 0.8 x the diameter as a power law, a smaller head a little sharper, a larger one a little flatter). **`Drum::setBaseTune(semi)`**: a fixed pitch under Tune (the 14" -1.60, the 16" -3.58 semitones; Tune's own range clamps before it is added, so the knob keeps its -6 .. +6 around it); 0 on every other drum, bit for bit as before.
+- **`Drum::setHeadNoiseShape(gain, length)`** (Kris, 2026-12-29): a head hit's noise band j x gain[j] as loud and length[j] x as long (its decay rate / length[j]); empty (the default) as recorded. The processor gives every roto-tom but the 10" the 10"'s head noise (`configureKit`): per band, the 10"'s noise energy against its tones over the drum's own (averaged in dB over the layers), and the 10"'s mean decay rate over the drum's; gain = sqrt(energy ratio / length). Rim shots and side sticks as recorded.
 
 ## The copper snare (Kris, 2026-12-12)
 

@@ -4811,6 +4811,8 @@ const std::vector<AddEntry>& addEntries()
         { 23, "14\" COPPER SNARE", "snarecu", false },
         { 24, "15\" RACK TOM", "tom15", false },
         { 25, "24\" BASS DRUM  KICK 3", "kick3", false }, { 26, "24\" BASS DRUM  KICK 4", "kick4", false },
+        // the roto-toms made from the 8"'s and 12"'s models (Kris, 2026-12-29)
+        { 27, "6\" ROTO-TOM", "roto6", false },     { 28, "14\" ROTO-TOM", "roto14", false },    { 29, "16\" ROTO-TOM", "roto16", false },
     };
     return e;
 }
@@ -4835,6 +4837,8 @@ GroupedList::Group snareGroup() { return addGroup ("SNARE DRUM", { 2, 23, 3, 4 }
 GroupedList::Group bassGroup() { return addGroup ("BASS DRUM", { 0, 1, 25, 26 }); }
 // RACK TOM by size, the 15" (Kris, 2026-12-20) after the 14"
 GroupedList::Group rackGroup() { return addGroup ("RACK TOM", { 10, 11, 12, 13, 14, 24 }); }
+// ROTO-TOM by size: the 6", 8", 10", 12", 14" and 16" (the 6", 14" and 16" made from the 8"'s and 12"'s models, 2026-12-29)
+GroupedList::Group rotoGroup() { return addGroup ("ROTO-TOM", { 27, 20, 21, 22, 28, 29 }); }
 
 // A slot's entry (its type and Size switch), or -1.
 int entryOf (const TympanisProcessor& p, int d)
@@ -4860,7 +4864,7 @@ std::vector<GroupedList::Group> kindGroups (int entry)
     if (entry == 9) return { addGroup ("PERCUSSION", 9, 9) };
     if (entry <= 14 || entry == 24) return { rackGroup() };
     if (entry <= 19) return { addGroup ("FLOOR TOM", 15, 19) };
-    return { addGroup ("ROTO-TOM", 20, 22) };
+    return { rotoGroup() };
 }
 
 wire::KitPose toWire (const tympanis::Pose& p) { return { p.x, p.y, p.z, p.forward, p.sideways, p.turn }; }
@@ -5627,7 +5631,7 @@ public:
         // replacing a floor tom (SELECTED's list), taking its position. PERCUSSION: the octobans, the gong drum and the
         // roto-toms (Kris, 2026-12-14). The toms below the snares (Kris, 2026-12-16)
         std::vector<GroupedList::Group> c1 { bassGroup(), snareGroup(), rackGroup(),
-                                             addGroup ("FLOOR TOM", 18, 19), addGroup ("PERCUSSION", { 5, 6, 7, 8, 9, 20, 21, 22 }) };
+                                             addGroup ("FLOOR TOM", 18, 19), addGroup ("PERCUSSION", { 5, 6, 7, 8, 9, 27, 20, 21, 22, 28, 29 }) };
         for (auto& g : c1)
             g.on = ! drumsFull;
         auto c3 = cymbalListGroups (-1);

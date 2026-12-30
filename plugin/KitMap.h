@@ -172,7 +172,7 @@ inline double depthUpIn(const DrumInfo& d) { return d.depthUpOverride >= 0 ? d.d
 // model (an engine drum index): the 8" rack tom, Tom 1's 10" model at 8" (8" x 7", 4 lugs, its depth
 // down to 5"; the prototype, render Tom8_*), and the recorded 12", 13" and 14" toms in a floor tom's
 // place (Toms 2-4's models as they are; placed and drawn as the floor toms, only shallower).
-constexpr std::array<DrumInfo, 12> kExtraDrumTypes { {
+constexpr std::array<DrumInfo, 15> kExtraDrumTypes { {
     { "tom8", "Tom 8\"", 8, true, 7, true, 6, -1, nullptr, 8.0, 4, 2.0, 0.0 },
     // the 15" x 14" rack tom (Kris, 2026-12-20): its own model, one of the redone stereo toms (engine drum 24), 8 lugs
     { "tom15", "Tom 15\"", 15, true, 14, true, 24, -1, nullptr, 0.0, 8, -1, -1 },
@@ -185,9 +185,15 @@ constexpr std::array<DrumInfo, 12> kExtraDrumTypes { {
     { "floor14", "Floor Tom 14\"", 14, true, 11, true, 9, -1, nullptr, 0.0, 0, 4.0, 0.0 },
     // the roto-toms (Kris, 2026-12-11): their own models (engine drums 19-21), no shell (Size and Shell
     // Resonance left out), clear heads on a cast frame; depth: the frame as drawn, down to its lower hub
+    // the 6" from the 8"'s model, the 14" and 16" from the 12"'s (Kris, 2026-12-29: "derivative 6" roto from 8", and 14"
+    // and 16" from 12""), each played at its own diameter (Drum::setSize) with its own rods (the
+    // 6" 4 ears, the 14" 8; the 16" 8)
+    { "roto6", "Roto-Tom 6\"", 6, true, 4.9, false, 19, -1, nullptr, 6.0, 4, -1, -1 },
     { "roto8", "Roto-Tom 8\"", 8, true, 4.9, false, 19, -1 },
     { "roto10", "Roto-Tom 10\"", 10, true, 4.9, false, 20, -1 },
     { "roto12", "Roto-Tom 12\"", 12, true, 4.9, false, 21, -1 },
+    { "roto14", "Roto-Tom 14\"", 14, true, 4.9, false, 21, -1, nullptr, 14.0, 8, -1, -1 },
+    { "roto16", "Roto-Tom 16\"", 16, true, 4.9, false, 21, -1, nullptr, 16.0, 8, -1, -1 },
     // the copper snare 14" x 7" (Kris, 2026-12-12; docs/ENGINE.md, "The copper snare"): fitted to recordings at its
     // medium tuning (main mode about 211 Hz), wires on and off; Tune -4 .. +4 as every drum; 10 lugs, no Size, no wood hoops
     { "snarecu", "Copper Snare", 14, true, 7, false, 22, 23, nullptr, 0.0, 10, -1, -1 },
@@ -329,7 +335,7 @@ struct RowTrim
     const char* row;   // a kRows id, or an added type's row (<type>, <type>_rim: the roto-toms)
     double db;
 };
-constexpr std::array<RowTrim, 17> kRowTrims { {
+constexpr std::array<RowTrim, 23> kRowTrims { {
     // the redone toms' rim shots (2026-12-20, no glide above 1 kHz, Kris's choice B; worst of 32 hits at 127, both
     // channels, at or under -3 dBFS; rebuilt on the refitted heads 2026-12-21: -3.6, -5.7, -3.4, -3.5, -3.2, -4.1,
     // Tom 3 and Tom 4 trimmed from -6.0 and -6.5; the old toms' were Tom 2 -6.0, Tom 3 -8.0, Floor Tom 1 -3.5,
@@ -351,8 +357,15 @@ constexpr std::array<RowTrim, 17> kRowTrims { {
     { "roto8_rim", -4.5 },  // -2.5 until the rim shots' crack, version I (2026-12-26: -1.3 dBFS with -2.5)
     { "roto10_rim", -6.0 },
     { "roto12_rim", -7.5 }, // -5.5 until the rim shots' metal crack (2026-12-26: -1.3 dBFS with -5.5, -3.3 at 44.1 kHz with -7.5)
-    { "roto12", -2.0 },     // its head -1.3 dBFS with version D (2026-12-19: the main note one pitch), -2.8 with -1.5; in faux
-                            // stereo (2026-12-26) its louder ear -2.5 at 44.1 kHz and 48 kHz with -1.5, so -2.0
+    { "roto6", -0.5 },      // the derived sizes (2026-12-29): their models' trims; the 14" and 16" heads 1 and 1.5 dB lower
+    { "roto6_rim", -4.5 },  // with the 10"'s head noise (worst of 32 at 127, 44.1 kHz: -2.7 and -3.1 dBFS)
+    { "roto14", -3.0 },
+    { "roto14_rim", -7.5 },
+    { "roto16", -3.5 },
+    { "roto16_rim", -7.5 },
+    { "roto12", -3.0 },     // its head -1.3 dBFS with version D (2026-12-19: the main note one pitch), -2.8 with -1.5; in faux
+                            // stereo (2026-12-26) its louder ear -2.5 at 44.1 kHz and 48 kHz with -1.5, so -2.0; with the
+                            // 10"'s head noise (2026-12-29: the attack's peak 1.4 dB higher, its level the same) -3.0
     // the copper snare's rim shot (2026-12-12): at Tune +4 -1.6 dBFS (worst of 4 hits at 127; at Tune 0 and -4, and its
     // head and cross stick, under -3)
     { "snarecu_rim", -2.0 },

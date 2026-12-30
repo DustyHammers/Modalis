@@ -23,6 +23,8 @@ MODELS += [('SNRE_993_Main_on_shared', 8), ('SNRE_725_SPsnare4_shared', 8), ('SN
 MODELS += [('TOM_735_Gong22_stereo', 8)] + [('TOM_73%d_SPoctoban%d_DRY7S' % (5 + i, i), 4) for i in range(1, 5)]
 # the roto-toms (Kris, 2026-12-28; one head each): 5, 6 and 6 rods, as drawn
 MODELS += [('TOM_950_Roto_8tom', 5), ('TOM_951_Roto_10tom', 6), ('TOM_952_Roto_12tom', 6)]
+# the derived roto-tom sizes (2026-12-29): the 6" (the 8"'s model) 4 rods, the 14" and 16" (the 12"'s) 8
+MODELS += [('TOM_950_Roto_8tom', 4), ('TOM_952_Roto_12tom', 8)]
 
 
 def main():
