@@ -2594,7 +2594,7 @@ void HeadMesh::draw (const Hit* hits, int numHits, std::vector<Segment>& out, st
     // a calftone bass drum head: the mesh stops at its ring (the ring is drawn below)
     auto inRing = [&] (size_t p) { return ring && radii[p / (size_t) NT] >= kRingIn; };
     // the lugs' tint (mockup LUGTINT B): bronze where tighter, slate where looser, at the line's own light, and lit
-    // up to 1.9 times by how far off it is
+    // up to 1.45 times by how far off it is (1.9 until 2026-12-31; Kris: "half way for detune lighting")
     const bool tinted = ! tintA.empty() && tintR.size() == (size_t) NR;
     const auto tensionAt = [&] (size_t p) {
         return std::clamp ((double) tintR[p / (size_t) NT] * (double) tintA[p % (size_t) NT], -1.0, 1.0);
@@ -2610,7 +2610,7 @@ void HeadMesh::draw (const Hit* hits, int numHits, std::vector<Segment>& out, st
             {
                 const Rgb hue = d > 0 ? kLugTight : kLugSlack;
                 const auto lum = [] (Rgb c) { return 0.3 * c.r + 0.59 * c.g + 0.11 * c.b; };
-                base = (base * (1 - k) + hue * (lum (base) / lum (hue) * k)) * (1 + 0.9 * k);
+                base = (base * (1 - k) + hue * (lum (base) / lum (hue) * k)) * (1 + 0.45 * k);
             }
         }
         const double gg = 0.5 * (glow[p] + glow[q]);
