@@ -75,6 +75,7 @@ void Drum::init(const DrumData* data, const KitData* kit, bool restrikeDamp, boo
     pblk_.assign(K, 0); ptw_.assign(Scap, 0); wblk_.assign(K, 0); mag_.assign(K, 0); act_.assign(K, 0);
     gr_.assign(std::max({ K, Scap, (size_t) 64 }), 0); gi_ = gr_; hr_ = gr_; hi_ = gr_;
     scratchA_.assign(K, 0); scratchB_.assign(K, 0); scratchC_.assign(K, 0); scratchPh_.assign(K, 0);
+    xsG_.assign(K, 0); xsS0_.assign(K, 0); xsW_.assign(K, 0);
     bp_.assign(nb, BandPass {});
     bnorm_.assign(nb, 0); env_.assign(nb, 0); nd_.assign(nb, 0); bandfc_.assign(nb, 0); bmul_.assign(nb, 1);
     effEnv_.assign(nb, 0); effR_.assign(nb, 0);
@@ -1262,6 +1263,68 @@ void Drum::strike(double vel, Art art)
             eNew += amp[k] * amp[k] * cl2;
         }
     }
+    // the cross stick drives the head under it (setCrossStickHead): the head hit's tones at the strike position, each by
+    // its mode's shape there, `share` under a head hit, energy-added to the cross stick's own
+    const bool xsOn = art == Art::Side && xs_.share > 0 && d_->hasArt(Art::Head) && ! d_->shape2Grid.empty();
+    int xi = 0, xi2 = 0, xsNC = 0;
+    double xfr = 0, xsGainH = 0, xsMotion = 1;
+    ShapeNow xsShape;
+    if (xsOn)
+    {
+        const auto& HL = d_->arts[(size_t) Art::Head];
+        const int nh = (int) HL.size();
+        const double lph = (1 - vel) * (nh - 1);
+        xi = (int) std::floor(lph);
+        xi2 = std::min(xi + 1, nh - 1);
+        xfr = lph - xi;
+        xsGainH = hitGain_ * artTrim_[(size_t) Art::Head] * std::pow(10.0, -velRange_ * std::pow(1 - vel, 1.3) / 20.0) * xs_.share * hg;
+        gridRow(d_->shape2Grid, pos, xsG_);
+        gridRow(d_->shape2Grid, d_->r0, xsS0_);
+        const double cap = std::pow(10.0, xs_.capDb / 20.0);
+        for (size_t k = 0; k < K; ++k)
+            xsG_[k] = std::min(cap, std::sqrt(std::max(xsG_[k], 0.0) / std::max(xsS0_[k], 1e-9)));
+        xsShape = shapeAt(vel);   // the head hit's strike position by frequency there (setStrikeShape)
+        const Layer& HA = HL[(size_t) xi];
+        const Layer& HB = HL[(size_t) xi2];
+        // the stick pressed into the head as its shaft meets the rim: a soft contact about contactMs long
+        if (xs_.contactMs > 0 && ! contactF_.empty() && nC == 0)
+        {
+            const double v0 = kStickVmin + (kStickVmax - kStickVmin) * vel;
+            const double T = xs_.contactMs * 1e-3, Kx = kStickMass / std::pow(T / (3.218 * std::pow(v0, -0.2)), 2.5);
+            xsNC = nC = contactPulse(kStickMass, v0, Kx, 1.5, 0.3, 0, 0, 0);
+        }
+        const double f0 = xsNC > 0 ? std::max(Fmag(d_->fMain * tune_), 1e-6) : 1.0;   // the main note as loud as without it
+        double e0 = 0, e1 = 0;
+        std::fill(xsW_.begin(), xsW_.end(), 0.0);
+        for (size_t k = 0; k < K; ++k)
+        {
+            const double sc = k < d_->bankScale.size() && d_->bankScale[k] > 0 ? d_->bankScale[k] : 1.0;
+            double ah = sc * std::exp((1 - xfr) * std::log(HA.amp[k] / sc + 1e-9) + xfr * std::log(HB.amp[k] / sc + 1e-9));
+            if (ah < 1e-8 * sc) continue;
+            e0 += ah * ah;
+            ah *= xsGainH * xsG_[k];
+            const double ag = ah;   // by the shapes alone
+            if (xsShape.on) ah *= std::pow(10.0, shapeBand(xsShape.db, (1 - xfr) * HA.freq[k] + xfr * HB.freq[k]) / 20.0);
+            double phH = xfr < 0.5 ? HA.phase[k] : HB.phase[k];
+            if (xsNC > 0)   // the head's tone builds up over the contact, its upper tones less
+            {
+                const double fh = ((1 - xfr) * HA.freq[k] + xfr * HB.freq[k]) * tune_;
+                const double dh = (1 - xfr) * HA.decay[k] + xfr * HB.decay[k];
+                const C pz = modePole(fh, dh), Arec = cpol(ah, phH);
+                const C An = Arec * drive(pz) / f0;
+                oneShotMode(shared_ ? Arec * cL_[k] / f0 : Arec / f0, pz, true);
+                ah = std::abs(An);
+                phH = ah > 0 ? std::arg(An) : phH;
+            }
+            // the motion: by the shapes alone, or as driven by the contact (its tones as they ring)
+            if (xsGainH > 0) e1 += xsNC > 0 ? (ah / xsGainH) * (ah / xsGainH) : (ag / xsGainH) * (ag / xsGainH);
+            const double a0 = amp[k];
+            if (a0 < 1e-3 * ah) ph[k] = phH;
+            amp[k] = std::sqrt(a0 * a0 + ah * ah);
+            xsW_[k] = amp[k] > 0 ? (ah * ah) / (amp[k] * amp[k]) : 0.0;   // the head's share of the slot
+        }
+        xsMotion = e0 > 0 ? std::sqrt(e1 / e0) : 1.0;   // the head's motion against its hit at r0: its noise, the wires
+    }
     // strike position's level by frequency (setStrikeShape): each tone at its own (the model's) frequency
     const ShapeNow shape = art == Art::Head && ! isKick_ ? shapeAt(vel) : ShapeNow {};
     if (shape.on)
@@ -1346,6 +1409,18 @@ void Drum::strike(double vel, Art art)
             D_[k] = (1 - fr) * A.decay[k] * std::pow(offA->decay[k] / A.decay[k], hu) + fr * B.decay[k] * std::pow(offB->decay[k] / B.decay[k], hu);
         if (edgeW > 0 && F_[k] < 3.6 * d_->fMain) D_[k] *= 1 + d_->edgeAlpha * edgeW;
         if (shape.on) D_[k] *= std::exp(-shapeBand(shape.ring, F_[k]));   // setStrikeShape: its ring
+        if (xsOn && xs_.tones && xsW_[k] > 0)   // setCrossStickHead: the head's tone and ring by its share of the slot
+        {
+            const auto& HL = d_->arts[(size_t) Art::Head];
+            const Layer& HA = HL[(size_t) xi];
+            const Layer& HB = HL[(size_t) xi2];
+            const double fh = (1 - xfr) * HA.freq[k] + xfr * HB.freq[k];
+            double dh = (1 - xfr) * HA.decay[k] + xfr * HB.decay[k];
+            if (xsShape.on) dh *= std::exp(-shapeBand(xsShape.ring, fh));
+            const double w = xsW_[k];
+            F_[k] = (1 - w) * F_[k] + w * fh;
+            D_[k] = std::pow(std::max(D_[k], 1e-9), 1 - w) * std::pow(std::max(dh, 1e-9), w);
+        }
         gw_[k] = hasGw_ ? (1 - fr) * A.glideW[k] + fr * B.glideW[k] : 1.0;
         if (ranged)
         {
@@ -1460,6 +1535,25 @@ void Drum::strike(double vel, Art art)
         {
             pk *= std::pow(10.0, shapeBand(shape.db, bandfc_[j]) / 20.0);
             nd *= std::exp(-shapeBand(shape.ring, bandfc_[j]));
+        }
+        if (xsOn && gain > 0)   // setCrossStickHead: the head hit's noise band as the head moves, energy-added
+        {
+            const auto& HL = d_->arts[(size_t) Art::Head];
+            const Layer& HA = HL[(size_t) xi];
+            const Layer& HB = HL[(size_t) xi2];
+            if (j < HA.noisePeak.size() && j < HB.noisePeak.size())
+            {
+                double hp = std::exp((1 - xfr) * std::log(HA.noisePeak[j] + 1e-12) + xfr * std::log(HB.noisePeak[j] + 1e-12))
+                            * xsGainH * xsMotion * xs_.noiseTrim / gain;
+                double hd = (1 - xfr) * HA.noiseDecay[j] + xfr * HB.noiseDecay[j];
+                if (xsShape.on)
+                {
+                    hp *= std::pow(10.0, shapeBand(xsShape.db, bandfc_[j]) / 20.0);
+                    hd *= std::exp(-shapeBand(xsShape.ring, bandfc_[j]));
+                }
+                const double P1 = pk * pk, P2 = hp * hp;
+                if (P1 + P2 > 0) { nd = (P1 * nd + P2 * hd) / (P1 + P2); pk = std::sqrt(P1 + P2); }
+            }
         }
         double lL = looseL, lD = looseD;
         if (ranged && j < offA->noisePeak.size())
@@ -1690,6 +1784,7 @@ void Drum::strike(double vel, Art art)
         }
     }
     if (driven) oneShotLeft_ = std::max(oneShotLeft_, nC);
+    if (xsNC > 0) oneShotLeft_ = std::max(oneShotLeft_, xsNC);   // setCrossStickHead's contact
 }
 
 // (Drum::init) The rim shot's own partials: a slot the head never plays (at most 1/10 of the rim shot's

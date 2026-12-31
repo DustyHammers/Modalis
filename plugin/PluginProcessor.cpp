@@ -44,6 +44,9 @@ const std::vector<double> kCopperRangeT { 0.000, 0.042, 0.078, 0.110, 0.137, 0.1
 // way to the target (its long rings capped at the bake), the wires' noise split at the head's range (below 1 .. 3 kHz it gives way to
 // the target's as they loosen; the rattle above at the default's balance), each hit's level held at the default's (snareContact).
 constexpr double kSnareWireDefault = 0.15, kSnareRangeLooseDb = 7.0, kSnareRangeKept = 0.3;
+// The cross stick drives the head under it (Drum::setCrossStickHead; Kris, 2026-12-31): the head's share under a head hit
+// (D), and the copper's contact (ms) and, with its wires on, its wires' share of the head's noise (dB)
+constexpr double kCrossStickHeadDb = -2.0, kCopperCrossStickContactMs = 4.0, kCopperCrossStickWiresDb = -18.0;
 // a snare's snare-side head (Kris, 2026-12-25): Wire Tension as the wires feel it moves by this a turn of its lugs' mean
 // (tighter, toward the tight end; looser, toward the loose end): 2 turns slack moves the default 0.15 to 0.21
 constexpr double kResoWire = 0.03;
@@ -1198,6 +1201,26 @@ void TympanisProcessor::configureKit(Kit& kk)
         for (const int e : { info.engine, info.engineOff })
             if (e >= 0)
                 if (const StrikeShape* sh = strikeShapeOf(kEngineDrums[(size_t) kk.modelOf(e)].key)) kk.drum(e).setStrikeShape(sh);
+        // the cross stick drives the head under it (Kris, 2026-12-31: "The crosstalk should excite some of the drum modes
+        // underneath it a bit more and strike position should effect this"; renders XStick3 D, XStick4 E, XStick5): every
+        // snare's models, the head 2 dB under a head hit, each tone by its mode's shape where the stick lies. The copper's
+        // cross stick tones are not its head's, so its head part rings at the head's own and is driven by a 4 ms contact
+        // ("Copper sounds wrong ... sounds like the head is being hit"); with its wires on their share 18 dB down ("-18")
+        if (drumKind(info) == KitKind::snare)
+            for (const int e : { info.engine, info.engineOff })
+                if (e >= 0)
+                {
+                    const std::string key = kEngineDrums[(size_t) kk.modelOf(e)].key;
+                    Drum::CrossStickHead xs;
+                    xs.share = juce::Decibels::decibelsToGain(kCrossStickHeadDb);
+                    if (key == "snarecu" || key == "snarecu_off")
+                    {
+                        xs.tones = true;
+                        xs.contactMs = kCopperCrossStickContactMs;
+                        if (key == "snarecu") xs.noiseTrim = juce::Decibels::decibelsToGain(kCopperCrossStickWiresDb);
+                    }
+                    kk.drum(e).setCrossStickHead(xs);
+                }
         if (typeKey(info) == "snarecu")
             for (const int e : { info.engine, info.engineOff })
                 if (e >= 0)
