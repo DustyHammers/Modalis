@@ -526,7 +526,8 @@ void kitSlotChecks()
                    && p.getRowNote((int) r) == kRows[r].defaultNote;
         check(same && ! p.drumActive(15), "the default kit: today's 15 drums in slots 1-15 under their keys, the rows as kRows with their notes");
     }
-    // the 8" tom added: slot 16, key drum16, a head and a rim shot on the next free notes (65, 66), its settings
+    // the 8" tom added: slot 16, key drum16, a head and a rim shot on the next free notes (65, 67: the gong drum on 66 since
+    // 2026-12-31), its settings
     const int t8 = p.addDrum("tom8");
     {
         int head = -1, rim = -1;
@@ -536,8 +537,8 @@ void kitSlotChecks()
         const bool range = size != nullptr && std::abs(size->convertFrom0to1(0.0f) - 5.0f) < 1e-4f && std::abs(size->convertFrom0to1(1.0f) - 7.0f) < 1e-4f
                            && std::abs(size->convertFrom0to1(size->getDefaultValue()) - 7.0f) < 1e-4f;
         check(t8 == 15 && juce::String(p.drumInfo(t8).key) == "drum16" && p.drumCount() == 16 && head >= 0 && rim >= 0
-                  && p.getRowNote(head) == 65 && p.getRowNote(rim) == 66 && range && p.parameter("drum16_tune") != nullptr && p.getParameters().size() == 2,
-              "the 8\" tom added: slot 16 (drum16), its head on 65 and rim shot on 66 (free on channel 10), its own settings, Size 5 .. 7 (7\"); still 2 host parameters");
+                  && p.getRowNote(head) == 65 && p.getRowNote(rim) == 67 && range && p.parameter("drum16_tune") != nullptr && p.getParameters().size() == 2,
+              "the 8\" tom added: slot 16 (drum16), its head on 65 and rim shot on 67 (free on channel 10; the gong drum on 66), its own settings, Size 5 .. 7 (7\"); still 2 host parameters");
         const auto y8 = h.play({ { 10, 65, 110 } }, 22050, 256);
         const auto y10 = h.play({ { 10, 50, 110 } }, 22050, 256);    // Tom 1, the 10" it comes from
         check(peak(y8) > 0.01 && peak(y10) > 0.01 && y8 != y10, "the 8\" tom plays on its note, not as Tom 1 does");
@@ -5676,29 +5677,43 @@ int runRender(const std::string& seqPath, const std::string& outPath, const std:
     }
     // "add_drums": [[type, name], ...]: drums added to the kit (the kit builder's types, e.g. "roto8"), their head and
     // rim shot rows given notes from 65 up (two each; three with a side stick row, "<name>_side", e.g. the copper
-    // snare); events name them "<name>" and "<name>_rim", and params and
+    // snare), skipping a note another row has on channel 10 (the gong drum's 66); events name them "<name>" and "<name>_rim", and params and
     // automation "<name>_<setting>" (e.g. "roto8_tune")
     std::map<std::string, std::string> addedKey;   // name -> the slot's key (drum16, ...)
     if (const auto* ad = seq.find("add_drums"))
     {
         int next = 65;
+        const auto taken = [&h](int n) {
+            for (size_t r = 0; r < h.p->rows().size(); ++r)
+                if (h.p->getRowNote((int) r) == n && h.p->getDrumChannel(h.p->rows()[r].drum) == 10) return true;
+            return false;
+        };
         for (const auto& e : ad->array())
         {
             const std::string type = e.array()[0].string(), name = e.array()[1].string();
             const int d = h.p->addDrum(type);
             if (d < 0) { std::cerr << "cannot add " << type << "\n"; return 1; }
             addedKey[name] = h.p->drumInfo(d).key;
+            // its rows' notes: the next free ones from `next` (its own rows cleared first, so they don't count)
+            for (size_t r = 0; r < h.p->rows().size(); ++r)
+                if (h.p->rows()[r].drum == d) h.p->setRowNote((int) r, kNoteNone);
+            int nn[3] = { -1, -1, -1 };
+            for (int a = 0; a < 3; ++a)
+            {
+                while (taken(next)) ++next;
+                nn[a] = next++;
+            }
             bool side = false;
             for (size_t r = 0; r < h.p->rows().size(); ++r)
                 if (h.p->rows()[r].drum == d)
                 {
                     const auto art = h.p->rows()[r].art;
-                    const int nn = next + (art == tympanis::Art::Rim ? 1 : art == tympanis::Art::Side ? 2 : 0);
-                    h.p->setRowNote((int) r, nn);
-                    note[art == tympanis::Art::Rim ? name + "_rim" : art == tympanis::Art::Side ? name + "_side" : name] = nn;
+                    const int n = nn[art == tympanis::Art::Rim ? 1 : art == tympanis::Art::Side ? 2 : 0];
+                    h.p->setRowNote((int) r, n);
+                    note[art == tympanis::Art::Rim ? name + "_rim" : art == tympanis::Art::Side ? name + "_side" : name] = n;
                     side = side || art == tympanis::Art::Side;
                 }
-            next += side ? 3 : 2;
+            if (! side) next = nn[2];   // two rows: the third note stays free for the next drum
         }
     }
     const auto settingId = [&addedKey](std::string id) {

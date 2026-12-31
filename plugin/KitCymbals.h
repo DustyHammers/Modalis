@@ -81,7 +81,7 @@ constexpr bool kitCymbalHasDefaultPlace(int k) { return k >= 0 && k < kNumKitCym
 // plays; the note set its type can't play (the hats' for 1-8, the others' for 9) has none, so no
 // unused note sits on channel 10. General MIDI 44 (the pedal hi-hat) has none: Cymbalis plays FOOT
 // from the pedal CC only (a Cymbalis addition, the merge plan). Kit cymbal 10: Cymbalis's defaults.
-// No drum's default note is among these (the drums: 30-32, 35-38, 40-50, 60-64, 72-77).
+// No drum's default note is among these (the drums: 30-32, 35-38, 40-50, 60-63, 66, 72-77).
 inline int kitCymbalDefaultNote (int kitCymbal, int preset, int row) noexcept
 {
     if (kitCymbal < 0 || kitCymbal >= 9)

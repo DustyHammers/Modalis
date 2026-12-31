@@ -144,12 +144,12 @@ The right bass drum is the main one (Kris, 2026-12-15): Kick 2, on the right, pl
 | Kick 2 (right, the main one) | 36 | Tom 2 / rim shot | 48 / 73 |
 | Snare / rim shot / side stick | 38 / 40 / 37 | Tom 3 / rim shot | 47 / 74 |
 | Popcorn Snare / rim shot / side stick | 30 / 31 / 32 | Tom 4 / rim shot | 45 / 75 |
-| Gong Drum | 64 | Floor Tom 1 / rim shot | 43 / 76 |
+| Gong Drum | 66 (64 until 2026-12-31) | Floor Tom 1 / rim shot | 43 / 76 |
 | Octoban 1..4 | 60..63 | Floor Tom 2 / rim shot | 41 / 77 |
 
 The Snare's and the Popcorn Snare's rows play whichever model their Snares switch picks. Notes 24..29 (Snare 2's and Snare 3's rows) play nothing now; a saved session's notes for those rows are ignored.
 
-The default notes follow **General MIDI** (Kris, 2026-11-24, for now): GM's notes where GM has the sound (kicks 36/35, snare 38, side stick 37, toms 50/48/47/45/43/41; the Snare's rim shot on GM's electric snare, 40, as most GM-compatible drum maps). The rows GM has no sound for sit below GM's range (24..32) and on GM's bongo/conga notes (60..64: gong drum, octobans) and whistle/guiro/claves/wood-block notes (72..77: tom rim shots), away from its cymbals; a GM drum part that uses those percussion notes plays these drums. The editor sets the channels (MIDI CHANNEL box: SETTINGS for every drum, DRUM page for one) and each row's note (the DRUM page's MIDI NOTE boxes and the SETTINGS grid: drag, pick from the list, NONE, RESET DEFAULT or MIDI LEARN: the next note-on on the drum's channel goes to the row and plays it).
+The default notes follow **General MIDI** (Kris, 2026-11-24, for now): GM's notes where GM has the sound (kicks 36/35, snare 38, side stick 37, toms 50/48/47/45/43/41; the Snare's rim shot on GM's electric snare, 40, as most GM-compatible drum maps). The rows GM has no sound for sit below GM's range (24..32) and on GM's bongo/conga notes (60..63: the octobans; the gong drum on 64 until 2026-12-31, now 66, GM's low timbale, Kris: "change gong drum default midi note to 66 if it doesn't conflict with current default GM layout": no drum or kit cymbal row has it) and whistle/guiro/claves/wood-block notes (72..77: tom rim shots), away from its cymbals; a GM drum part that uses those percussion notes plays these drums. The editor sets the channels (MIDI CHANNEL box: SETTINGS for every drum, DRUM page for one) and each row's note (the DRUM page's MIDI NOTE boxes and the SETTINGS grid: drag, pick from the list, NONE, RESET DEFAULT or MIDI LEARN: the next note-on on the drum's channel goes to the row and plays it).
 
 ## Velocity map (session state, not parameters)
 

@@ -1444,8 +1444,8 @@ juce::String TympanisProcessor::freeKey() const
 }
 
 // A note no drum row and no kit cymbal row uses on `channel`: the free notes above the drums' and
-// below the kit cymbals' blocks first (65 .. 71), then below the drums (29 down to 0), then the
-// spare ones between (54, 55, 56, 58, 33, 34, 39); none (-1) when every one is taken.
+// below the kit cymbals' blocks first (65 .. 71, the gong drum's 66 aside), then below the drums (29 down
+// to 0), then the spare ones between (54, 55, 56, 58, 33, 34, 39); none (-1) when every one is taken.
 int TympanisProcessor::freeNote(int channel) const
 {
     const auto used = [&](int note) {
