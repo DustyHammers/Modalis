@@ -142,6 +142,7 @@ private:
     bool clear = false;
     double bright = 1;
     bool calf = false;  // a CALFTONE head: the mesh in kCalf (Kris, 2026-12-05)
+    bool white = false; // a snare's white coated head: the mesh in white, lit brighter (Kris, 2026-12-31)
     bool ring = false;  // a calftone bass drum head's black felt and plastic ring round its edge
     double near = 0, up = 1.5707963267948966;
     int divisions = 9;
