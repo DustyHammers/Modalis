@@ -556,13 +556,16 @@ bool KitCymbalWire::draw (const cw::Hit* hits, int numHits, double nowMs, double
     if (hat)
     {
         // the bottom cymbal hides what is behind it; the top one hides the bottom one where it is in
-        // front of it (Cymbalis: opacity 1); the clutch and rod over both
+        // front of it (Cymbalis: opacity 1); the clutch and rod over both, a layer of their own: their
+        // solids hide the top cymbal's lines behind them too, as Cymbalis's view hides both cymbals'
+        // (2026-12-30; until then they hid the bottom cymbal's only, and the top's showed through)
         out.hides.push_back (rimOutline (*lower, lowerFrame));
         out.segments = lowerLines;
         out.silhouette = rimOutline (g, frame);
         out.clears.push_back (out.silhouette);
         addLines (g, topMesh, frame, out.segments2);
         const double zb = g.restHeight (0.0) + frame.lift;
+        CymbalDrawing::Layer clutch;
         for (const auto& s : cw::hiHatHardware().solids)
         {
             std::vector<Pt> pts;
@@ -572,10 +575,11 @@ bool KitCymbalWire::draw (const cw::Hit* hits, int numHits, double nowMs, double
                 pts.push_back (P (s.r * std::cos (t), s.r * std::sin (t), s.z0, zb));
                 pts.push_back (P (s.r * std::cos (t), s.r * std::sin (t), s.z1, zb));
             }
-            out.clears.push_back (hull (std::move (pts)));
+            clutch.clears.push_back (hull (std::move (pts)));
         }
         for (const auto& l : cw::hiHatHardware().lines)
-            out.segments2.push_back ({ P (l.x0, l.y0, l.z0, zb), P (l.x1, l.y1, l.z1, zb), rgb255 (l.colour), l.width * (float) (pxPerR / g.camera.scale), false });
+            clutch.segments.push_back ({ P (l.x0, l.y0, l.z0, zb), P (l.x1, l.y1, l.z1, zb), rgb255 (l.colour), l.width * (float) (pxPerR / g.camera.scale), false });
+        out.more.push_back (std::move (clutch));
         // the outline for clicks: both cymbals
         auto both = out.silhouette;
         both.insert (both.end(), out.hides[0].begin(), out.hides[0].end());

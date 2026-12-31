@@ -140,16 +140,18 @@ target_link_libraries(CymbalisPackBake
 # Cymbalis's presets (its kPresets, shared/cymbal/SlotTable.h; modalis_hosttest checks every one
 # loads): one bake each, and a preset made of parts one bake per part (Cymbalis's partBakeFile: 20" 13"
 # 9" PRIMAL STACK's three since Cymbalis #117, the two CHIME STACKS' two each, #116; the three SPLASHES and 18" CHINA LOW, #118 and #119;
-# 15" RAVEN HIHATS, 14" THIN DARK HI HATS and 20" HEAVY EARTH RIDE, #132, #139, #136), the list Cymbalis's
-# own CMakeLists.txt packs. 15" RAVEN HIHATS is a part delta of 14" THIN DARK HI HATS' bake (#139), packed beside it. A part delta (the chime stacks' chimes: Cymbalis's plugin/dsp/PartDelta.h) is
+# 20" HEAVY EARTH RIDE, #136; 14" MEDIUM-THIN HI HATS, 14" MEDIUM TURK HI HATS and 21" MEDIUM TURK RIDE, #149, #151, #153;
+# 14" HI HATS, 15" RAVEN HIHATS and 14" THIN DARK HI HATS gone, #152), the list Cymbalis's own CMakeLists.txt packs.
+# A part delta (the chime stacks' chimes: Cymbalis's plugin/dsp/PartDelta.h) is
 # packed as it is, checked against the base bake it names, and packed again when either changes, as
 # Cymbalis does. Their packed names (nova_ride.bake.pack, ...) are files in <build>/presets, copied into each
 # plugin bundle's Contents/Resources/presets (below), a folder apart from the drums'; none may be a drum's all the same.
-set(MODALIS_CYMBAL_PRESETS nova_ride stine_flat_ride hammered_thin_ride swish raven paperthin azcrash crash18 hihat
+set(MODALIS_CYMBAL_PRESETS nova_ride stine_flat_ride hammered_thin_ride swish raven paperthin azcrash crash18
     primal_stack_china primal_stack_hats primal_stack_chime
     chime_stack_9_6_chime_9 chime_stack_9_6_chime_6 chime_stack_10_7_chime_10 chime_stack_10_7_chime_7
-    splash_10 splash_8 splash_6 china_18_low thin_dark_crash_18 raven_hihats_15 thin_dark_hihats_14
-    heavy_earth_ride)
+    splash_10 splash_8 splash_6 china_18_low thin_dark_crash_18
+    medium_thin_hihats_14 medium_turk_hihats_14
+    heavy_earth_ride medium_turk_ride_21)
 set(MODALIS_PACKED_PRESETS)
 foreach(preset ${MODALIS_CYMBAL_PRESETS})
     if(preset IN_LIST MODALIS_BAKE_KEYS)

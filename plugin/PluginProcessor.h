@@ -126,6 +126,10 @@ public:
     bool getKitCymbalChain(int k) const;
     void setKitCymbalChain(int k, bool on);                  // its preset's switch (each preset keeps its own)
     float getKitCymbalValue(int k, tympanis::CymbalValue v) const { return cymbals[(size_t) k].values[(size_t) v].load(); }
+    // A kit cymbal's WIDTH inside its PAN knob (Cymbalis #145, with the pin move to 01a805a): 0 (mono) .. 1 (as it plays,
+    // the default) .. 2, in steps of 1 %; session state, not a host parameter, saved only when not 1.
+    float getKitCymbalWidth(int k) const noexcept { return cymbals[(size_t) k].width.load(); }
+    void setKitCymbalWidth(int k, float w) noexcept { cymbals[(size_t) k].width.store(juce::jlimit(0.0f, 2.0f, (float) juce::roundToInt(w * 100.0f) / 100.0f)); }
     void setKitCymbalValue(int k, tympanis::CymbalValue v, float x);
     int getKitCymbalPedalCc(int k) const { return cymbals[(size_t) k].noteMap->pedalCc(); }
     void setKitCymbalPedalCc(int k, int cc) { cymbals[(size_t) k].noteMap->setPedalCc(cc); }
@@ -164,6 +168,22 @@ public:
     cymbalis::CymbalInstrument::StandardSwell getKitCymbalStandardSwell(int k, int preset) const noexcept
     {
         return cymbals[(size_t) k].instrument->standardSwell(preset);
+    }
+    // The hi-hats' pedal values under the VELOCITY MAP's FOOT and SPLASH curves (Cymbalis #152, with the pin move to
+    // 01a805a): 0 FOOT RE-ARM %, 1 FOOT AT SHUT ms, 2 SPLASH WINDOW ms, 3 SPLASH REOPEN %, 4 SPLASH SOFTEN dB, as
+    // cymbalis::ui::CymbalPageModel::PedalValue. Cymbalis keeps them as its preset's tuning values (CymbalTuning: hh_*); a
+    // kit cymbal keeps its own per hi-hat preset, saved with its settings where not its start value (the bundle's tuning
+    // file's, else the bake's), applied through its instrument's tuning. Message thread.
+    static constexpr int kPedalValues = 5;
+    static constexpr const char* kPedalValueKeys[kPedalValues] { "hh_foot_rearm", "hh_foot_shut_ms", "hh_splash_window_ms", "hh_splash_reopen",
+                                                                 "hh_splash_soften_db" };
+    double getKitCymbalPedalValue(int k, int preset, int v) const;
+    void setKitCymbalPedalValue(int k, int preset, int v, double x);
+    double kitCymbalPedalStart(int preset, int v) const noexcept { return pedalStart[(size_t) preset][(size_t) v]; }
+    // A bow row's tuned EDGE SWELL (each bow row its own since Cymbalis #144: BOW, slot 1, and BOW2, slot 4).
+    cymbalis::CymbalInstrument::StandardSwell getKitCymbalStandardSwell(int k, int preset, int slot) const noexcept
+    {
+        return cymbals[(size_t) k].instrument->standardSwell(preset, slot);
     }
 
     // Hits for the editor from the kit cymbals: one event per strike, the kit cymbal and what its
@@ -391,6 +411,7 @@ private:
     std::atomic<bool> throwArmed { false };
     juce::String loadError;
     std::vector<std::string> tuningApplied, tuningRefused; // the bundle's tuning files (bundleTuningApplied)
+    std::array<std::array<double, kPedalValues>, cymbalis::kNumPresets> pedalStart {}; // the hi-hats' start pedal values (getKitCymbalPedalValue)
 
     struct DrumParams
     {
@@ -466,6 +487,7 @@ private:
         std::atomic<bool> on { false };
         std::atomic<int> preset { -1 };
         std::array<std::atomic<float>, tympanis::kCymbalValues.size()> values {};
+        std::atomic<float> width { 1.0f };   // WIDTH (setKitCymbalWidth)
         // audio thread (mode is read by the test only)
         enum class Mode { idle, playing, parking };
         std::atomic<Mode> mode { Mode::idle };

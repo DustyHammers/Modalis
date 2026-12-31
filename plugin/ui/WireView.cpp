@@ -542,6 +542,8 @@ void WireView::drawLayer (size_t i, double nowMs, LayerWork& work)
             // what the top cymbal and its hardware leave of the kit behind, where they are now
             it.topKeep.assign ((size_t) b.getWidth() * (size_t) b.getHeight(), 1.0f);
             cv.occlude (layerDrawing.clears, 0.92f, it.topKeep);
+            for (const auto& l : layerDrawing.more) // the clutch and rod
+                cv.occlude (l.clears, 0.92f, it.topKeep);
         }
         drawFine ([&] (wire::Canvas& c) {
             c.draw (layerDrawing.segments, false);
@@ -1082,10 +1084,12 @@ void WireView::build (float scale)
             {
                 const auto& wr = *cymbalSlots[(size_t) it.position].wire;
                 canvas.darken (it.cymbal.hides, 0.93f);
-                if (! wr.hiHat()) // the hats' top cymbal hides with its layer (it rises)
+                if (! wr.hiHat()) // the hats' top cymbal, clutch and rod hide with their layer (they rise)
+                {
                     canvas.darken (it.cymbal.clears, 0.92f);
-                for (const auto& l : it.cymbal.more)
-                    canvas.darken (l.clears, 0.92f);
+                    for (const auto& l : it.cymbal.more)
+                        canvas.darken (l.clears, 0.92f);
+                }
                 float x0, y0, x1, y1;
                 wr.reach (x0, y0, x1, y1);
                 it.box = pixelBox (x0, y0, x1, y1, 0.0f);

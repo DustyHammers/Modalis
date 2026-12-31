@@ -93,11 +93,12 @@ struct CymbalDrawing
 {
     std::vector<std::vector<Pt>> hides;  // darkened 0.93 first: its rim's outline (the hats: the bottom cymbal's)
     std::vector<Segment> segments;       // its mesh and surface lines (the hats: the bottom cymbal's)
-    std::vector<std::vector<Pt>> clears; // darkened 0.92 after them: the hardware's solids (the hats: the top cymbal's outline too)
-    std::vector<Segment> segments2;      // after the clears: the hardware (the hats: the top cymbal, its clutch and rod)
+    std::vector<std::vector<Pt>> clears; // darkened 0.92 after them: the hardware's solids (the hats: the top cymbal's outline)
+    std::vector<Segment> segments2;      // after the clears: the hardware (the hats: the top cymbal; its clutch and rod in more)
     // A stack (PRIMAL STACK): its pieces bottom up, the china in segments, the bottom hat after the
     // clears (its outline) in segments2, then each further piece as one more layer: what it hides
-    // (darkened 0.92: its outline; last, the hardware's solids), then its lines.
+    // (darkened 0.92: its outline; last, the hardware's solids), then its lines. The hats: one more
+    // layer, the clutch and rod (their solids, then their lines), over both cymbals.
     struct Layer
     {
         std::vector<std::vector<Pt>> clears;

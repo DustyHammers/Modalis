@@ -854,6 +854,9 @@ TympanisProcessor::TympanisProcessor()
         c.noteMap = std::make_unique<cymbalis::NoteMap>(*c.instrument);
         if (tuning.any()) cymbalis::bundle_tuning::applyTo(tuning, *c.instrument);
     }
+    for (int p = 0; p < cymbalis::kNumPresets; ++p)
+        if (cymbalis::kPresets[(size_t) p].pedal)
+            for (int v = 0; v < kPedalValues; ++v) pedalStart[(size_t) p][(size_t) v] = getKitCymbalPedalValue(0, p, v);
     resetKitCymbals();
     for (auto& c : cymbals)
         if (const int k = c.preset.load(); k >= 0) c.instrument->setPreset(k); // built at prepareToPlay
@@ -1698,7 +1701,7 @@ void TympanisProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
             if (const int k = c.preset.load(); k >= 0) c.instrument->setPreset(k);
         c.instrument->prepare(sampleRate);
         c.buffer.setSize(2, (int) left.size());
-        c.output.prepare(sampleRate, c.values[(size_t) CymbalValue::volumeDb].load(), c.values[(size_t) CymbalValue::pan].load());
+        c.output.prepare(sampleRate, c.values[(size_t) CymbalValue::volumeDb].load(), c.values[(size_t) CymbalValue::pan].load(), c.width.load());
     }
     cymbalMainGains.assign(left.size(), 1.0f);
     cymbalMain.reset(sampleRate, 0.02);
@@ -2100,6 +2103,37 @@ void TympanisProcessor::setKitCymbalValue(int k, CymbalValue v, float x)
 
 // The default kit cymbals: each with its default MIDI (General MIDI on channel 10, KitCymbals.h),
 // Cymbalis's default sticks, every chain off, its five values at their defaults.
+namespace
+{
+// A hi-hat pedal value's field in Cymbalis's tuning (as Cymbalis's CymbalisPageModel::field)
+double& pedalField(cymbalis::CymbalTuning& c, int v)
+{
+    switch (v)
+    {
+        case 1: return c.hhFootShutMs;
+        case 2: return c.hhSplashWindowMs;
+        case 3: return c.hhSplashReopen;
+        case 4: return c.hhSplashSoftenDb;
+        default: return c.hhFootRearm;
+    }
+}
+} // namespace
+
+double TympanisProcessor::getKitCymbalPedalValue(int k, int preset, int v) const
+{
+    auto t = cymbals[(size_t) k].instrument->tuning(preset);
+    return pedalField(t.cymbal, v);
+}
+
+void TympanisProcessor::setKitCymbalPedalValue(int k, int preset, int v, double x)
+{
+    auto& in = *cymbals[(size_t) k].instrument;
+    auto t = in.tuning(preset);
+    if (pedalField(t.cymbal, v) == x) return;
+    pedalField(t.cymbal, v) = x;
+    in.setTuning(preset, t);
+}
+
 void TympanisProcessor::resetKitCymbals()
 {
     for (size_t k = 0; k < cymbals.size(); ++k)
@@ -2120,6 +2154,10 @@ void TympanisProcessor::resetKitCymbals()
             if (c.instrument->presetHasJingles(p))
                 for (int r = 0; r < cymbalis::jingleRingCount(p) && r < cymbalis::CymbalInstrument::kMaxJingleRings; ++r) c.instrument->setJinglesOn(p, r, false);
         for (size_t v = 0; v < kCymbalValues.size(); ++v) c.values[v].store(kCymbalValues[v].def);
+        c.width.store(1.0f);
+        for (int p = 0; p < cymbalis::kNumPresets; ++p)
+            if (cymbalis::kPresets[(size_t) p].pedal)
+                for (int v = 0; v < kPedalValues; ++v) setKitCymbalPedalValue((int) k, p, v, pedalStart[(size_t) p][(size_t) v]);
     }
     keepSelectedKitCymbal();
 }
@@ -2444,7 +2482,7 @@ void TympanisProcessor::renderCymbals(juce::AudioBuffer<float>& buffer, const ju
                 {
                     if (in.presetIndex() != chosen) in.setPreset(chosen);
                     c.waitPreset = in.playingPreset() != chosen;
-                    c.output.snap(c.values[(size_t) CymbalValue::volumeDb].load(), c.values[(size_t) CymbalValue::pan].load());
+                    c.output.snap(c.values[(size_t) CymbalValue::volumeDb].load(), c.values[(size_t) CymbalValue::pan].load(), c.width.load());
                     c.mode.store(KitCymbal::Mode::playing);
                 }
                 break;
@@ -2550,7 +2588,7 @@ void TympanisProcessor::renderKitCymbal(KitCymbal& c, const juce::MidiBuffer& mi
     bool silent = true;
     for (int i = 0; i < len && silent; ++i) silent = std::fpclassify(bl[i]) == FP_ZERO && std::fpclassify(br[i]) == FP_ZERO;
     c.silent = silent;
-    c.output.process(block, bl, br, len, value(CymbalValue::volumeDb), value(CymbalValue::pan));
+    c.output.process(block, bl, br, len, value(CymbalValue::volumeDb), value(CymbalValue::pan), c.width.load());
     if (silent) return;
     const float* g = cymbalMainGains.data();
     if (nch >= 2)
@@ -2900,7 +2938,8 @@ void TympanisProcessor::applyStateTree(const juce::ValueTree& root)
 // element per kit cymbal: its key, on, then its settings exactly as Cymbalis saves its own on its
 // session's Session element (cymbalis::session::toAttributes: preset, midiChannel, pedalCc, chokeCc when not 1, note_...,
 // stick_..., chain_<id> when on, jingles_<id>_<part> when on, velmap_<id> when not standard; the tuning aside: each preset plays its bake's), the preset left out
-// when the kit cymbal has none, then its five values under Cymbalis's parameter IDs.
+// when the kit cymbal has none, then its five values under Cymbalis's parameter IDs, its WIDTH (`width`, when not 1) and the
+// hats' pedal values where changed (<key>_<preset id>; getKitCymbalPedalValue).
 void TympanisProcessor::writeKitCymbals(juce::ValueTree& root) const
 {
     juce::ValueTree all("KitCymbals");
@@ -2917,6 +2956,12 @@ void TympanisProcessor::writeKitCymbals(juce::ValueTree& root) const
             if (a.name != "preset" || preset >= 0)
                 t.setProperty(juce::Identifier(a.name), juce::String(a.value), nullptr);
         for (size_t v = 0; v < kCymbalValues.size(); ++v) t.setProperty(kCymbalValues[v].key, c.values[v].load(), nullptr);
+        if (! juce::exactlyEqual(c.width.load(), 1.0f)) t.setProperty("width", juce::String(c.width.load(), 2), nullptr);   // WIDTH, only when not 100 % (as Cymbalis)
+        for (int p = 0; p < cymbalis::kNumPresets; ++p)   // the hats' pedal values, where not their start values: <key>_<preset id>
+            if (cymbalis::kPresets[(size_t) p].pedal)
+                for (int v = 0; v < kPedalValues; ++v)
+                    if (const double x = getKitCymbalPedalValue((int) k, p, v); x != pedalStart[(size_t) p][(size_t) v])
+                        t.setProperty(juce::Identifier(juce::String(kPedalValueKeys[v]) + "_" + cymbalis::kPresets[(size_t) p].id), x, nullptr);
         if (cymbalPoses[k].placed) t.setProperty("pose", poseText(cymbalPoses[k]), nullptr);
         if (hatPedalPoses[k].placed) t.setProperty("pedal_pose", poseText(hatPedalPoses[k]), nullptr);
         all.appendChild(t, nullptr);
@@ -2972,6 +3017,12 @@ void TympanisProcessor::readKitCymbals(const juce::ValueTree& root)
         setKitCymbalPreset((int) k, t.hasProperty("preset") ? s.preset : -1);
         for (size_t v = 0; v < kCymbalValues.size(); ++v)
             setKitCymbalValue((int) k, (CymbalValue) v, (float) t.getProperty(kCymbalValues[v].key, kCymbalValues[v].def));
+        setKitCymbalWidth((int) k, (float) (double) t.getProperty("width", 1.0));   // a session without it: 100 %
+        for (int p = 0; p < cymbalis::kNumPresets; ++p)
+            if (cymbalis::kPresets[(size_t) p].pedal)
+                for (int v = 0; v < kPedalValues; ++v)
+                    if (const auto key = juce::Identifier(juce::String(kPedalValueKeys[v]) + "_" + cymbalis::kPresets[(size_t) p].id); t.hasProperty(key))
+                        setKitCymbalPedalValue((int) k, p, v, (double) t.getProperty(key));
         c.on.store((int) t.getProperty("on", kKitCymbals[k].on ? 1 : 0) != 0);
     }
     // Only what is seen plays (Kris, 2026-12-14): a kit cymbal on with no place on the KIT page (a session or kit

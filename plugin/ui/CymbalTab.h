@@ -97,6 +97,14 @@ private:
     cymbalis::CymbalVelocityMap velocityMap() const override { return processor.getKitCymbalVelocityMap (shown, presetIndex()); }
     void setVelocityMap (const cymbalis::CymbalVelocityMap& m) override { processor.setKitCymbalVelocityMap (shown, presetIndex(), m); }
     cymbalis::CymbalInstrument::StandardSwell standardSwell() const override { return processor.getKitCymbalStandardSwell (shown, presetIndex()); }
+    cymbalis::CymbalInstrument::StandardSwell rowStandardSwell (int slot) const override { return processor.getKitCymbalStandardSwell (shown, presetIndex(), slot); }
+    bool hasPedalValues() const override { return presetIndex() >= 0 && cymbalis::kPresets[(size_t) presetIndex()].pedal; }
+    double pedalValue (PedalValue v) const override { return processor.getKitCymbalPedalValue (shown, presetIndex(), (int) v); }
+    double pedalValueBaked (PedalValue v) const override { return processor.kitCymbalPedalStart (presetIndex(), (int) v); }
+    void setPedalValue (PedalValue v, double x) override { processor.setKitCymbalPedalValue (shown, presetIndex(), (int) v, x); }
+    bool hasPanWidth() const override { return true; }
+    float panWidth() const override { return processor.getKitCymbalWidth (shown); }
+    void setPanWidth (float w) override { processor.setKitCymbalWidth (shown, w); }
 
     void showKnobValues(); // the knobs at the kit cymbal's values now
 
