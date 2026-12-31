@@ -258,7 +258,7 @@ constexpr std::array<NoteRow, 25> kRows { {
     { "tom5_rim",    "Floor Tom 1 Rim Shot",     8, Art::Rim,  76 },
     { "tom6",        "Floor Tom 2",              9, Art::Head, 41 },
     { "tom6_rim",    "Floor Tom 2 Rim Shot",     9, Art::Rim,  77 },
-    { "gong",        "Gong Drum",               10, Art::Head, 64 },
+    { "gong",        "Gong Drum",               10, Art::Head, 66 },   // 64 until 2026-12-31 (Kris: "change gong drum default midi note to 66")
     { "octo1",       "Octoban 1",               11, Art::Head, 60 },
     { "octo2",       "Octoban 2",               12, Art::Head, 61 },
     { "octo3",       "Octoban 3",               13, Art::Head, 62 },
