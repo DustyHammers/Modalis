@@ -2800,6 +2800,43 @@ void kitCymbalChecks()
     gCymbalisLayout = true;
     std::cout << "The KIT page's cymbals\n";
     {
+        // The hats: the bottom cymbal, then the top one hiding it, then the clutch and rod over both in a layer of their
+        // own, their solids hiding the top cymbal's lines too (as Cymbalis's view; until 2026-12-30 the top's showed
+        // through the clutch); closed and open, both hi-hat presets
+        namespace wire = tympanis::ui::wire;
+        bool ok = true;
+        juce::String bad;
+        for (const char* id : { "medium_thin_hihats_14", "medium_turk_hihats_14" })
+            for (const double op : { 0.0, 1.0 })
+            {
+                wire::KitCymbalWire w(wire::cymbalPositions()[0], cymbalPresetIndex(id), wire::kitCamera());
+                wire::CymbalDrawing d;
+                w.draw(nullptr, 0, 0.0, op, 0.0, d);
+                const bool layers = w.hiHat() && d.hides.size() == 1 && ! d.segments.empty() && d.clears.size() == 1 && ! d.segments2.empty()
+                                    && d.more.size() == 1 && d.more[0].clears.size() == cymbalis::ui::wire::hiHatHardware().solids.size()
+                                    && d.more[0].segments.size() == cymbalis::ui::wire::hiHatHardware().lines.size();
+                // a top cymbal line's end inside the clutch body's outline: under the clutch, not over it
+                bool under = false;
+                if (layers)
+                {
+                    const auto& body = d.more[0].clears[1];   // the clutch body (hiHatHardware's solids: felt, body, nut, rod)
+                    const auto inside = [&body](wire::Pt q) {
+                        bool in = false;
+                        for (size_t a = 0, b = body.size() - 1; a < body.size(); b = a++)
+                            if ((body[a].y > q.y) != (body[b].y > q.y)
+                                && q.x < (body[b].x - body[a].x) * (q.y - body[a].y) / (body[b].y - body[a].y) + body[a].x)
+                                in = ! in;
+                        return in;
+                    };
+                    for (const auto& sg : d.segments2)
+                        under = under || inside(sg.a) || inside(sg.b);
+                }
+                if (! layers || ! under) { ok = false; bad << " " << id << (op > 0 ? " open" : " closed"); }
+            }
+        check(ok, "the hats on the KIT page: the bottom cymbal, the top one hiding it, then the clutch and rod over both, their solids "
+                  "hiding the top cymbal's lines behind them (both hi-hat presets, closed and open)" + bad);
+    }
+    {
         namespace wire = tympanis::ui::wire;
         // 20" 13" 9" PRIMAL STACK (Cymbalis #115): its four pieces drawn bottom up, each hiding the pieces under it,
         // the hardware on its bell; each row's hit on its own piece; its size its 20" china's

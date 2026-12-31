@@ -382,6 +382,13 @@ int main (int argc, char** argv)
         {
             auto e = open (Content::kitPage, drumOf ("tom3"));
             save2x (*e, dir.getChildFile ("pin-kit-default-2x.png"));
+            // the hats half open and open (their clutch and rod over both cymbals)
+            for (const float op : { 0.5f, 1.0f })
+            {
+                e->content().kitViewForTest().setCymbalOpening (8, op);
+                e->content().kitViewForTest().renderNow (2.0f);
+                save2x (*e, dir.getChildFile (juce::String ("pin-kit-hats-") + (op < 1.0f ? "half" : "open") + "-2x.png"));
+            }
         }
         // the default kit's level of detail (docs/UI.md's table): each position's rings apart and the ring stride at
         // 960 x 640, 1104 x 736 and 1536 x 1024, at 1x and 2x
