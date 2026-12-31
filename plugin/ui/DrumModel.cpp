@@ -79,6 +79,7 @@ constexpr Rgb kBrass { 214, 170, 84 };     // the air vents' grommets
 constexpr Rgb kRubber { 96, 92, 90 };      // the throw-off lever's grip
 constexpr Rgb kChromeD { 156, 152, 150 };
 constexpr Rgb kHead { 222, 204, 178 };     // coated head, pale cream
+constexpr Rgb kHeadWhite { 250, 248, 242 }; // a snare's white coated head (Kris, 2026-12-31, mockup SNAREHEAD A)
 constexpr Rgb kLugTight { 200, 140, 72 }, kLugSlack { 92, 128, 168 };   // the lugs' tint: tighter, looser (mockup LUGTINT B)
 constexpr Rgb kHot { 255, 238, 215 };
 // the wood hoops (Kris, 2026-12-05, mockups on scratch/wood-hoops-2): the Snare's segmented maple
@@ -1921,6 +1922,9 @@ struct DrumBuilder
         h.bright = bright;
         h.calf = s.calf;
         h.ring = s.calf && s.kind == Kind::kick;
+        // the snares' heads are white coated (Kris, 2026-12-31: "Snare heads modeled at default are actually the white
+        // coated kind"; mockup SNAREHEAD A): a white mesh, lit brighter; CALFTONE keeps its own
+        h.white = s.kind == Kind::snare && ! s.calf;
         // the grid (HeadGrid.h): rings 0.72" apart, the first at 1 / divisions of the radius, the edge the last
         h.divisions = HeadGrid::divisions (rh);
         h.spokesFrom = HeadGrid::spokesFrom (h.divisions, s.kind == Kind::kick);
@@ -2585,8 +2589,8 @@ void HeadMesh::draw (const Hit* hits, int numHits, std::vector<Segment>& out, st
         ybot = std::max (ybot, p.y);
     }
     const double span = std::max (1.0f, ybot - ytop);
-    // lit from the top, a clear head dimmer
-    const double b0 = clear ? 0.14 : 0.22, b1 = clear ? 0.16 : 0.34;
+    // lit from the top, a clear head dimmer, a snare's white coated head brighter
+    const double b0 = white ? 0.30 : clear ? 0.14 : 0.22, b1 = white ? 0.46 : clear ? 0.16 : 0.34;
     // a calftone bass drum head: the mesh stops at its ring (the ring is drawn below)
     auto inRing = [&] (size_t p) { return ring && radii[p / (size_t) NT] >= kRingIn; };
     // the lugs' tint (mockup LUGTINT B): bronze where tighter, slate where looser, at the line's own light, and lit
@@ -2598,7 +2602,7 @@ void HeadMesh::draw (const Hit* hits, int numHits, std::vector<Segment>& out, st
     auto col = [&] (size_t p, size_t q, double tone) {
         const double ytl = 1 - (0.5 * (sp[p].y + sp[q].y) - ytop) / span;
         // a calftone head is opaque: lit as the coated heads, the bass drums' too
-        Rgb base = (calf ? kCalf * ((0.22 + 0.34 * ytl) * bright) : kHead * ((b0 + b1 * ytl) * bright)) * tone;
+        Rgb base = (calf ? kCalf * ((0.22 + 0.34 * ytl) * bright) : (white ? kHeadWhite : kHead) * ((b0 + b1 * ytl) * bright)) * tone;
         if (tinted)
         {
             const double d = 0.5 * (tensionAt (p) + tensionAt (q)), k = std::min (1.0, std::abs (d) * 1.15);
