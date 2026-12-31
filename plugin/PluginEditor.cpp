@@ -1981,6 +1981,15 @@ public:
         cancelEdit();
         repaint();
     }
+    // A switch's off value in its box for the drum shown (HEADS: COATED on a snare, CLEAR on a tom or bass drum); empty:
+    // the spec's
+    void setOffValue (const juce::String& v)
+    {
+        if (v == offValueNow)
+            return;
+        offValueNow = v;
+        repaint();
+    }
 
     juce::RangedAudioParameter* param() const { return findSetting (state, paramId); }
     float x1() const { return spec.format == Format::onOff ? kSliderX0 + spec.switchWidth : kSliderX1; }
@@ -2021,7 +2030,7 @@ public:
             case Format::times: return juce::String (v, 2) + " x";
             case Format::inches: return juce::String (v, 1) + " in";
             case Format::decibels: return levelText ((float) v);
-            case Format::onOff: return v > 0.5 ? spec.onValue : spec.offValue;
+            case Format::onOff: return v > 0.5 ? juce::String (spec.onValue) : (offValueNow.isNotEmpty() ? offValueNow : juce::String (spec.offValue));
             case Format::pan:
                 if (std::abs (v) < 0.005)
                     return "C";
@@ -2185,6 +2194,7 @@ private:
     std::unique_ptr<juce::TextEditor> editor;
     juce::String paramId;
     juce::String ends[2];
+    juce::String offValueNow;   // setOffValue
     int rowTop = 0;
     bool greyed = false;
 };
@@ -2207,6 +2217,7 @@ const TuneRow::Spec kSnaresSpec { "snares", true, "SNARES", TuneRow::Format::onO
 const TuneRow::Spec kKickSizeSpec { "size", true, "SIZE", TuneRow::Format::onOff, false, "22\"", "18\"", "22\"", "18\"" };
 const TuneRow::Spec kHoopsSpec { "hoops", true, "HOOPS", TuneRow::Format::onOff, false, "DIE-CAST", "WOOD", "DIE-CAST", "WOOD", 150.0f };
 // HEADS (Kris, 2026-12-05): every drum, last in its section; a bass drum's BEATER under it
+// (its left end and value as recorded per drum: COATED on the snares, CLEAR on the toms and bass drums, Kris 2026-12-31)
 const TuneRow::Spec kHeadsSpec { "heads", true, "HEADS", TuneRow::Format::onOff, false, "STANDARD", "CALFTONE", "STANDARD", "CALFTONE", 150.0f };
 const TuneRow::Spec kBeaterSpec { "beater", true, "BEATER", TuneRow::Format::onOff, false, "PLASTIC", "FELT", "PLASTIC", "FELT", 150.0f };
 // the toms' HOOPS (Kris, 2026-12-05, mockup approved): DIE-CAST / PURPLEHEART, above HEADS, wider for its word
@@ -3319,7 +3330,14 @@ void Content::layoutTuningRows()
         if (what == "snares") snaresRow->attach (paramId ("snares"), top);
         else if (what == "wire") wireRow->attach (paramId ("wire_tension"), top);
         else if (what == "hoops") (hoopsShown ? hoopsRow : tomHoopsRow)->attach (paramId ("hoops"), top);
-        else if (what == "heads") headsRow->attach (paramId ("heads"), top);
+        else if (what == "heads")
+        {
+            // the heads as recorded (Kris, 2026-12-31): COATED on the snares, CLEAR on the toms and bass drums (STANDARD
+            // before); CALFTONE the other way
+            const juce::String asRecorded = drumKind (info) == KitKind::snare ? "COATED" : "CLEAR";
+            headsRow->attach (paramId ("heads"), top, asRecorded);
+            headsRow->setOffValue (asRecorded);
+        }
         else if (what == "beater") beaterRow->attach (paramId ("beater"), top);
         else if (what == "size" && ! info.strikePos) kickSizeRow->attach (paramId ("size"), top);         // a bass drum: 22" / 18"
         else
