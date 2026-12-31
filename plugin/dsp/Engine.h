@@ -256,6 +256,22 @@ public:
         if (r_) r_->setWiresStay(on, headGain, wiresGain);
     }
     void setNoiseMix(double x) { noiseMix_ = x; if (r_) r_->setNoiseMix(x); }
+    // The cross stick drives the head under it (plugin only: the snares, Kris 2026-12-31: "The crosstalk should excite
+    // some of the drum modes underneath it a bit more and strike position should effect this"). A cross stick (Art::Side)
+    // also plays the drum's head hit at the same velocity, `share` (amplitude) under it, each of its tones by its own
+    // mode's shape where the stick lies (the Strike Position): |phi(pos)| / |phi(r0)| from the shapes grid, at most capDb
+    // louder; the centre rings the main note round, further out the overtones, at the edge little of the head. Each tone
+    // is energy-added to the cross stick's own in its slot; the head hit's noise bands (the wires, the head's own noise)
+    // likewise, as the head's motion (and x noiseTrim). tones: each such slot rings at the head's own pitch and decay by
+    // the head's share of it (the models whose cross stick tones are not the head's). contactMs > 0: the head's tones
+    // driven by the stick pressed into the head, a soft contact that long (Hertz, p 1.5), the main note as loud.
+    // share 0 (the default): off, as recorded.
+    struct CrossStickHead
+    {
+        double share = 0, capDb = 12, contactMs = 0, noiseTrim = 1;
+        bool tones = false;
+    };
+    void setCrossStickHead(const CrossStickHead& c) { xs_ = c; if (r_) r_->setCrossStickHead(c); }
     // The head's noise layer reshaped band by band (plugin only: the roto-toms given the 10"'s head noise, Kris
     // 2026-12-29): a head hit's noise band j x gain[j] as loud and length[j] x as long (its decay rate / length[j]).
     // Empty (the default): as recorded. Rim shots and side sticks as recorded.
@@ -592,6 +608,8 @@ private:
     void renderBank2(double* outL, double* outR, int n);
     bool polesDirty_ = true, magDirty_ = true;
     std::vector<double> scratchA_, scratchB_, scratchC_, scratchPh_;
+    CrossStickHead xs_;                  // setCrossStickHead
+    std::vector<double> xsG_, xsS0_, xsW_;   // a cross stick's head tones: their gains where the stick lies, the shapes at r0, the head's share of each slot
 
     // noise bands
     std::vector<BandPass> bp_;

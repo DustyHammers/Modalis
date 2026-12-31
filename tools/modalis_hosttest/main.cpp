@@ -4353,6 +4353,49 @@ int runChecks()
         }
     }
     {
+        // The cross stick drives the head under it (Kris, 2026-12-31, renders XStick3 D): the Snare's and the Popcorn
+        // Snare's main note rings round with the stick at the centre, little of it at the edge, and the Strike Position
+        // moves which of the head's tones ring (the overtones toward 0.65)
+        const auto play = [](const char* row, float pos) {
+            Host hh(44100, 256);
+            const std::string drum = std::string(row).substr(0, std::string(row).find('_'));
+            hh.set((drum + "_hit_variation").c_str(), 0.0f);
+            hh.set((drum + "_strike_pos").c_str(), pos);
+            hh.set("snare_buzz", 0.0f);
+            return hh.play({ { 100, kRows[(size_t) rowIndex(row)].defaultNote, 100 } }, 44100, 256);
+        };
+        const auto pw = [](const std::vector<float>& y, double f) {   // Goertzel, 0.05 .. 0.45 s
+            const size_t s0 = (size_t) (0.05 * 44100), n = (size_t) (0.4 * 44100);
+            const double w = 2 * juce::MathConstants<double>::pi * f / 44100, c = 2 * std::cos(w);
+            double q1 = 0, q2 = 0;
+            for (size_t i = 0; i < n && s0 + i < y.size(); ++i)
+            {
+                const double h = 0.5 - 0.5 * std::cos(2 * juce::MathConstants<double>::pi * (double) i / (double) n);
+                const double q0 = h * y[s0 + i] + c * q1 - q2;
+                q2 = q1; q1 = q0;
+            }
+            return q1 * q1 + q2 * q2 - c * q1 * q2;
+        };
+        const auto bandDb = [&](const std::vector<float>& y, double lo, double hi) {
+            double e = 1e-30;
+            for (double f = lo; f < hi; f += 2.5) e += pw(y, f);
+            return 10 * std::log10(e);
+        };
+        bool ok = true;
+        juce::String got;
+        for (const auto& [row, fMain] : { std::pair<const char*, double> { "snare1_side", 194.4 }, { "snare4_side", 265.7 } })
+        {
+            const auto c = play(row, 0.0f), m = play(row, 0.65f), e = play(row, 0.95f);
+            const double mainC = bandDb(c, 0.9 * fMain, 1.12 * fMain), mainE = bandDb(e, 0.9 * fMain, 1.12 * fMain);
+            // the overtones (1.3 .. 2.7 x the main note) against the main note: more of them at 0.65 than at the centre
+            const double overC = bandDb(c, 1.3 * fMain, 2.7 * fMain) - mainC, overM = bandDb(m, 1.3 * fMain, 2.7 * fMain) - bandDb(m, 0.9 * fMain, 1.12 * fMain);
+            ok = ok && mainC - mainE > 12 && overM - overC > 3;
+            got << " " << row << ": the main note " << juce::String(mainC - mainE, 1) << " dB over the edge's, the overtones "
+                << juce::String(overM - overC, 1) << " dB up at 0.65;";
+        }
+        check(ok, "the cross stick drives the head under it, by the Strike Position:" + got);
+    }
+    {
         // Snare Wood Hoops (Kris, 2026-11-28, render 79 D): wood changes the Snare's cross stick, at
         // about its die-cast loudness
         auto play = [](bool wood, const char* row, int vel, bool wiresOff = false) {
