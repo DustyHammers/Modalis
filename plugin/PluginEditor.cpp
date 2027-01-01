@@ -77,6 +77,8 @@ constexpr float kTabTop = 208.0f,   // 258 until 2026-11-27 (Kris: the header hi
                 kTabLeft = 36.0f, kTabGap = 30.0f, kTabSpacing = 3.3f;
 constexpr float kLogoSize = 43.2f;                  // 10 % under the mockup's 48 (Kris, 2026-11-27)
 constexpr float kLogoLeft = 36.0f, kLogoMidY = 950.0f; // left-aligned with the title and the tabs
+const juce::String kCopyright (juce::CharPointer_UTF8 ("\xc2\xa9 2027"));  // under the signature (Kris, 2026-12-31)
+constexpr float kCopyrightSize = 12.0f, kCopyrightSpacing = 1.5f, kCopyrightGap = 12.0f;
 
 // DRUM page: the note rows' tops, the note boxes.
 constexpr std::array<int, 3> kRowTop { 140, 220, 300 };
@@ -4068,48 +4070,52 @@ void Content::openNoteMenu (int b)
 }
 
 // ---------------------------------------------------------------------------------------------
-// The title and subtitle (Kris, 2026-12-08: drawn by the editor, the background carries no text).
-// Same place and look as the title tools/ui/make_background.py used to paint in (Kris,
-// 2026-11-27): everything from x 36; the title in Carlito 49.5 with 13.3 between letters, its
-// capitals' ink from y 74 (to 105), a gradient #665E53 -> #A5A299 across it; the subtitle in
-// Carlito 17.1 (the tabs' size) with 2.68 between letters and 8.92 between words, its capitals'
-// ink from y 149, each word its own colour.
+// The header (Kris, 2026-12-08: drawn by the editor, the background carries no text; 2026-12-31: Jost, a
+// title per kind of page, the subtitle faded, the two 20 higher). Everything from x 36. The title in Jost
+// Light 49.5 with 14.5 between letters, its capitals' ink from y 54 (to 86), a gradient #665E53 -> #A5A299
+// across it; the subtitle in Jost Regular 17.1 (the tabs' size) with 2.68 between letters and 8.92 between
+// words, its capitals' ink from y 129, one gradient across the line from the DHammers signature's colour
+// (palette::logoTop) into the title's silver. Until 2026-12-31: Carlito, the title's ink from y 74 with 13.3
+// between letters, the subtitle's from y 149, each word its own colour (MAPLE and BRONZE in their own).
 namespace
 {
-struct TitleWord { const char* text; juce::uint32 c0, c1; };
-
-const juce::String kTitle = "MODALIS";
-const TitleWord kSubtitle[] = {
-    { "MAPLE",    0xff4e3a28, 0xffa0743e },   // maple brown
-    { "&",        0xff5c5f5f, 0xff5c5f5f },
-    { "BRONZE",   0xff6b4a1e, 0xffc08a3e },   // bronze
-    { "MODELING", 0xff5c5f5f, 0xff5c5f5f },
-};
+struct Header { const char* title; std::vector<const char*> subtitle; };
+const std::array<Header, 3> kHeaders = { {
+    { "MODALIS",  { "MEMBRANE", "&", "BRONZE", "MODELING" } },   // KIT, SETTINGS
+    { "TYMPANIS", { "MEMBRANE", "MODELING", "ENGINE" } },        // DRUM, the tuning view
+    { "CYMBALIS", { "BRONZE", "MODELING", "ENGINE" } },          // CYMBAL
+} };
 constexpr float kTitleLeft = 36.0f;
-constexpr float kTitleSize = 49.5f, kTitleSpacing = 13.3f, kTitleInkTop = 74.0f;
+constexpr float kTitleSize = 49.5f, kTitleSpacing = 14.5f, kTitleInkTop = 54.0f;
 constexpr juce::uint32 kTitleC0 = 0xff665e53, kTitleC1 = 0xffa5a299;
-constexpr float kSubSize = 17.1f, kSubSpacing = 2.68f, kSubWordGap = 8.92f, kSubInkTop = 149.0f;
+constexpr float kSubSize = 17.1f, kSubSpacing = 2.68f, kSubWordGap = 8.92f, kSubInkTop = 129.0f;
+
+// the header for page `page` (an index into kHeaders and titleRuns)
+int headerOf (int page)
+{
+    return page == Content::cymbalPage ? 2 : (page == Content::drumPage || page == Content::tuningPage) ? 1 : 0;
+}
 } // namespace
 
 void Content::buildTitle()
 {
-    titleRuns.clear();
+    for (auto& runs : titleRuns)
+        runs.clear();
     if (assets.typeface == nullptr)
         return;
-    // the capital H's ink top, with the glyph's baseline at y 0
-    const auto capTop = [this] (float size) {
+    // the capital H's ink top in `f`, with the glyph's baseline at y 0
+    const auto capTop = [] (const juce::Font& f) {
         juce::GlyphArrangement ga;
-        ga.addLineOfText (assets.font (size), "H", 0.0f, 0.0f);
+        ga.addLineOfText (f, "H", 0.0f, 0.0f);
         juce::Path p;
         ga.createPath (p);
         return p.getBounds().getY();
     };
-    // one word from x, its capitals' ink top at inkTop, sp between letters; returns its width
-    const auto addRun = [&] (const juce::String& text, float x, float inkTop, float size, float sp,
+    // one word in `f` from x, its capitals' ink top at inkTop, sp between letters; returns its width
+    const auto addRun = [&] (std::vector<TitleRun>& runs, const juce::String& text, const juce::Font& f, float x, float inkTop, float sp,
                              juce::Colour c0, juce::Colour c1) {
-        const auto f = assets.font (size);
         TitleRun r;
-        const float y = inkTop - capTop (size);
+        const float y = inkTop - capTop (f);
         float cx = x;
         for (int i = 0; i < text.length(); ++i)
         {
@@ -4125,18 +4131,31 @@ void Content::buildTitle()
         r.c1 = c1;
         r.x0 = x;
         r.x1 = cx;
-        titleRuns.push_back (std::move (r));
+        runs.push_back (std::move (r));
         return cx - x;
     };
-    addRun (kTitle, kTitleLeft, kTitleInkTop, kTitleSize, kTitleSpacing, juce::Colour (kTitleC0), juce::Colour (kTitleC1));
-    float x = kTitleLeft;
-    for (const auto& w : kSubtitle)
-        x += addRun (w.text, x, kSubInkTop, kSubSize, kSubSpacing, juce::Colour (w.c0), juce::Colour (w.c1)) + kSubWordGap;
+    const auto titleFont = assets.titleFont (kTitleSize), subFont = assets.font (kSubSize);
+    for (size_t h = 0; h < kHeaders.size(); ++h)
+    {
+        auto& runs = titleRuns[h];
+        addRun (runs, kHeaders[h].title, titleFont, kTitleLeft, kTitleInkTop, kTitleSpacing, juce::Colour (kTitleC0), juce::Colour (kTitleC1));
+        float x = kTitleLeft;
+        for (const char* w : kHeaders[h].subtitle)
+            x += addRun (runs, w, subFont, x, kSubInkTop, kSubSpacing, {}, {}) + kSubWordGap;
+        // the subtitle's one gradient: each word its part of it
+        const juce::Colour from (palette::logoTop), to (kTitleC1);
+        const float l = runs[1].x0, r = runs.back().x1;
+        for (size_t i = 1; i < runs.size(); ++i)
+        {
+            runs[i].c0 = from.interpolatedWith (to, (runs[i].x0 - l) / (r - l));
+            runs[i].c1 = from.interpolatedWith (to, (runs[i].x1 - l) / (r - l));
+        }
+    }
 }
 
 void Content::paintTitle (juce::Graphics& g) const
 {
-    for (const auto& r : titleRuns)
+    for (const auto& r : titleRuns[(size_t) headerOf (page)])
     {
         if (r.c0 == r.c1)
             g.setColour (r.c0);
@@ -4667,6 +4686,9 @@ void Content::paintCommon (juce::Graphics& g)
         const auto b = logoPath.getBounds();
         g.setGradientFill (juce::ColourGradient::vertical (palette::logoTop, b.getY(), palette::logoBottom, b.getBottom()));
         g.fillPath (logoPath);
+        // (c) 2027 centred under the signature (Kris, 2026-12-31), its ink 12 below the signature's
+        drawAt (g, assets.font (kCopyrightSize, kCopyrightSpacing), kCopyright, b.getCentreX(), b.getBottom() + kCopyrightGap,
+                palette::secondary, Anchor::centre);
     }
 }
 

@@ -1002,6 +1002,26 @@ int main (int argc, char** argv)
     }
 
     // The copper snare's drawing (Kris, 2026-12-13): wires on and off, the plugin's sizes (copper-ui)
+    // The header (Kris, 2026-12-31): the title per kind of page, the Jost labels, (c) 2027 under the signature,
+    // on the five pages and the KIT page's edit mode, header-*.png
+    if (argc > 2 && juce::String (argv[2]) == "header")
+    {
+        auto shot = [&] (const juce::String& name, int page, int d) {
+            auto e = open (page, d);
+            save (*e, dir.getChildFile (name));
+        };
+        const int sn = drumOf ("snare1");
+        shot ("header-kit.png", Content::kitPage, sn);
+        shot ("header-drum.png", Content::drumPage, sn);
+        shot ("header-tuning.png", Content::tuningPage, sn);
+        shot ("header-settings.png", Content::settingsPage, sn);
+        shot ("header-cymbal.png", Content::cymbalPage, sn);
+        auto e = open (Content::kitPage, sn);   // the edit mode: DONE in EDIT KIT's place
+        e->content().setEditingForTest (true, false);
+        save (*e, dir.getChildFile ("header-kit-edit.png"));
+        return 0;
+    }
+
     if (argc > 2 && juce::String (argv[2]) == "copper-ui")
     {
         auto shot = [&] (const juce::String& name, int page, int d, int w) {
