@@ -4453,8 +4453,14 @@ int runChecks()
                                                                 + juce::String(hiHead, 2) + " dB) at its loudness ("
                                                                 + juce::String(lvlHead, 2) + " dB)");
             // the toms' purpleheart from its material (Kris, 2027-01-01, ladders *_RimShot_Purpleheart_NEW; Drum::setHoopMaterial):
-            // each tom's rim shot darker on top (the softer contact: 4-12 kHz against its level, 60/90/120) at about its
-            // die-cast loudness (nothing trimmed: it comes out so), and its head hits as on die-cast, bit for bit
+            // each tom's rim shot darker on top where its crack is (the softer contact: 4-12 kHz over its first 30 ms, 60/90/120)
+            // at about its die-cast loudness (nothing trimmed: it comes out so), and its head hits as on die-cast, bit for bit
+            auto attackDb = [&](const std::vector<float>& y, double lo, double hi) {
+                const double t0 = 100.0 / 44100.0, bin = 44100.0 / std::floor(0.03 * 44100);
+                double e = 0;
+                for (double f = std::ceil(lo / bin) * bin; f < hi; f += bin) e += pw(y, t0, t0 + 0.03, f);
+                return 10 * std::log10(e);
+            };
             juce::String tomLv;
             bool tomOk = true;
             for (const char* t : { "tom1", "tom2", "tom3", "tom4", "tom5", "tom6" })
@@ -4471,13 +4477,13 @@ int runChecks()
                     };
                     const auto r0 = playT(false, true), r1 = playT(true, true);
                     lv += (rms(r1) - rms(r0)) / 3;
-                    top += ((bandDb(r1, 4000, 12000) - rms(r1)) - (bandDb(r0, 4000, 12000) - rms(r0))) / 3;
+                    top += (attackDb(r1, 4000, 12000) - attackDb(r0, 4000, 12000)) / 3;
                     headSame = headSame && playT(false, false) == playT(true, false);
                 }
                 tomOk = tomOk && headSame && std::abs(lv) < 1.0 && top < -1.5;
                 tomLv << t << " " << juce::String(top, 1) << " at " << juce::String(lv, 2) << (headSame ? "" : " head differs") << "  ";
             }
-            check(tomOk, "Wood Hoops: each tom's purpleheart rim shot darker on top (4-12 kHz) at its die-cast loudness, its head as on die-cast ("
+            check(tomOk, "Wood Hoops: each tom's purpleheart rim shot darker on top (4-12 kHz, its first 30 ms) at its die-cast loudness, its head as on die-cast ("
                              + tomLv.trim() + " dB)");
         }
     }
