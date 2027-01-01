@@ -1671,14 +1671,24 @@ void WireView::build (float scale)
         // (the cymbals' line) until every drum's drawing, its hardware with it, ends 14 units above the view's bottom
         if ((hwStyle == 70 || hwStyle == 71) && ! gMockFitting)
         {
-            float maxY = -1e9f;
+            float maxY = -1e9f, minX = 1e9f, maxX = -1e9f;
             for (const auto& it : items)
                 if (it.kind != ItemKind::cymbal)
+                {
                     maxY = std::max (maxY, it.drawing.y1);
+                    minX = std::min (minX, it.drawing.x0);
+                    maxX = std::max (maxX, it.drawing.x1);
+                }
+            // (and its sides: the kit scales about x 870, the camera's centre)
             const float limit = (float) designArea.getBottom() - 14.0f, top = 232.0f;
-            if (maxY > limit)
+            const float left = (float) designArea.getX() + 14.0f, right = (float) designArea.getRight() - 14.0f, cx = 870.0f;
+            double need = 1.0;
+            if (maxY > limit) need = std::min (need, (double) (limit - top) / (maxY - top));
+            if (minX < left) need = std::min (need, (double) (cx - left) / (cx - minX));
+            if (maxX > right) need = std::min (need, (double) (right - cx) / (maxX - cx));
+            if (need < 0.999)
             {
-                const double s = wire::mockKitFitScale() * (limit - top) / (maxY - top);
+                const double s = wire::mockKitFitScale() * need;
                 wire::mockKitFit (s, top);
                 for (auto& slot : cymbalSlots)   // the cymbals made again at the new camera (they keep theirs)
                     slot.wire.reset();
