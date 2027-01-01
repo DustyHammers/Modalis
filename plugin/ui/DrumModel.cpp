@@ -2281,7 +2281,7 @@ void addSnareStand (DrumDrawing& out, const DrumSpec& snare, const Camera& cam, 
     tube (V3 { col.x, col.y, clamp0 + 0.35 }, Z, 1.55, 0.75, chrome);                     // the height clamp
     circle (V3 { col.x, col.y, clamp0 + 0.75 }, X, -1.0 * D, 0.77, dim);
     circle (V3 { col.x, col.y, clamp0 + 1.45 }, X, -1.0 * D, 0.77, dim);
-    wing (V3 { col.x, col.y, clamp0 + 1.1 } + 0.75 * X, X, Z, chrome, 0.9);              // its wing bolt, on the left
+    wing (V3 { col.x, col.y, clamp0 + 1.1 } + 0.75 * X, X, Z, kWingNut, 0.9);              // its wing bolt, on the left
     tube (V3 { col.x, col.y, clamp1 }, Z, std::max (0.5, tiltBottom - clamp1), 0.32, chrome);   // the upper tube
     (void) l2;
 
@@ -2290,7 +2290,7 @@ void addSnareStand (DrumDrawing& out, const DrumSpec& snare, const Camera& cam, 
     tube (tilt - 0.8 * face, face, 1.6, 1.4, chrome, 28);
     circle (tilt - 0.82 * face, X, Z, 1.0, dim, 24);
     circle (tilt - 0.82 * face, X, Z, 0.32, dim, 12);
-    wing (tilt + 1.4 * X, X, Z, chrome, 0.8);
+    wing (tilt + 1.4 * X, X, Z, kWingNut, 0.8);
     // the hub block above it, and the post between
     const V3 toPlayer = normalised (D - dot (D, a) * a), across = normalised (cross (a, toPlayer));   // across: the left from the front
     tube (tilt + 1.2 * Z, normalised (hubC - 0.35 * a - (tilt + 1.2 * Z)), length (hubC - 0.35 * a - (tilt + 1.2 * Z)), 0.25, chrome, 12);
@@ -2316,7 +2316,7 @@ void addSnareStand (DrumDrawing& out, const DrumSpec& snare, const Camera& cam, 
         box (r1 - 0.3 * w - 0.18 * a, 0.5 * w, 0.26 * side, 0.18 * a, rubber);              // its top, bent in
     }
     // the basket's T knob, hanging under the right arm (from the front) near the hub
-    wing (hubC - 1.6 * across - 0.3 * a, -1.0 * a, across, chrome, 0.8);
+    wing (hubC - 1.6 * across - 0.3 * a, -1.0 * a, across, kWingNut, 0.8);
 
     for (size_t i = out0; i < out.segments.size(); ++i)   // its screen bounds join the drawing's
     {
@@ -2675,13 +2675,13 @@ void addGongStand (DrumDrawing& out, const DrumSpec& gong, const Camera& cam, do
         box (S + 0.15 * side, 0.15 * side, 0.9 * q, 1.1 * Z, chrome);
         tube (S + 0.3 * side, side, postOut - gong.r - 0.3, 0.32, chrome, 14);
         box (T, 0.6 * side, 0.6 * q, 0.75 * Z, chrome);                        // the elbow block
-        tscrew (T + 0.6 * side, side, q, chrome, 0.8);                         // the tilt's T knob
+        tscrew (T + 0.6 * side, side, q, kWingNut, 0.8);                         // the tilt's T knob
         // the post: lower tube, memory lock, height clamp with its T screw, upper tube to the elbow
         const double hc = footTop + 0.45 * (T.z - 0.75 - footTop);
         tube (V3 { F.x, F.y, footTop }, Z, hc - footTop, 0.6, chrome, 16);
         tube (V3 { F.x, F.y, hc }, Z, 0.35, 0.74, dim, 14);
         tube (V3 { F.x, F.y, hc + 0.35 }, Z, 1.4, 0.78, chrome, 16);
-        tscrew (V3 { F.x, F.y, hc + 1.05 } + 0.78 * q, q, Z, chrome, 0.7);
+        tscrew (V3 { F.x, F.y, hc + 1.05 } + 0.78 * q, q, Z, kWingNut, 0.7);
         tube (V3 { F.x, F.y, hc + 1.75 }, Z, std::max (0.5, T.z - 0.75 - (hc + 1.75)), 0.42, chrome, 14);
         // the cast foot: a long low block along q, a boss round the post, a caster at each end
         box (V3 { F.x, F.y, footTop - 0.5 * castH }, 0.5 * footLen * q, 0.8 * side, 0.5 * castH * Z, dim);
@@ -2697,7 +2697,7 @@ void addGongStand (DrumDrawing& out, const DrumSpec& gong, const Camera& cam, do
         const V3 p1 = V3 { FR.x, FR.y, footTop - 0.6 } + 3.4 * e * q - 0.9 * p;
         tube (p0, normalised (p1 - p0), length (p1 - p0), 0.45, chrome, 14);
         for (const V3& c : { p0, p1 })
-            tscrew (c + 0.5 * Z, Z, q, chrome, 0.6);
+            tscrew (c + 0.5 * Z, Z, q, kWingNut, 0.6);
     }
 
     for (size_t i = out0; i < out.segments.size(); ++i)
@@ -2840,7 +2840,7 @@ void addOctobanStand (DrumDrawing& out, const std::vector<DrumSpec>& tubes, cons
     tube (Hb + clampAt * u, u, 0.35, 0.84, dim);                                         // the memory lock
     tube (Hb + (clampAt + 0.35) * u, u, 1.6, 0.82, chrome);                              // the height clamp
     const V3 across = std::abs (u.z) > 0.99 ? V3 { 1, 0, 0 } : normalised (cross (u, Z));
-    wing (Hb + (clampAt + 1.15) * u + 0.82 * across, across, u, chrome, 0.9);
+    wing (Hb + (clampAt + 1.15) * u + 0.82 * across, across, u, kWingNut, 0.9);
     tube (Hb + (clampAt + 1.95) * u, u, std::max (0.5, colLen - clampAt - 1.95), 0.52, chrome);   // the upper tube
     // the base: its collars on the column, the legs to the floor round the point under the octobans' middle
     const V3 lowC = Hb - 7.0 * u;                                                        // the low collar, 3.5" up
