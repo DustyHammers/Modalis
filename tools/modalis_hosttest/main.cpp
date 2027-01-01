@@ -4453,12 +4453,13 @@ int runChecks()
                                                                 + juce::String(hiHead, 2) + " dB) at its loudness ("
                                                                 + juce::String(lvlHead, 2) + " dB)");
             // the toms' purpleheart from its material (Kris, 2027-01-01, ladders *_RimShot_Purpleheart_NEW; Drum::setHoopMaterial):
-            // each tom's rim shot darker on top where its crack is (the softer contact: 4-12 kHz over its first 30 ms, 60/90/120)
+            // each tom's rim shot darker on top where its crack is (the softer contact: 3-12 kHz over its first 5 ms, L + R, 60/90/120;
+            // over 30 ms the head's own attack fills it since the rim shot's head part is the head hit, setTomRim)
             // at about its die-cast loudness (nothing trimmed: it comes out so), and its head hits as on die-cast, bit for bit
             auto attackDb = [&](const std::vector<float>& y, double lo, double hi) {
-                const double t0 = 100.0 / 44100.0, bin = 44100.0 / std::floor(0.03 * 44100);
+                const double t0 = 100.0 / 44100.0, bin = 25.0;   // finer than the window's bins: its spectrum as a whole
                 double e = 0;
-                for (double f = std::ceil(lo / bin) * bin; f < hi; f += bin) e += pw(y, t0, t0 + 0.03, f);
+                for (double f = std::ceil(lo / bin) * bin; f < hi; f += bin) e += pw(y, t0, t0 + 0.005, f);
                 return 10 * std::log10(e);
             };
             juce::String tomLv;
@@ -4473,11 +4474,13 @@ int runChecks()
                         Host hh(44100, 256);
                         hh.set((juce::String(t) + "_hoops").toRawUTF8(), wood ? 1.0f : 0.0f);
                         hh.set((juce::String(t) + "_hit_variation").toRawUTF8(), 0.0f);
-                        return hh.play({ { 100, kRows[(size_t) rowIndex((juce::String(t) + (rim ? "_rim" : "")).toRawUTF8())].defaultNote, v } }, 44100, 256);
+                        auto y = hh.play({ { 100, kRows[(size_t) rowIndex((juce::String(t) + (rim ? "_rim" : "")).toRawUTF8())].defaultNote, v } }, 44100, 256);
+                        for (size_t i = 0; i < y.size() && i < hh.lastRight.size(); ++i) y[i] += hh.lastRight[i];   // both channels
+                        return y;
                     };
                     const auto r0 = playT(false, true), r1 = playT(true, true);
                     lv += (rms(r1) - rms(r0)) / 3;
-                    top += (attackDb(r1, 4000, 12000) - attackDb(r0, 4000, 12000)) / 3;
+                    top += (attackDb(r1, 3000, 12000) - attackDb(r0, 3000, 12000)) / 3;
                     headSame = headSame && playT(false, false) == playT(true, false);
                 }
                 tomOk = tomOk && headSame && std::abs(lv) < 1.0 && top < -1.5;
@@ -4513,7 +4516,7 @@ int runChecks()
                 check(ok, "the toms' rim shots: the drum's tone rises with velocity as the head hit's (42/85 against 127, "
                               "rim shot less head: " + got.trim() + " dB)");
             }
-            check(tomOk, "Wood Hoops: each tom's purpleheart rim shot darker on top (4-12 kHz, its first 30 ms) at its die-cast loudness, its head as on die-cast ("
+            check(tomOk, "Wood Hoops: each tom's purpleheart rim shot darker on top (3-12 kHz, its first 5 ms) at its die-cast loudness, its head as on die-cast ("
                              + tomLv.trim() + " dB)");
         }
     }
