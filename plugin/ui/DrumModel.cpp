@@ -2723,37 +2723,42 @@ void addOctobanStand (DrumDrawing& out, const std::vector<DrumSpec>& tubes, cons
         tube (H + 0.55 * toT, toT, std::max (0.05, length (S - H) - 0.55 - 0.3), 0.18, chrome, 10);
         box (S - 0.15 * toT, 0.15 * toT, 0.45 * normalised (cross (a, toT)), 0.8 * a, chrome);
     }
-    // Kris: "Tilting would be done from the legs only the stand goes up between the octobans and is straight": the stand's
-    // column is one straight line with the octobans' axis, from the base's collar up the gap to the holder; the tripod's
-    // legs set its lean (the photos: the collar about 10.5" up, long double-braced legs curving down to rubber feet about
-    // 13" out, the braces from a low collar a few inches lower on the column)
+    // Kris: "Tilting would be done from the legs only the stand goes up between the octobans and is straight"; "The stand
+    // legs would be exactly as they are shown in the photos. The legs sit under the octobans center": the tripod as the
+    // photos (the collar about 10.5" up, long double-braced legs curving down to rubber feet about 13" out, the braces
+    // from a low collar a few inches lower), centred under the octobans' middle; the column one straight tube from its
+    // collar up between the octobans to the holder (the octobans keep their angle)
+    double dAvg = 0;
+    for (const auto& t : tubes) dAvg += 0.25 * t.d;
+    const V3 Cm = G - 0.5 * dAvg * a;                                                  // the octobans' middle
+    const V3 F0 { Cm.x, Cm.y, floorZ };
     const double collarH = 10.5;
-    const V3 Hb = G - ((G.z - floorZ - collarH) / std::max (a.z, 0.2)) * a;       // the collar, on the axis line
-    const double colLen = length (H - 1.3 * a - Hb);
+    const V3 Hb = F0 + V3 { 0, 0, collarH };                                           // the base's top collar
+    const V3 Hl = H - 1.3 * a;                                                         // the holder's lower end
+    const V3 u = normalised (Hl - Hb);                                                 // the column, straight
+    const double colLen = length (Hl - Hb);
     const double clampAt = std::max (2.5, 0.42 * colLen);
-    tube (Hb, a, clampAt, 0.7, chrome);                                                  // the lower tube
-    tube (Hb + clampAt * a, a, 0.35, 0.84, dim);                                         // the memory lock
-    tube (Hb + (clampAt + 0.35) * a, a, 1.6, 0.82, chrome);                              // the height clamp
-    const V3 across = std::abs (a.z) > 0.99 ? V3 { 1, 0, 0 } : normalised (cross (a, Z));
-    const V3 face = normalised (cross (across, a));
-    wing (Hb + (clampAt + 1.15) * a + 0.82 * across, across, a, chrome, 0.9);
-    tube (Hb + (clampAt + 1.95) * a, a, std::max (0.5, colLen - clampAt - 1.95), 0.52, chrome);   // the upper tube, into the gap
-    // the base: its collars on the column, the legs to the floor round the point under the collar
-    const V3 lowC = Hb - 4.0 * a;                                                        // the low collar
-    tube (Hb - 1.3 * a, a, 1.3, 0.82, chrome);                                           // the top collar
-    tube (lowC - 0.5 * a, a, 1.0, 0.74, chrome);
-    tube (lowC + 0.5 * a, a, 4.0 - 1.3 - 0.5, 0.62, chrome);                             // the tube between them
-    const V3 F0 { Hb.x, Hb.y, floorZ };
+    tube (Hb, u, clampAt, 0.7, chrome);                                                  // the lower tube
+    tube (Hb + clampAt * u, u, 0.35, 0.84, dim);                                         // the memory lock
+    tube (Hb + (clampAt + 0.35) * u, u, 1.6, 0.82, chrome);                              // the height clamp
+    const V3 across = std::abs (u.z) > 0.99 ? V3 { 1, 0, 0 } : normalised (cross (u, Z));
+    wing (Hb + (clampAt + 1.15) * u + 0.82 * across, across, u, chrome, 0.9);
+    tube (Hb + (clampAt + 1.95) * u, u, std::max (0.5, colLen - clampAt - 1.95), 0.52, chrome);   // the upper tube
+    // the base: its collars on the column, the legs to the floor round the point under the octobans' middle
+    const V3 lowC = Hb - 7.0 * u;                                                        // the low collar, 3.5" up
+    tube (Hb - 1.3 * u, u, 1.3, 0.82, chrome);                                           // the top collar
+    tube (lowC - 0.5 * u, u, 1.0, 0.74, chrome);
+    tube (lowC + 0.5 * u, u, 7.0 - 1.3 - 0.5, 0.62, chrome);                             // the tube between them
     const double spread = 13.0, footZ = floorZ + 0.9;
-    const V3 hx = normalised (V3 { a.x, a.y, 0 } * -1.0 + V3 { 1e-9, 0, 0 });            // away from the octobans' lean, level
+    const V3 hx = normalised (V3 { -a.x, -a.y, 0 } + V3 { 1e-9, 0, 0 });                 // one leg away from the octobans' lean
     const V3 hy = normalised (cross (Z, hx));
     for (const double deg : { 0.0, 120.0, 240.0 })
     {
         const double t = deg * kPi / 180.0;
         const V3 dir = std::cos (t) * hx + std::sin (t) * hy;                            // level, from under the collar
         const V3 side = normalised (cross (Z, dir));
-        const V3 dirC = normalised (dir - dot (dir, a) * a);                             // across the column toward it
-        const V3 up0 = Hb - 0.7 * a + 0.82 * dirC;
+        const V3 dirC = normalised (dir - dot (dir, u) * u);                             // across the column toward it
+        const V3 up0 = Hb - 0.7 * u + 0.82 * dirC;
         const V3 bend = F0 + V3 { 0, 0, 3.2 } + (0.82 * spread) * dir;                   // the leg curves down here
         const V3 foot = F0 + V3 { 0, 0, footZ - floorZ } + spread * dir;
         const V3 mid = up0 + 0.5 * (bend - up0);
@@ -2774,7 +2779,6 @@ void addOctobanStand (DrumDrawing& out, const std::vector<DrumSpec>& tubes, cons
             seg (f1 + sd * 0.72 * side, t1 + sd * 0.55 * side, rubber);
         }
     }
-    (void) face;
 
     for (size_t i = out0; i < out.segments.size(); ++i)
     {
