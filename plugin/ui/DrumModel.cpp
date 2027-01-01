@@ -79,6 +79,7 @@ constexpr Rgb kChrome { 220, 216, 214 };   // hoops, lugs, claws
 constexpr Rgb kBrass { 214, 170, 84 };     // the air vents' grommets
 constexpr Rgb kRubber { 96, 92, 90 };      // the throw-off lever's grip
 constexpr Rgb kChromeD { 156, 152, 150 };
+constexpr Rgb kWingNut { 108, 106, 104 };   // the hardware's wing nuts: dark grey against the chrome (Kris, 2027-01-01)
 constexpr Rgb kHead { 222, 204, 178 };     // coated head, pale cream
 constexpr Rgb kHeadWhite { 250, 248, 242 }; // a snare's white coated head (Kris, 2026-12-31, mockup SNAREHEAD A)
 constexpr Rgb kLugTight { 200, 140, 72 }, kLugSlack { 92, 128, 168 };   // the lugs' tint: tighter, looser (mockup LUGTINT B)
@@ -2329,10 +2330,10 @@ void addSnareStand (DrumDrawing& out, const DrumSpec& snare, const Camera& cam, 
 
 void addFloorTomLegs (DrumDrawing& out, const DrumSpec& tom, const Camera& cam, double floorZ, V3 towardSnare, std::vector<std::pair<V3, V3>>* world)
 {
-    // MOCKUP (Kris, 2027-01-01, his photo of a floor tom): three legs, one toward the snare. Each leg a rod through a
-    // bracket on the shell (low on the shell, a chrome block standing off it with its bolt out to the side and a memory
-    // lock under it), straight down along the shell's axis past the bottom hoop, bent out away from the drum, then
-    // straight again into a tapered rubber foot. The rods are one length: on the angled floor tom each reaches the
+    // MOCKUP (Kris, 2027-01-01, his photos of a floor tom, its leg bracket and its legs): three legs, one toward the
+    // snare. Each leg a plain rod through the middle of a bracket low on the shell (a cast base, a two-piece clamp on
+    // it, a wing bolt out from the shell), straight down along the shell's axis past the bottom hoop, bent out away
+    // from the drum, then straight again into a ribbed rubber foot. The rods are one length: on the angled floor tom each reaches the
     // floor at its own extension, the one nearest the snare pulled highest up through its bracket (the drum leans to
     // the snare), its top standing up past the bracket.
     V3 a, u, v;
@@ -2344,13 +2345,18 @@ void addFloorTomLegs (DrumDrawing& out, const DrumSpec& tom, const Camera& cam, 
     const V3 Bd = cam.drawn (B);
     auto hidden = [&] (V3 p) {
         const V3 q = cam.drawn (p), toEye = normalised (cam.pos - q);
+        // a point within the hoops' margin of the shell (the brackets on it) is hidden only by the shell itself: the
+        // margin would hide the brackets' own sides
+        const V3 x0 = q - Bd;
+        const double h0 = dot (x0, a);
+        const double R = length (x0 - h0 * a) < bodyR ? tom.r * cam.scale : bodyR;
         for (int i = 1; i < 240; ++i)
         {
             const V3 x = q + (0.25 * i) * toEye - Bd;
             const double h = dot (x, a);
             if (h < 0.05 || h > bodyH)
                 continue;
-            if (length (x - h * a) < bodyR)
+            if (length (x - h * a) < R)
                 return true;
         }
         return false;
@@ -2415,16 +2421,17 @@ void addFloorTomLegs (DrumDrawing& out, const DrumSpec& tom, const Camera& cam, 
     };
     const Rgb chrome = kChrome, dim = kChromeD, rubber = kRubber * 0.85;
 
-    // the photo (a 16 x 16"): the brackets just above the bottom lugs (0.7 of the depth down); the leg 1.35" off
-    // the shell; straight down to low under the drum, then bent out 2.5" over 4.8", then 0.5" straight into a 1.1"
-    // foot (10.5 mm rods)
-    const double bracketDown = std::min (0.7 * tom.d, tom.d - 4.8), off = 1.35, rodR = 0.21;   // Kris: lower, just over the bottom lugs
-    const double bendOut = 2.5, bendDown = 4.8, toeLen = 0.5, footLen = 1.1;   // Kris: the curve low, out farther from the shell
+    // the photo (a 16 x 16"): the brackets just above the bottom lugs (0.7 of the depth down); the leg through the
+    // bracket's middle. The legs (Kris's photo of three, 2027-01-01, measured on it, 10.5 mm rods): 13.3" straight
+    // from the tip to the bend, then out 47 degrees for 3.9" (2.85" out, 2.66" down), back parallel for 0.75" into a
+    // ribbed rubber foot 1.8" long, 1" across at the top and 1.75" at the floor. One length: each leg reaches the
+    // floor at its own extension, the rest standing up out of the bracket's top
+    const double bracketDown = std::min (0.7 * tom.d, tom.d - 4.8), off = 0.7, rodR = 0.21;   // Kris: lower, just over the bottom lugs; the leg through the bracket's middle
+    const double upLen = 13.3, bendOut = 2.85, bendDown = 2.66, toeLen = 0.75, footLen = 1.8, footR0 = 0.5, footR1 = 0.875;
     const V3 snareDir = normalised (towardSnare - dot (towardSnare, a) * a);
     const V3 side0 = normalised (cross (a, snareDir));
     struct Leg { V3 n, P; double L; };
     Leg legs[3];
-    double Lmax = 0;
     for (int k = 0; k < 3; ++k)
     {
         const double t = 2 * kPi * k / 3;   // leg 0 toward the snare
@@ -2433,39 +2440,125 @@ void addFloorTomLegs (DrumDrawing& out, const DrumSpec& tom, const Camera& cam, 
         // its foot's bottom on the floor: P - L a + bendOut n - (bendDown + toeLen + footLen) a, at floorZ
         const double L = (P.z + bendOut * n.z - floorZ) / std::max (a.z, 0.2) - (bendDown + toeLen + footLen);
         legs[k] = { n, P, L };
-        Lmax = std::max (Lmax, L);
     }
-    const double bracketH = 2.6;
+    const double bracketH = 1.8;
     for (const auto& lg : legs)
     {
         const V3 n = lg.n, P = lg.P, sd = normalised (cross (a, n));
-        // the bracket: a plate on the shell, a block out to the leg's bore round it, its bolt out to the side
+        // the bracket (Kris's photos, 2027-01-01, a cast leg bracket; no gasket; "the rectangle shape is wider at the top and
+        // overall the bracket is shorter and segmented into two pieces"; "the legs go through the center of these
+        // brackets"): a cast base on the shell, wider at its upper end; on it the clamp in two pieces, split across; the
+        // leg's bore through the middle, between the base and the clamp, along the shell's axis (the V in the base under
+        // it); a wing bolt standing out from the shell, in its own colour (Kris: the wing nuts contrasted, not a mess); a
+        // small catch on the lower piece
         const V3 onShell = tom.C - bracketDown * a + tom.r * n;
-        box (onShell + 0.12 * n, 0.12 * n, 0.75 * sd, 1.6 * a, chrome);                 // the plate
-        box (onShell + 0.62 * n, 0.5 * n, 0.55 * sd, 1.2 * a, chrome);                  // the block
-        tube (P - 0.5 * bracketH * a, a, bracketH, 0.5, chrome, 16);                    // round the leg
-        tube (P + 0.5 * sd, sd, 0.55, 0.1, chrome, 8);                                  // the bolt
-        box (P + 1.1 * sd, 0.1 * n, 0.38 * a, 0.12 * sd, chrome);                       // its T
-        tube (P - (0.5 * bracketH + 0.45) * a, a, 0.35, 0.4, dim, 14);                   // the memory lock
-        // the rod: one length, its top past the bracket by how far it is pulled up (the longest flush with the top)
-        const V3 top = P + (0.5 * bracketH + (Lmax - lg.L)) * a;
+        const double halfL = 0.5 * bracketH, wBot = 1.4, wTop = 1.8;
+        auto width = [&] (double t) { return wBot + (wTop - wBot) * (t + halfL) / (2 * halfL); };
+        // one ring of a piece, from a0 to a1 along the axis, at height h out from the shell, its outline inset by in (its
+        // ends inset only where they are the bracket's ends, not the split), its corners rounded (radius rc)
+        auto ring = [&] (double a0, double a1, double h, double in, double rc) {
+            const double t0 = a0 + (a0 <= -halfL + 1e-9 ? in : 0.0), t1 = a1 - (a1 >= halfL - 1e-9 ? in : 0.0);
+            const V3 c[4] = { onShell + h * n + t0 * a - (0.5 * width (t0) - in) * sd, onShell + h * n + t1 * a - (0.5 * width (t1) - in) * sd,
+                              onShell + h * n + t1 * a + (0.5 * width (t1) - in) * sd, onShell + h * n + t0 * a + (0.5 * width (t0) - in) * sd };
+            std::vector<V3> pts;
+            for (int q = 0; q < 4; ++q)
+            {
+                const V3 pv = c[(q + 3) % 4], cq = c[q], nx = c[(q + 1) % 4];
+                const V3 pin = cq + rc * normalised (pv - cq), pout = cq + rc * normalised (nx - cq);
+                for (int m = 0; m <= 4; ++m)
+                {
+                    const double u = m / 4.0;
+                    pts.push_back ((1 - u) * (1 - u) * pin + 2 * u * (1 - u) * cq + u * u * pout);
+                }
+            }
+            return pts;   // 20 points, each corner's middle at 2, 7, 12, 17
+        };
+        // a tier: straight sides from (h0, in0) to (h1, in1); with round set, its top edge filleted over the last rf
+        auto tier = [&] (double a0, double a1, double h0, double h1, double in0, double in1, double rc, Rgb c, double rf = 0) {
+            std::vector<std::vector<V3>> rings;
+            rings.push_back (ring (a0, a1, h0, in0, rc));
+            rings.push_back (ring (a0, a1, h1 - rf, in1, rc));
+            for (int m = 1; m <= 3 && rf > 0; ++m)
+            {
+                const double th = 0.5 * kPi * m / 3;
+                rings.push_back (ring (a0, a1, h1 - rf + rf * std::sin (th), in1 + rf * (1 - std::cos (th)), std::max (0.05, rc - rf * (1 - std::cos (th)))));
+            }
+            for (size_t r = 0; r < rings.size(); ++r)
+                path (rings[r], c * (r == 0 ? 0.8f : (r + 1 == rings.size() ? 1.0f : 0.9f)), 1, true);
+            for (const int q : { 2, 7, 12, 17 })
+            {
+                std::vector<V3> ln;
+                for (const auto& rg : rings)
+                    ln.push_back (rg[(size_t) q]);
+                path (ln, c * 0.85);
+            }
+        };
+        const double seam = off, split = halfL - 1.0, gap = 0.06;           // the clamp's upper piece 1" long
+        tier (-halfL, halfL, 0.0, 0.2, 0.0, 0.05, 0.16, chrome, 0.04);       // the base's flange
+        tier (-halfL, halfL, 0.2, seam, 0.1, 0.16, 0.12, chrome, 0.05);      // the base
+        for (const auto& pc : { std::pair<double, double> { split + 0.5 * gap, halfL }, { -halfL, split - 0.5 * gap } })
+            tier (pc.first, pc.second, seam, seam + 0.55, 0.16, 0.2, 0.1, chrome, 0.1);   // the clamp, its top rounded
+        for (const double e : { -1.0, 1.0 })
+        {
+            // the bore at each end, round the leg, and the V in the base under it
+            const V3 bc = P + (halfL * e) * a;
+            circle (bc, sd, n, 0.3, dim, 14);
+            path ({ bc - 0.3 * n - 0.22 * sd, bc - 0.5 * n, bc - 0.3 * n + 0.22 * sd }, dim);
+        }
+        {
+            // the wing bolt, out from the shell, on the upper piece: its stem, then the wing (flat along the bore)
+            const V3 b0 = onShell + (seam + 0.55) * n + (split + 0.42) * a + 0.12 * sd;
+            const Rgb wing = kWingNut;
+            tube (b0, n, 0.36, 0.15, wing, 10);
+            const V3 w0 = b0 + 0.36 * n;
+            for (const double t : { -0.06, 0.06 })
+                path ({ w0 - 0.14 * a + t * sd, w0 - 0.46 * a + 0.2 * n + t * sd, w0 - 0.42 * a + 0.4 * n + t * sd,
+                        w0 - 0.1 * a + 0.3 * n + t * sd, w0 + 0.1 * a + 0.3 * n + t * sd, w0 + 0.42 * a + 0.4 * n + t * sd,
+                        w0 + 0.46 * a + 0.2 * n + t * sd, w0 + 0.14 * a + t * sd }, wing, 1, true);
+            circle (w0 + 0.14 * n, a, sd, 0.13, wing * 0.8, 10);
+        }
+        box (onShell + (seam + 0.62) * n + (-halfL + 0.3) * a + 0.36 * sd, 0.07 * a, 0.07 * sd, 0.1 * n, chrome);   // the catch
+        // the rod: one length, its top past the bracket by what the leg has left over (never below the bracket's top)
+        const V3 top = P + std::max (0.5 * bracketH + 0.3, upLen - lg.L) * a;
         const V3 k1 = P - lg.L * a;                                                      // the bend
         const V3 k2 = k1 + bendOut * n - bendDown * a;
         const V3 toe = k2 - toeLen * a;
-        // the bends rounded: into the slope over its first tenth, back to straight over its last
-        const V3 sl = k2 - k1;
-        rod ({ top, k1 + 0.35 * a, k1 - 0.12 * a + 0.03 * bendOut * n, k1 + 0.12 * sl, k1 + 0.88 * sl, k2 + 0.12 * a - 0.03 * bendOut * n, k2 - 0.3 * a, toe },
-             rodR, chrome);
-        circle (top, perp (a), cross (a, perp (a)), rodR, chrome, 10);                  // its end
-        // the tapered rubber foot
+        // the bends rounded (0.45" each way)
+        std::vector<V3> pts { top };
+        for (const auto& kc : { std::array<V3, 3> { top, k1, k2 }, std::array<V3, 3> { k1, k2, toe } })
+        {
+            const V3 din = normalised (kc[1] - kc[0]), dout = normalised (kc[2] - kc[1]);
+            const V3 p0 = kc[1] - 0.45 * din, p2 = kc[1] + 0.45 * dout;
+            for (int m = 0; m <= 4; ++m)
+            {
+                const double u = m / 4.0;
+                pts.push_back ((1 - u) * (1 - u) * p0 + 2 * u * (1 - u) * kc[1] + u * u * p2);
+            }
+        }
+        pts.push_back (toe);
+        rod (pts, rodR, chrome);
+        {
+            // its end: a short taper to the tip
+            const V3 e1 = perp (a), e2 = cross (a, e1);
+            circle (top, e1, e2, rodR, chrome, 10);
+            for (int q = 0; q < 4; ++q)
+            {
+                const double t = 2 * kPi * (q + 0.5) / 4;
+                seg (top + rodR * (std::cos (t) * e1 + std::sin (t) * e2), top + 0.35 * a, chrome * 0.85);
+            }
+        }
+        // the ribbed rubber foot, flaring to the floor
         const V3 e1 = perp (a), e2 = cross (a, e1);
-        circle (toe, e1, e2, 0.32, rubber, 14);
-        circle (toe - footLen * a, e1, e2, 0.48, rubber, 14);
+        const auto footR = [&] (double f) { return footR0 + (footR1 - footR0) * f; };   // f: 0 at its top, 1 at the floor
+        circle (toe, e1, e2, footR0, rubber, 14);
+        circle (toe - footLen * a, e1, e2, footR1, rubber, 16);
+        for (const double f : { 0.45, 0.6, 0.75, 0.9 })   // the ribs, on its lower half
+            circle (toe - f * footLen * a, e1, e2, footR (f) + 0.04, rubber * 0.85, 14);
         for (int q = 0; q < 4; ++q)
         {
             const double t = 2 * kPi * (q + 0.5) / 4;
             const V3 e = std::cos (t) * e1 + std::sin (t) * e2;
-            seg (toe + 0.32 * e, toe - footLen * a + 0.48 * e, rubber);
+            seg (toe + footR0 * e, toe - footLen * a + footR1 * e, rubber);
         }
     }
 
@@ -2494,13 +2587,18 @@ void addGongStand (DrumDrawing& out, const DrumSpec& gong, const Camera& cam, do
     const V3 Bd = cam.drawn (B);
     auto hidden = [&] (V3 p) {
         const V3 q = cam.drawn (p), toEye = normalised (cam.pos - q);
+        // a point within the hoops' margin of the shell (the brackets on it) is hidden only by the shell itself: the
+        // margin would hide the brackets' own sides
+        const V3 x0 = q - Bd;
+        const double h0 = dot (x0, a);
+        const double R = length (x0 - h0 * a) < bodyR ? gong.r * cam.scale : bodyR;
         for (int i = 1; i < 240; ++i)
         {
             const V3 x = q + (0.25 * i) * toEye - Bd;
             const double h = dot (x, a);
             if (h < 0.05 || h > bodyH)
                 continue;
-            if (length (x - h * a) < bodyR)
+            if (length (x - h * a) < R)
                 return true;
         }
         return false;

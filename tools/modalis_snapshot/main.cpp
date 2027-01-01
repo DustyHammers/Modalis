@@ -1170,6 +1170,48 @@ int main (int argc, char** argv)
                         const auto cl = [] (float v) { return (juce::uint8) std::min (255.0f, std::max (14.0f, v)); };
                         img.setPixelAt (x, y, juce::Colour (cl (q[0]), cl (q[1]), cl (q[2])));
                     }
+                if (photo)
+                {
+                    // MOCKUP: a close-up of the bracket on the right (seen from the front and a little to its side)
+                    const auto ax = wire::normalised (spec.axis);
+                    const double bd = std::min (0.7 * spec.d, spec.d - 4.8);
+                  for (int view = 0; view < 2; ++view)
+                  {
+                    // the leg 120 degrees round from the one toward the snare, as addFloorTomLegs places it
+                    const double t = 2.0 * 3.14159265 / 3.0;
+                    const wire::V3 ts = toSnare - wire::dot (toSnare, ax) * ax;
+                    const wire::V3 snd = wire::normalised (ts), sid = wire::normalised (wire::cross (ax, snd));
+                    const wire::V3 nrm = snd * std::cos (t) + sid * std::sin (t);
+                    const wire::V3 sdv = wire::normalised (wire::cross (ax, nrm));
+                    const wire::V3 bc = spec.C - bd * ax + (spec.r + 0.8) * nrm;
+                    const wire::V3 look = view == 0 ? nrm + 0.3 * ax + 0.25 * sdv : nrm + 0.75 * sdv + 0.55 * ax;
+                    const wire::Camera cz (bc + 40.0 * wire::normalised (look), bc, 9000.0, W * 0.5, H * 0.5);
+                    wire::DrumDrawing dz = wire::drawDrum (spec, cz, 0.0);
+                    wire::addFloorTomLegs (dz, spec, cz, fz, toSnare);
+                    for (auto& sg : dz.segments)
+                        sg.width *= 2.0f;
+                    wire::Canvas cc;
+                    cc.reset (W, H, 0.0f, 0.0f, 1.0f);
+                    cc.clear();
+                    std::vector<float> mz ((size_t) W * H, 0.0f);
+                    cc.draw (dz.segments, false);
+                    cc.fillMask (dz.bodyHull, mz);
+                    cc.draw (dz.segments, true, mz.data());
+                    juce::Image iz (juce::Image::RGB, W, H, true);
+                    for (int y = 0; y < H; ++y)
+                        for (int x = 0; x < W; ++x)
+                        {
+                            const float* q = cc.pixel (x, y);
+                            const auto cl = [] (float v) { return (juce::uint8) std::min (255.0f, std::max (14.0f, v)); };
+                            iz.setPixelAt (x, y, juce::Colour (cl (q[0]), cl (q[1]), cl (q[2])));
+                        }
+                    const auto fzf = dir.getChildFile ("legs-bracket-" + juce::String ((int) k) + (view ? "b" : "a") + ".png");
+                    fzf.deleteFile();
+                    juce::FileOutputStream oz (fzf);
+                    juce::PNGImageFormat pz;
+                    pz.writeImageToStream (iz, oz);
+                  }
+                }
                 const auto f = dir.getChildFile (juce::String (photo ? "legs-photo-" : "legs-kit-") + juce::String ((int) k) + ".png");
                 f.deleteFile();
                 juce::FileOutputStream out (f);
