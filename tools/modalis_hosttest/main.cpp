@@ -4452,30 +4452,33 @@ int runChecks()
             check(std::abs(lvlHead) < 0.5 && hiHead < -0.5, "Wood Hoops: the Snare's head a little darker, wires off (1.5-3 kHz "
                                                                 + juce::String(hiHead, 2) + " dB) at its loudness ("
                                                                 + juce::String(lvlHead, 2) + " dB)");
-            // the toms' purpleheart (Kris, 2026-12-05, render tom_hoops_B_purpleheart): each tom's rim shot
-            // changes at its die-cast loudness (level-matched over velocities 0.3 .. 1; here 60/90/120)
+            // the toms' purpleheart from its material (Kris, 2027-01-01, ladders *_RimShot_Purpleheart_NEW; Drum::setHoopMaterial):
+            // each tom's rim shot darker on top (the softer contact: 4-12 kHz against its level, 60/90/120) at about its
+            // die-cast loudness (nothing trimmed: it comes out so), and its head hits as on die-cast, bit for bit
             juce::String tomLv;
             bool tomOk = true;
             for (const char* t : { "tom1", "tom2", "tom3", "tom4", "tom5", "tom6" })
             {
-                double lv = 0;
-                bool differs = true;
+                double lv = 0, top = 0;
+                bool headSame = true;
                 for (const int v : vels)
                 {
-                    auto playT = [&](bool wood) {
+                    auto playT = [&](bool wood, bool rim) {
                         Host hh(44100, 256);
                         hh.set((juce::String(t) + "_hoops").toRawUTF8(), wood ? 1.0f : 0.0f);
                         hh.set((juce::String(t) + "_hit_variation").toRawUTF8(), 0.0f);
-                        return hh.play({ { 100, kRows[(size_t) rowIndex((juce::String(t) + "_rim").toRawUTF8())].defaultNote, v } }, 44100, 256);
+                        return hh.play({ { 100, kRows[(size_t) rowIndex((juce::String(t) + (rim ? "_rim" : "")).toRawUTF8())].defaultNote, v } }, 44100, 256);
                     };
-                    const auto r0 = playT(false), r1 = playT(true);
-                    differs = differs && r0 != r1;
+                    const auto r0 = playT(false, true), r1 = playT(true, true);
                     lv += (rms(r1) - rms(r0)) / 3;
+                    top += ((bandDb(r1, 4000, 12000) - rms(r1)) - (bandDb(r0, 4000, 12000) - rms(r0))) / 3;
+                    headSame = headSame && playT(false, false) == playT(true, false);
                 }
-                tomOk = tomOk && differs && std::abs(lv) < 1.5;
-                tomLv << t << " " << juce::String(lv, 2) << "  ";
+                tomOk = tomOk && headSame && std::abs(lv) < 1.0 && top < -1.5;
+                tomLv << t << " " << juce::String(top, 1) << " at " << juce::String(lv, 2) << (headSame ? "" : " head differs") << "  ";
             }
-            check(tomOk, "Wood Hoops: each tom's purpleheart rim shot changes, at its die-cast loudness (" + tomLv.trim() + " dB)");
+            check(tomOk, "Wood Hoops: each tom's purpleheart rim shot darker on top (4-12 kHz) at its die-cast loudness, its head as on die-cast ("
+                             + tomLv.trim() + " dB)");
         }
     }
     {

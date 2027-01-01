@@ -678,7 +678,7 @@ void TympanisProcessor::makeSlotSettings(size_t d)
             drumSettings.add(std::make_unique<SettingBool>(juce::ParameterID { pid(d, "hoops"), 1 }, name + " Wood Hoops", false,
                 juce::AudioParameterBoolAttributes().withStringFromValueFunction([](bool on, int) { return juce::String(on ? "Wood" : "Die-cast"); })));
         // Tom Wood Hoops (Kris, 2026-12-05): die-cast (default) or purpleheart wood hoops on the rack
-        // and floor toms; wood: their rim shots strike the wood (Drum::setWoodHoops, kWoodTonePurple)
+        // and floor toms; wood: their rim shots strike the wood, from its material (Drum::setHoopMaterial)
         if (hasTomWoodHoops(slots[d]))
             drumSettings.add(std::make_unique<SettingBool>(juce::ParameterID { pid(d, "hoops"), 1 }, name + " Wood Hoops", false,
                 juce::AudioParameterBoolAttributes().withStringFromValueFunction([](bool on, int) { return juce::String(on ? "Purpleheart" : "Die-cast"); })));
@@ -1907,8 +1907,8 @@ void TympanisProcessor::applyParameters()
         if (p.hoops != nullptr)
             if (const float v = p.hoops->load(); changed(7, v))
             {
-                if (hasTomWoodHoops(slots[d]))
-                    kit->drum(slots[d].engine).setWoodHoops(v > 0.5f, Drum::kWoodTonePurple);
+                if (hasTomWoodHoops(slots[d]))   // the toms' purpleheart, from its material (Drum::setHoopMaterial)
+                    kit->drum(slots[d].engine).setHoopMaterial(v > 0.5f ? &Drum::kHoopPurpleheart : nullptr);
                 else
                 {
                     kit->drum(slots[d].engine).setWoodHoops(v > 0.5f);

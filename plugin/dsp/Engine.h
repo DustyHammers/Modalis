@@ -135,7 +135,7 @@ public:
     static constexpr double kWoodKnockF[5] = { 240, 395, 610, 880, 1270 };    // Hz
     static constexpr double kWoodKnockD[5] = { 62, 78, 98, 130, 170 };        // decay rates, 1/s (40-110 ms)
     static constexpr double kWoodKnockA[5] = { 0.30, 0.26, 0.20, 0.14, 0.10 };
-    void setWoodHoops(bool on);   // the Snare's maple (kWoodTone); the toms': setWoodHoops(on, kWoodTonePurple) below
+    void setWoodHoops(bool on);   // the Snare's maple (kWoodTone); the toms' purpleheart: setHoopMaterial below
     // The head type and the felt beater (Kris, 2026-12-05; plugin only), modelled physically, no filters
     // (Kris: "All sound changes should be based on physicality in the model engine not effects").
     // The recorded hits are taken as the head's response to a short, hard contact (the stick's tip
@@ -224,16 +224,40 @@ public:
     // crack's pulses at half their level and 1.5 x wider (contact 1.8 -> 2.7), the burst from 1.5 kHz at half, the hoop's
     // noise 0.55 x and dying 1.4 x as fast, the knock 1.5 x
     static constexpr WoodTone kWoodTone { 0.30, 2.0, 1.12, 0.40, 0.70, 2.0, 0.50, 2.7, 1.5, 1.40, -1.5, 1.0, 0.5, 0.5, 0.55, 1.4 };
-    // The toms' purpleheart hoops (Kris, 2026-12-05, render tom_hoops_B_purpleheart chosen over the
-    // Snare's maple tone and a heavier, darker one): a denser, much harder wood than maple, the hoop
-    // 1.35 x as thick: more of the hoop's ring kept and dying a little slower, a shorter, brighter
-    // contact (clickF, contact), a stronger knock 12 % higher; the head as the Snare's.
-    static constexpr WoodTone kWoodTonePurple { 0.42, 1.6, 1.15, 0.55, 0.85, 1.6, 0.70, 1.4, 1.3, 1.40, -1.5, 1.12, 1.0, 1.0, 1.0, 1.0 };
     // t: the rim shot's and head's wood tone
     void setWoodHoops(bool on, const WoodTone& t);
+    // The hoop from its material (the toms' purpleheart, Kris 2027-01-01, ladders *_RimShot_Purpleheart_NEW: "allows the
+    // drum to open up more at higher velocities compared to die cast"; until then kWoodTonePurple, set by ear, 2026-12-05;
+    // plugin only; nullptr: as recorded, die-cast zinc). The rim
+    // shots were built from a die-cast hoop (the rim-only partials that scale as (14 / D)^2 from 2 kHz on a 14" drum,
+    // its bending, and the crack's modes: the hoop; the rim-only partials under that: the shell driven through it; the
+    // contact pulses and burst: the stick's contact). Another material changes only those, from its data:
+    //  - the stick's contact (Hertz: the stick's shaft across grain, the hoop's top across its grain): tau ~ E*^-2/5,
+    //    its force's spectrum (the half-sine's, smoothed: (1 + 0.621 x^4)^-1/2, x = 2 f tau) against die-cast's scales
+    //    everything the contact drives at f;
+    //  - the hoop's own modes: f x sqrt((E / rho) / (E / rho)zinc) (the same height, the same I / A), as loud as the
+    //    lighter hoop moves (x its mass's inverse against die-cast's), their loss the die-cast one's at the same Q
+    //    (the mounting's) plus the wood's own (pi f (eta - eta zinc)).
+    // The head's partials (shared with head hits) are as recorded: both hoops are rigid and clamp the head alike.
+    struct HoopMaterial
+    {
+        double E, rho, eta;        // along the hoop: Young's modulus (Pa), density (kg/m^3), loss factor
+        double eTop, nuTop;        // its top, where the stick lands: Young's modulus (Pa), Poisson's ratio
+        double area;               // its section (m^2): 25 mm tall in both
+    };
+    // die-cast zinc (Zamak 3: E 86 GPa, 6.6 g/cm^3, internal friction about 0.002): a 3.5 mm wall 25 mm tall with its lip
+    static constexpr HoopMaterial kHoopZinc { 86e9, 6600, 0.002, 86e9, 0.27, 110e-6 };
+    // purpleheart (specific gravity 0.87, E 21.25 GPa along the grain, across it about a tenth; tan delta about 0.006,
+    // dense tropical hardwoods' range 0.004 .. 0.019): a solid hoop 20 mm thick, 25 mm tall
+    static constexpr HoopMaterial kHoopPurpleheart { 21.25e9, 870, 0.006, 2.1e9, 0.4, 500e-6 };
+    // the stick's shaft on the hoop's top: hickory across the grain, crossed cylinders (7 mm shaft, 3 mm edge)
+    static constexpr double kRimStickE = 1.5e9, kRimStickNu = 0.4, kRimContactR = 4.6e-3;
+    void setHoopMaterial(const HoopMaterial* m) { hoopMat_ = m; if (r_) r_->setHoopMaterial(m); }
+    // the contact time at the stick's speed v0 (m/s) on a hoop of this material (Hertz, kStickMass)
+    static double rimContactTau(const HoopMaterial& m, double v0);
     // The level match per engine drum: the Snare's wires-on model -3.0 dB, its wires-off model
     // -3.4 (their wood cross sticks' rms over velocities 0.3 .. 1, variation off); 0 for any other.
-    // (The rim shots': woodRimTrimDb, the toms' for kWoodTonePurple.)
+    // (The rim shots': woodRimTrimDb.)
     double woodHoopsTrimDb() const;
     void setDecay(double x);
     void setGlideAmt(double x) { glideAmt_ = x; if (r_) r_->setGlideAmt(x); }
@@ -506,6 +530,8 @@ private:
     double rimRing_ = 1.0;   // setRimRing
     double rimTau0_ = 0.0, rimCrack_ = 1.0, rimCrackHz_ = 2000.0;   // setRimContact
     const WoodTone* wt_ = &kWoodTone;
+    const HoopMaterial* hoopMat_ = nullptr;   // setHoopMaterial
+    std::vector<char> hoopKind_;              // the rim shot's parts: 1 the hoop's own modes, 2 the shell through it (makeWoodKinds)
     // the head type and the felt beater (setCalf, setFeltBeater), from the next hit
     bool calf_ = false, felt_ = false;
     bool calfSplit_ = false;
