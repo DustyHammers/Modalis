@@ -4818,7 +4818,9 @@ const juce::Rectangle<int> kPlanArea (430, 170, 935, 808);
 const juce::Point<float> kPlanOrigin (410.0f, 452.0f);   // x 0, y 0 in the plan's own coordinates (840, 622 on the page; 600 before the offset)
 // the view buttons, four in BEHIND and ABOVE's row (the side views, Kris 2026-12-14, mockup approved)
 const juce::Rectangle<int> kEditLeft (178, 322, 64, 36), kEditRight (249, 322, 64, 36);
-const juce::Rectangle<int> kEditDone (36, 262, 277, 44), kEditBehind (36, 322, 64, 36), kEditAbove (107, 322, 64, 36),
+// EDIT KIT and, in its place, DONE: small, left under the tabs (Kris, 2026-12-31, mockup C: room beside and under it
+// for MAIN KIT and the alternate kits to come; 277 x 44 until then), in the view buttons' lettering
+const juce::Rectangle<int> kEditDone (36, 262, 98, 30), kEditBehind (36, 322, 64, 36), kEditAbove (107, 322, 64, 36),
     kEditAdd (36, 376, 134, 44), kEditFinish (179, 376, 134, 44), kEditSel (36, 494, 277, 46), kEditDelete (36, 814, 134, 40), kEditDuplicate (179, 814, 134, 40),
     kEditSave (36, 880, 134, 40), kEditLoad (179, 880, 134, 40);
 // the pose rows and, under them, DRAWN SIZE (Kris, 2026-12-14): seven rows 36 apart (six 40 apart before), clear of
@@ -5711,6 +5713,7 @@ void Content::buildEditMode()
 {
     editKitButton = std::make_unique<FooterButton> (assets, "EDIT KIT");
     editKitButton->setBounds (kEditDone);
+    editKitButton->setFont (12.5f, 1.6f);
     editKitButton->onClick = [this] { setEditing (true); };
     addChildComponent (*editKitButton);
     const auto button = [this] (std::unique_ptr<FooterButton>& b, const char* text, juce::Rectangle<int> r, std::function<void()> f) {
@@ -5720,6 +5723,7 @@ void Content::buildEditMode()
         addChildComponent (*b);
     };
     button (doneButton, "DONE", kEditDone, [this] { setEditing (false); });
+    doneButton->setFont (12.5f, 1.6f);
     button (behindButton, "BEHIND", kEditBehind, [this] { editAbove = false; editSide = 0; showPage (page); });
     button (aboveButton, "ABOVE", kEditAbove, [this] { editAbove = true; editSide = 0; showPage (page); });
     button (leftButton, "LEFT", kEditLeft, [this] { editAbove = false; editSide = -1; showPage (page); });
