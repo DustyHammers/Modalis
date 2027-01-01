@@ -199,6 +199,25 @@ private:
         int position = -1;         // a cymbal, the hi-hat pedal: index into wire::cymbalPositions()
         double depth = 0.0;        // the drawing order: far first
         wire::DrumDrawing drawing;
+        // MOCKUP (scratch): its hardware's lines, and where it meets the floor (its shadow)
+        std::vector<wire::Segment> hw;
+        wire::V3 floorAt {};
+        double floorR = 0;
+        bool hasFloor = false;
+        wire::V3 hwTop {};          // MOCKUP: where its hardware meets it
+        bool onRail = false;        // MOCKUP (style 23): hung on the rack's rail
+        bool footOnKick = false;    // MOCKUP: its post stands on a bass drum (a rack tom's holder)
+        std::vector<wire::Pt> cover;        // MOCKUP: its whole outline on the screen (both hoops' hull)
+        std::vector<wire::V3> feet;         // MOCKUP: where its stand meets the floor (the ripples)
+        bool octoShared = false;            // MOCKUP: an octoban on the shared stand
+        std::vector<wire::V3> standPts;     // MOCKUP: points along its stand (which drums it would pass through)
+        wire::V3 dBottom {}, dAx {};        // MOCKUP: a drum's body: its bottom head's centre, its axis, radius, depth
+        double dR = 0, dD = 0;
+        double standDepth = 0;              // MOCKUP: when its stand is drawn (behind every drum it passes)
+        bool hasSpec = false;               // MOCKUP (51, 52): its spec and camera, for its reflection and shadow
+        wire::DrumSpec mspec {};
+        wire::Camera mcam {};
+        std::vector<std::pair<wire::V3, wire::V3>> shadowLines;   // MOCKUP (52): its stand's lines, casting shadows
         juce::Rectangle<int> box;  // physical pixels in the view: where its moving head can be drawn
         bool keepReady = false;
         std::vector<float> keep;   // kit: what the drums in front leave of it, over `box`
@@ -343,7 +362,8 @@ private:
     float builtLayout = 0.0f; // the editor's size the still drawing was made at (its scale)
     bool justShown = false;
     int tick = 0; // the timer's frames
-    std::vector<Item> items;           // kit: far first
+    std::vector<Item> items;
+    std::vector<wire::Segment> railSegs;   // MOCKUP (style 23): the rack's rail and legs           // kit: far first
     std::vector<float> insideKeep;     // drawDrumLines: 0 within a drum's opening, 1 elsewhere
     std::vector<std::uint8_t> base;    // RGB: the still drawing over the background (kit: without the cymbals' and pedal's lines)
     std::vector<std::uint8_t> bgRGB;   // RGB: the view's copy of the editor's background; a pixel still equal to it is left

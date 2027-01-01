@@ -2136,6 +2136,195 @@ double beaterRadius (double headDiameterIn, double dropIn, double riserIn)
     return std::clamp ((7.3 + (8.4 - dropIn) * std::cos (9.0 * kPi / 180) - riserIn - r) / r, 0.0, 0.95);
 }
 
+void addSnareStand (DrumDrawing& out, const DrumSpec& snare, const Camera& cam, double floorZ)
+{
+    // As Kris's photo (2027-01-01, a double-braced snare stand, seen from the front: its wing bolts on the left):
+    // two legs toward the player and one back, each leg an upper bar from the top collar and a lower bar from the low
+    // collar meeting at a chunky rubber foot; the lower tube, the memory lock and the height clamp with its wing bolt;
+    // the thin upper tube; the round tilter, its face toward the player and its wing bolt on the left; the basket's hub
+    // with arms out left, right and back, each a thick sleeve then a rod, ending in a tall rubber-capped holder whose
+    // top bends in over the bottom hoop; the basket's T knob under the right arm.
+    V3 a, u, v;
+    basis (snare.axis, a, u, v);
+    const V3 Z { 0, 0, 1 };
+    const V3 D = V3 { 0, -1, 0 }, X = cross (D, Z);       // toward the player; across (world -x: the left as seen from the front)
+    const V3 B = snare.C - snare.d * a;                   // the bottom head's centre: the hoop sits on the holders' feet
+    const V3 hubC = B - 0.6 * a;                          // the basket's arms, just under the bottom hoop
+    const V3 tilt = hubC - 2.0 * Z;                       // the tilter's centre, 2" under the arms
+    const V3 col { tilt.x, tilt.y, floorZ };              // the column's foot
+    const auto out0 = out.segments.size();
+    // whether the drum hides a point: its line of sight from the camera passes through the drum's body (between its
+    // heads, inside its hoops). A hidden piece goes on the side layer (masked by the drum's outline); a seen one is
+    // drawn whole, even inside the outline (the basket's arms seen under the drum from low down).
+    // (in the camera's drawn space: a piece drawn larger about its place, the drum with it)
+    const double bodyR = (snare.r + 0.5) * cam.scale, bodyH = snare.d * cam.scale;
+    const V3 Bd = cam.drawn (B);
+    auto hidden = [&] (V3 p) {
+        // along the line of sight from the point toward the eye, the first 60" in quarter inches (the drum is near)
+        const V3 q = cam.drawn (p), toEye = normalised (cam.pos - q);
+        for (int i = 1; i < 240; ++i)
+        {
+            const V3 x = q + (0.25 * i) * toEye - Bd;
+            const double h = dot (x, a);
+            if (h < 0.05 || h > bodyH)
+                continue;
+            if (length (x - h * a) < bodyR)
+                return true;
+        }
+        return false;
+    };
+    auto seg = [&] (V3 p, V3 q, Rgb c, float w = 1) {
+        // in pieces of an inch at most, each on its own layer
+        const int n = std::max (1, (int) std::ceil (length (q - p) / 1.0));
+        for (int i = 0; i < n; ++i)
+        {
+            const V3 p0 = p + (q - p) * ((double) i / n), p1 = p + (q - p) * ((double) (i + 1) / n);
+            out.segments.push_back ({ cam.project (p0), cam.project (p1), c, w, hidden (0.5 * (p0 + p1)) });
+        }
+    };
+    auto path = [&] (const std::vector<V3>& pts, Rgb c, float w = 1, bool closed = false) {
+        for (size_t i = 0; i + 1 < pts.size(); ++i)
+            seg (pts[i], pts[i + 1], c, w);
+        if (closed && pts.size() > 2)
+            seg (pts.back(), pts.front(), c, w);
+    };
+    auto circle = [&] (V3 c, V3 e1, V3 e2, double rr, Rgb col2, int n = 20) {
+        std::vector<V3> pts;
+        for (int i = 0; i <= n; ++i)
+        {
+            const double t = 2 * kPi * i / n;
+            pts.push_back (c + rr * std::cos (t) * e1 + rr * std::sin (t) * e2);
+        }
+        path (pts, col2);
+    };
+    auto perp = [&] (V3 ax) { return normalised (cross (ax, std::abs (ax.z) > 0.9 ? X : Z)); };
+    auto tube = [&] (V3 c0, V3 ax, double len, double rr, Rgb c, int n = 18) {
+        const V3 e1 = perp (ax), e2 = cross (ax, e1);
+        circle (c0, e1, e2, rr, c * 0.85, n);
+        circle (c0 + len * ax, e1, e2, rr, c * 0.85, n);
+        for (int k = 0; k < 4; ++k)
+        {
+            const double t = 2 * kPi * (k + 0.5) / 4;
+            const V3 e = rr * (std::cos (t) * e1 + std::sin (t) * e2);
+            seg (c0 + e, c0 + len * ax + e, k % 2 == 0 ? c : c * 0.75);
+        }
+    };
+    auto bar = [&] (V3 p, V3 q, V3 side, double wd, double th, Rgb c) {
+        const V3 dir = normalised (q - p), s2 = normalised (side), n = normalised (cross (dir, s2));
+        const V3 w2 = 0.5 * wd * s2, t2 = 0.5 * th * n;
+        path ({ p - w2 + t2, q - w2 + t2, q + w2 + t2, p + w2 + t2 }, c, 1, true);
+        seg (p - w2 - t2, q - w2 - t2, c * 0.7);
+        seg (p + w2 - t2, q + w2 - t2, c * 0.7);
+    };
+    auto box = [&] (V3 c, V3 e1, V3 e2, V3 e3, Rgb col2) {
+        std::vector<V3> lo, hi;
+        for (const auto& sgn : { std::pair<double, double> { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } })
+        {
+            lo.push_back (c + sgn.first * e1 + sgn.second * e2 - e3);
+            hi.push_back (c + sgn.first * e1 + sgn.second * e2 + e3);
+        }
+        path (lo, col2, 1, true);
+        path (hi, col2, 1, true);
+        for (int k = 0; k < 4; ++k)
+            seg (lo[(size_t) k], hi[(size_t) k], col2 * 0.8);
+    };
+    // a wing bolt: a stem out along dir from p, a flat wing across its end
+    auto wing = [&] (V3 p, V3 dir, V3 across, Rgb c, double len = 0.7) {
+        tube (p, dir, len, 0.1, c, 10);
+        const V3 e = p + len * dir, w = normalised (across);
+        path ({ e - 0.15 * w, e - 0.55 * w + 0.3 * dir, e + 0.55 * w + 0.3 * dir, e + 0.15 * w }, c, 1, true);
+    };
+    const Rgb chrome = kChrome, dim = kChromeD, rubber = kRubber * 0.85;
+
+    // ---- the base (the photo: its hub about 5" up, the feet about 6" out): the top collar with its black ring, the
+    // low collar at the tube's end; each leg an upper bar from the top collar to its foot and a brace from the low
+    // collar up to the leg's middle
+    const double collarZ = floorZ + 5.0, lowZ = floorZ + 1.5, spread = 6.2, footZ = floorZ + 1.35;
+    tube (V3 { col.x, col.y, collarZ - 1.0 }, Z, 1.0, 0.72, chrome);    // the top collar
+    tube (V3 { col.x, col.y, collarZ }, Z, 0.18, 0.66, dim * 0.55);     // its black ring
+    tube (V3 { col.x, col.y, lowZ - 0.5 }, Z, 0.9, 0.62, chrome);       // the low collar
+    for (const double deg : { 90.0, 90.0 + 120.0, 90.0 - 120.0 })   // one leg back, two toward the player
+    {
+        const double t = deg * kPi / 180.0;
+        const V3 dir = std::cos (t) * X + std::sin (t) * (-1.0 * D);
+        const V3 side = normalised (cross (Z, dir));
+        const V3 foot = V3 { col.x, col.y, footZ } + spread * dir;
+        const V3 up0 = V3 { col.x, col.y, collarZ - 0.6 } + 0.72 * dir, lo0 = V3 { col.x, col.y, lowZ } + 0.62 * dir;
+        const V3 knee = up0 + 0.55 * (foot - up0);
+        bar (up0, foot, side, 0.2, 0.5, chrome);    // the upper bar, on edge
+        bar (lo0, knee, side, 0.2, 0.4, dim);       // the brace
+        for (const V3& q : { up0, lo0, knee })
+            circle (q, side, normalised (cross (side, dir)), 0.12, dim, 8);   // the pivot bolts
+        // the rubber foot: a chunky wedge round the bar's end, tall at the back, sloping down to its toe
+        const V3 f0 = V3 { foot.x, foot.y, floorZ } - 0.9 * dir, f1 = f0 + 2.6 * dir;
+        const V3 t0 = f0 + V3 { 0, 0, 1.9 } + 0.3 * dir, t1 = f1 + V3 { 0, 0, 0.55 } - 0.3 * dir;
+        path ({ f0 - 0.78 * side, f1 - 0.78 * side, f1 + 0.78 * side, f0 + 0.78 * side }, rubber, 1, true);
+        path ({ t0 - 0.62 * side, t1 - 0.62 * side, t1 + 0.62 * side, t0 + 0.62 * side }, rubber, 1, true);
+        for (const double sd : { -1.0, 1.0 })
+        {
+            seg (f0 + sd * 0.78 * side, t0 + sd * 0.62 * side, rubber);
+            seg (f1 + sd * 0.78 * side, t1 + sd * 0.62 * side, rubber);
+        }
+    }
+
+    // ---- the column: it raises and lowers at the base's collar and at the height clamp (Kris's notes); the photo's
+    // lowest setting shows 4.1" of the lower tube and 2.6" of the upper, any more height shared between them
+    const double tiltBottom = tilt.z - 1.0;
+    const double extra = (tiltBottom - collarZ) - (4.1 + 1.9 + 2.6);
+    const double l1 = std::max (1.0, 4.1 + 0.5 * extra), l2 = std::max (0.8, 2.6 + 0.5 * extra);
+    const double clamp0 = collarZ + l1, clamp1 = clamp0 + 1.9;
+    tube (V3 { col.x, col.y, collarZ }, Z, l1, 0.62, chrome);                             // the lower tube
+    tube (V3 { col.x, col.y, clamp0 }, Z, 0.35, 0.78, dim);                               // the memory lock
+    tube (V3 { col.x, col.y, clamp0 + 0.35 }, Z, 1.55, 0.75, chrome);                     // the height clamp
+    circle (V3 { col.x, col.y, clamp0 + 0.75 }, X, -1.0 * D, 0.77, dim);
+    circle (V3 { col.x, col.y, clamp0 + 1.45 }, X, -1.0 * D, 0.77, dim);
+    wing (V3 { col.x, col.y, clamp0 + 1.1 } + 0.75 * X, X, Z, chrome, 0.9);              // its wing bolt, on the left
+    tube (V3 { col.x, col.y, clamp1 }, Z, std::max (0.5, tiltBottom - clamp1), 0.32, chrome);   // the upper tube
+    (void) l2;
+
+    // ---- the tilter (pivot and tilt): a round housing, its face toward the player, its wing bolt on the left
+    const V3 face = -1.0 * D;
+    tube (tilt - 0.8 * face, face, 1.6, 1.4, chrome, 28);
+    circle (tilt - 0.82 * face, X, Z, 1.0, dim, 24);
+    circle (tilt - 0.82 * face, X, Z, 0.32, dim, 12);
+    wing (tilt + 1.4 * X, X, Z, chrome, 0.8);
+    // the hub block above it, and the post between
+    const V3 toPlayer = normalised (D - dot (D, a) * a), across = normalised (cross (a, toPlayer));   // across: the left from the front
+    tube (tilt + 1.2 * Z, normalised (hubC - 0.35 * a - (tilt + 1.2 * Z)), length (hubC - 0.35 * a - (tilt + 1.2 * Z)), 0.25, chrome, 12);
+    box (hubC, 1.0 * across, 0.7 * toPlayer, 0.5 * a, chrome);
+    box (hubC - 0.95 * a, 0.7 * across, 0.55 * toPlayer, 0.45 * a, chrome);   // the arms' clamp on the tilter's post
+
+    // ---- the basket: a bar through the hub out left and right, an arm back; each ending in a holder: a chrome foot
+    // the hoop sits on, a tall rubber post outside the hoop, its top bent in over it
+    const double reach = snare.r + 0.3;
+    const V3 arms[3] = { -1.0 * across, across, -1.0 * toPlayer };
+    for (int k = 0; k < 3; ++k)
+    {
+        const V3 w = arms[k];
+        const V3 side = normalised (cross (a, w));
+        const double s0 = k < 2 ? 0.8 : 0.5;
+        tube (hubC + s0 * w, w, 1.5, 0.24, chrome, 12);                                     // the sleeve
+        circle (hubC + (s0 + 1.5) * w, side, a, 0.28, dim, 12);                              // its locking ring
+        tube (hubC + (s0 + 1.5) * w, w, reach - s0 - 1.5, 0.13, chrome, 10);                  // the rod
+        const V3 p1 = hubC + reach * w;
+        box (p1 + 0.15 * w + 0.3 * a, 0.45 * w, 0.32 * side, 0.3 * a, chrome);              // the foot the hoop sits on
+        const V3 r0 = p1 + 0.45 * w + 0.6 * a, r1 = r0 + 2.2 * a;
+        box (0.5 * (r0 + r1), 0.24 * w, 0.26 * side, 1.1 * a, rubber);                       // the rubber post
+        box (r1 - 0.3 * w - 0.18 * a, 0.5 * w, 0.26 * side, 0.18 * a, rubber);              // its top, bent in
+    }
+    // the basket's T knob, hanging under the right arm (from the front) near the hub
+    wing (hubC - 1.6 * across - 0.3 * a, -1.0 * a, across, chrome, 0.8);
+
+    for (size_t i = out0; i < out.segments.size(); ++i)   // its screen bounds join the drawing's
+    {
+        const auto& sg = out.segments[i];
+        out.x0 = std::min ({ out.x0, sg.a.x, sg.b.x });
+        out.y0 = std::min ({ out.y0, sg.a.y, sg.b.y });
+        out.x1 = std::max ({ out.x1, sg.a.x, sg.b.x });
+        out.y1 = std::max ({ out.y1, sg.a.y, sg.b.y });
+    }
+}
+
 void addKickPedal (DrumDrawing& out, const DrumSpec& kick, const Camera& cam, double sel, double swing, PedalParts parts)
 {
     V3 a, u, v;

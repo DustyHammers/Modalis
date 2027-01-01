@@ -1002,6 +1002,67 @@ int main (int argc, char** argv)
     }
 
     // The copper snare's drawing (Kris, 2026-12-13): wires on and off, the plugin's sizes (copper-ui)
+    // MOCKUP (scratch): the snare stand alone, as in Kris's photo (from the front, a little above), stand-alone.png and
+    // with its snare, stand-snare.png
+    if (argc > 2 && juce::String (argv[2]) == "stand")
+    {
+        namespace wire = tympanis::ui::wire;
+        const auto& layout = wire::kitLayout();
+        for (size_t k = 0; k < layout.size(); ++k)
+        {
+            if (layout[k].spec.kind != wire::Kind::snare)
+                continue;
+            auto spec = wire::kitSpec (layout[k], 0.0);
+            double fz = 0.0;
+            for (const auto& l : layout)
+                if (l.spec.kind == wire::Kind::kick) { const auto ks = wire::kitSpec (l, 0.0); fz = ks.C.z - ks.r - ks.riser; break; }
+            // MODALIS_STAND_LOW: the drum's bottom at the photo's setting (the arms about 16.6" up), level
+            if (std::getenv ("MODALIS_STAND_LOW") != nullptr)
+            {
+                spec.axis = { 0, 0, 1 };
+                spec.C.z = fz + 16.6 + 0.6 + spec.d;
+            }
+            const int W = 900, H = 900;
+            const double az = std::getenv ("MODALIS_STAND_AZ") != nullptr ? std::atof (std::getenv ("MODALIS_STAND_AZ")) : -25.0;
+            const double el = std::getenv ("MODALIS_STAND_EL") != nullptr ? std::atof (std::getenv ("MODALIS_STAND_EL")) : 14.0;
+            const wire::V3 target { spec.C.x, spec.C.y, fz + (std::getenv ("MODALIS_STAND_LOW") != nullptr ? 9.0 : 10.5) };
+            const auto cam = wire::Camera::orbit (target, el, 80.0, 2700.0, W * 0.5, H * 0.5, az);
+            for (const bool withDrum : { false, true })
+            {
+                wire::DrumDrawing dr = withDrum ? wire::drawDrum (spec, cam, 0.0) : wire::DrumDrawing {};
+                wire::addSnareStand (dr, spec, cam, fz);
+                for (auto& sg : dr.segments)   // the lines twice as wide, to read at this size
+                    sg.width *= 2.0f;
+                wire::Canvas c;
+                c.reset (W, H, 0.0f, 0.0f, 1.0f);
+                c.clear();
+                if (withDrum)
+                {
+                    std::vector<float> m ((size_t) W * H, 0.0f);
+                    c.draw (dr.segments, false);
+                    c.fillMask (dr.bodyHull, m);
+                    c.draw (dr.segments, true, m.data());
+                }
+                else
+                    c.draw (dr.segments, true);
+                juce::Image img (juce::Image::RGB, W, H, true);
+                for (int y = 0; y < H; ++y)
+                    for (int x = 0; x < W; ++x)
+                    {
+                        const float* q = c.pixel (x, y);
+                        const auto cl = [] (float v) { return (juce::uint8) std::min (255.0f, std::max (14.0f, v)); };
+                        img.setPixelAt (x, y, juce::Colour (cl (q[0]), cl (q[1]), cl (q[2])));
+                    }
+                const auto f = dir.getChildFile (juce::String (withDrum ? "stand-snare-" : "stand-alone-") + juce::String ((int) k) + ".png");
+                f.deleteFile();
+                juce::FileOutputStream out (f);
+                juce::PNGImageFormat png;
+                png.writeImageToStream (img, out);
+            }
+        }
+        return 0;
+    }
+
     // The header (Kris, 2026-12-31): the title per kind of page, the Jost labels, (c) 2027 under the signature,
     // on the five pages and the KIT page's edit mode, header-*.png
     if (argc > 2 && juce::String (argv[2]) == "header")

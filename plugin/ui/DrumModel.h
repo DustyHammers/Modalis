@@ -255,6 +255,12 @@ void addKickPedal (DrumDrawing& out, const DrumSpec& kick, const Camera& cam, do
 // The beater's swing a time after a kick's hit: against the head at the hit, back at rest by 0.2 s.
 double pedalSwing (double secondsSinceHit);
 
+// MOCKUP (scratch, 2027-01-01, from Kris's photo of a double-braced snare stand): a snare's stand, added to its
+// drawing: three double-braced legs with rubber feet, the column in two tubes with its height clamp, memory lock and
+// wing bolt, the round tilter, the basket's three arms and rubber-sleeved grips on the bottom hoop. Side-layer
+// lines (hidden inside the drum's outline). floorZ: the floor's height.
+void addSnareStand (DrumDrawing& out, const DrumSpec& snare, const Camera& cam, double floorZ);
+
 // ---- The drums of the plugin (KitMap.h order) as drawn on the DRUM and TUNING pages, and the kit.
 
 // The default kit's drums (KitMap.h kDrums.size(); the editor checks they agree), and the kit's slots
