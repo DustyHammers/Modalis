@@ -259,9 +259,19 @@ double pedalSwing (double secondsSinceHit);
 // drawing: three double-braced legs with rubber feet, the column in two tubes with its height clamp, memory lock and
 // wing bolt, the round tilter, the basket's three arms and rubber-sleeved grips on the bottom hoop. Side-layer
 // lines (hidden inside the drum's outline). floorZ: the floor's height.
-void addSnareStand (DrumDrawing& out, const DrumSpec& snare, const Camera& cam, double floorZ);
+void addSnareStand (DrumDrawing& out, const DrumSpec& snare, const Camera& cam, double floorZ,
+                    std::vector<std::pair<V3, V3>>* world = nullptr);   // world: its lines in world inches (MOCKUP: shadows)
+// MOCKUP: the gong drum's stand (TAMA's gong bass stand, Kris's photo)
+void addGongStand (DrumDrawing& out, const DrumSpec& gong, const Camera& cam, double floorZ,
+                   std::vector<std::pair<V3, V3>>* world = nullptr);
+// MOCKUP: one stand for the four octobans (TAMA's octoban stand, Kris's photos)
+void addOctobanStand (DrumDrawing& out, const std::vector<DrumSpec>& tubes, const Camera& cam, double floorZ,
+                      std::vector<std::pair<V3, V3>>* world = nullptr);
+// MOCKUP: while set, addKickPedal also records its lines in world inches here (their shadows on the floor)
+void mockPedalWorld (std::vector<std::pair<V3, V3>>* w);
 // MOCKUP: a floor tom's three legs, one toward the snare (towardSnare: a direction, world)
-void addFloorTomLegs (DrumDrawing& out, const DrumSpec& tom, const Camera& cam, double floorZ, V3 towardSnare);
+void addFloorTomLegs (DrumDrawing& out, const DrumSpec& tom, const Camera& cam, double floorZ, V3 towardSnare,
+                      std::vector<std::pair<V3, V3>>* world = nullptr);
 
 // ---- The drums of the plugin (KitMap.h order) as drawn on the DRUM and TUNING pages, and the kit.
 
@@ -348,6 +358,9 @@ const std::vector<KitItem>& kitLayout();
 // stays at playing height and its bottom moves; Kris, 2026-11-28).
 DrumSpec kitSpec (const KitItem& item, double depthOffIn);
 Camera kitCamera();
+// MOCKUP: the kit camera (with the drawn hardware) scaled about the line y = top, to fit the view
+void mockKitFit (double scale, double top);
+double mockKitFitScale();
 // The camera the kit cymbals' angles were set against (their towardDeg leans toward it; the KIT page's
 // camera until 2026-12-10), kept so the cymbals' angles stay as approved whatever the KIT page's camera.
 Camera kitAimCamera();

@@ -1006,6 +1006,126 @@ int main (int argc, char** argv)
     // with its snare, stand-snare.png
     // MOCKUP (Kris, 2027-01-01): the floor toms' legs, each floor tom alone: as in the kit (legs-kit-K.png, from the
     // KIT page's direction) and level from the front a little above, as his photo (legs-photo-K.png)
+    // MOCKUP (Kris, 2027-01-01): the gong drum on its stand, alone: from the KIT page's direction (gong-kit.png), along its
+    // pivot (gong-pivot.png, the stand's posts one behind the other) and across it (gong-across.png, as the photo)
+    // MOCKUP (Kris, 2027-01-01): the octobans on their one stand, alone: from the KIT page's direction (octo-kit.png) and
+    // from the front (octo-front.png)
+    if (argc > 2 && juce::String (argv[2]) == "octo")
+    {
+        namespace wire = tympanis::ui::wire;
+        const auto& layout = wire::kitLayout();
+        double fz = 0.0;
+        for (const auto& l : layout)
+            if (l.spec.kind == wire::Kind::kick) { const auto ks = wire::kitSpec (l, 0.0); fz = ks.C.z - ks.r - ks.riser; break; }
+        std::vector<wire::DrumSpec> tubes;
+        for (const auto& l : layout)
+            if (l.spec.kind == wire::Kind::octo) tubes.push_back (wire::kitSpec (l, 0.0));
+        if (tubes.size() != 4) return 1;
+        wire::V3 G {};
+        for (const auto& t : tubes) G = G + 0.25 * t.C;
+        const auto a = wire::normalised (tubes[0].axis);
+        std::printf ("octobans: axis (%.2f, %.2f, %.2f), tilt %.1f deg, heads' middle %.1f\" over the floor, r %.2f, depths %.1f %.1f %.1f %.1f\n",
+                     a.x, a.y, a.z, std::acos (std::min (1.0, a.z)) * 180.0 / 3.14159265, G.z - fz, tubes[0].r, tubes[0].d, tubes[1].d, tubes[2].d, tubes[3].d);
+        struct View { const char* name; double az, el; };
+        const View views[] = { { "octo-kit", 0.0, 21.0 }, { "octo-front", 180.0, 8.0 }, { "octo-side", 90.0, 8.0 } };
+        for (const auto& vw : views)
+        {
+            const int W = 900, H = 900;
+            const wire::V3 target { G.x, G.y, fz + 0.5 * (G.z - fz) };
+            const auto cam = wire::Camera::orbit (target, vw.el, 110.0, 1400.0, W * 0.5, H * 0.5, vw.az);
+            std::vector<wire::DrumDrawing> drs;
+            for (const auto& t : tubes) drs.push_back (wire::drawDrum (t, cam, 0.0));
+            wire::DrumDrawing st;
+            wire::addOctobanStand (st, tubes, cam, fz);
+            wire::Canvas c;
+            c.reset (W, H, 0.0f, 0.0f, 1.0f);
+            c.clear();
+            std::vector<size_t> order (drs.size());
+            for (size_t i = 0; i < order.size(); ++i) order[i] = i;
+            std::sort (order.begin(), order.end(), [&] (size_t x, size_t y) { return cam.depth (tubes[x].C) > cam.depth (tubes[y].C); });
+            for (auto& sg : st.segments) sg.width *= 2.0f;
+            c.draw (st.segments, false);
+            c.draw (st.segments, true);
+            for (const size_t i : order)
+            {
+                auto& dr = drs[i];
+                for (auto& sg : dr.segments) sg.width *= 2.0f;
+                c.darken (dr.hides, 0.93f);
+                std::vector<float> m ((size_t) W * H, 0.0f);
+                c.draw (dr.segments, false);
+                c.fillMask (dr.bodyHull, m);
+                c.draw (dr.segments, true, m.data());
+            }
+            juce::Image img (juce::Image::RGB, W, H, true);
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x)
+                {
+                    const float* q = c.pixel (x, y);
+                    const auto cl = [] (float v) { return (juce::uint8) std::min (255.0f, std::max (14.0f, v)); };
+                    img.setPixelAt (x, y, juce::Colour (cl (q[0]), cl (q[1]), cl (q[2])));
+                }
+            const auto f = dir.getChildFile (juce::String (vw.name) + ".png");
+            f.deleteFile();
+            juce::FileOutputStream out (f);
+            juce::PNGImageFormat png;
+            png.writeImageToStream (img, out);
+        }
+        return 0;
+    }
+
+    if (argc > 2 && juce::String (argv[2]) == "gong")
+    {
+        namespace wire = tympanis::ui::wire;
+        const auto& layout = wire::kitLayout();
+        double fz = 0.0;
+        for (const auto& l : layout)
+            if (l.spec.kind == wire::Kind::kick) { const auto ks = wire::kitSpec (l, 0.0); fz = ks.C.z - ks.r - ks.riser; break; }
+        for (const auto& l : layout)
+        {
+            if (l.spec.kind != wire::Kind::gong)
+                continue;
+            const auto spec = wire::kitSpec (l, 0.0);
+            const auto a = wire::normalised (spec.axis);
+            const wire::V3 pv = wire::normalised (wire::cross (a, wire::V3 { 0, 0, 1 }));
+            const double pivotAz = std::atan2 (pv.x, pv.y) * 180.0 / 3.14159265;   // the view along +pv
+            struct View { const char* name; double az, el; };
+            const View views[] = { { "gong-kit", 0.0, 21.0 }, { "gong-pivot", pivotAz, 10.0 }, { "gong-across", pivotAz + 90.0, 10.0 } };
+            for (const auto& vw : views)
+            {
+                const int W = 900, H = 900;
+                const wire::V3 target { spec.C.x, spec.C.y, fz + 0.5 * (spec.C.z - fz) };
+                const auto cam = wire::Camera::orbit (target, vw.el, 110.0, 1500.0, W * 0.5, H * 0.5, vw.az);
+                wire::DrumDrawing dr = wire::drawDrum (spec, cam, 0.0);
+                wire::addGongStand (dr, spec, cam, fz);
+                for (auto& sg : dr.segments)
+                    sg.width *= 2.0f;
+                wire::Canvas c;
+                c.reset (W, H, 0.0f, 0.0f, 1.0f);
+                c.clear();
+                std::vector<float> m ((size_t) W * H, 0.0f);
+                c.draw (dr.segments, false);
+                c.fillMask (dr.bodyHull, m);
+                c.draw (dr.segments, true, m.data());
+                juce::Image img (juce::Image::RGB, W, H, true);
+                for (int y = 0; y < H; ++y)
+                    for (int x = 0; x < W; ++x)
+                    {
+                        const float* q = c.pixel (x, y);
+                        const auto cl = [] (float v) { return (juce::uint8) std::min (255.0f, std::max (14.0f, v)); };
+                        img.setPixelAt (x, y, juce::Colour (cl (q[0]), cl (q[1]), cl (q[2])));
+                    }
+                const auto f = dir.getChildFile (juce::String (vw.name) + ".png");
+                f.deleteFile();
+                juce::FileOutputStream out (f);
+                juce::PNGImageFormat png;
+                png.writeImageToStream (img, out);
+            }
+            std::printf ("gong: axis (%.2f, %.2f, %.2f), tilt %.1f deg from vertical, head %.1f\" over the floor\n", a.x, a.y, a.z,
+                         std::acos (std::min (1.0, a.z)) * 180.0 / 3.14159265, spec.C.z - fz);
+        }
+        return 0;
+    }
+
     if (argc > 2 && juce::String (argv[2]) == "legs")
     {
         namespace wire = tympanis::ui::wire;

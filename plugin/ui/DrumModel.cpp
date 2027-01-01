@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include "DrumModel.h"
 #include "HeadGrid.h"
 #include "../KitMap.h"
@@ -2136,7 +2137,7 @@ double beaterRadius (double headDiameterIn, double dropIn, double riserIn)
     return std::clamp ((7.3 + (8.4 - dropIn) * std::cos (9.0 * kPi / 180) - riserIn - r) / r, 0.0, 0.95);
 }
 
-void addSnareStand (DrumDrawing& out, const DrumSpec& snare, const Camera& cam, double floorZ)
+void addSnareStand (DrumDrawing& out, const DrumSpec& snare, const Camera& cam, double floorZ, std::vector<std::pair<V3, V3>>* world)
 {
     // As Kris's photo (2027-01-01, a double-braced snare stand, seen from the front: its wing bolts on the left):
     // two legs toward the player and one back, each leg an upper bar from the top collar and a lower bar from the low
@@ -2174,6 +2175,7 @@ void addSnareStand (DrumDrawing& out, const DrumSpec& snare, const Camera& cam, 
         return false;
     };
     auto seg = [&] (V3 p, V3 q, Rgb c, float w = 1) {
+        if (world != nullptr) world->push_back ({ p, q });
         // in pieces of an inch at most, each on its own layer
         const int n = std::max (1, (int) std::ceil (length (q - p) / 1.0));
         for (int i = 0; i < n; ++i)
@@ -2325,7 +2327,7 @@ void addSnareStand (DrumDrawing& out, const DrumSpec& snare, const Camera& cam, 
     }
 }
 
-void addFloorTomLegs (DrumDrawing& out, const DrumSpec& tom, const Camera& cam, double floorZ, V3 towardSnare)
+void addFloorTomLegs (DrumDrawing& out, const DrumSpec& tom, const Camera& cam, double floorZ, V3 towardSnare, std::vector<std::pair<V3, V3>>* world)
 {
     // MOCKUP (Kris, 2027-01-01, his photo of a floor tom): three legs, one toward the snare. Each leg a rod through a
     // bracket on the shell (low on the shell, a chrome block standing off it with its bolt out to the side and a memory
@@ -2354,6 +2356,7 @@ void addFloorTomLegs (DrumDrawing& out, const DrumSpec& tom, const Camera& cam, 
         return false;
     };
     auto seg = [&] (V3 p, V3 q, Rgb c, float w = 1) {
+        if (world != nullptr) world->push_back ({ p, q });
         const int n = std::max (1, (int) std::ceil (length (q - p) / 1.0));
         for (int i = 0; i < n; ++i)
         {
@@ -2476,6 +2479,307 @@ void addFloorTomLegs (DrumDrawing& out, const DrumSpec& tom, const Camera& cam, 
     }
 }
 
+void addGongStand (DrumDrawing& out, const DrumSpec& gong, const Camera& cam, double floorZ, std::vector<std::pair<V3, V3>>* world)
+{
+    // MOCKUP (Kris, 2027-01-01, TAMA's gong bass stand, his photo): the drum hangs between two posts on a pivot through
+    // its sides (so it tilts); each post a lower tube from a cast foot, a height clamp with its T screw, a thinner upper
+    // tube, an elbow into the mount on the shell with its T knob; the two feet on casters (one at each end), joined by
+    // two cross tubes clamped to them.
+    V3 a, u, v;
+    basis (gong.axis, a, u, v);
+    const V3 Z { 0, 0, 1 };
+    const auto out0 = out.segments.size();
+    const V3 B = gong.C - gong.d * a;
+    const double bodyR = (gong.r + 0.5) * cam.scale, bodyH = gong.d * cam.scale;
+    const V3 Bd = cam.drawn (B);
+    auto hidden = [&] (V3 p) {
+        const V3 q = cam.drawn (p), toEye = normalised (cam.pos - q);
+        for (int i = 1; i < 240; ++i)
+        {
+            const V3 x = q + (0.25 * i) * toEye - Bd;
+            const double h = dot (x, a);
+            if (h < 0.05 || h > bodyH)
+                continue;
+            if (length (x - h * a) < bodyR)
+                return true;
+        }
+        return false;
+    };
+    auto seg = [&] (V3 p, V3 q, Rgb c, float w = 1) {
+        if (world != nullptr) world->push_back ({ p, q });
+        const int n = std::max (1, (int) std::ceil (length (q - p) / 1.0));
+        for (int i = 0; i < n; ++i)
+        {
+            const V3 p0 = p + (q - p) * ((double) i / n), p1 = p + (q - p) * ((double) (i + 1) / n);
+            out.segments.push_back ({ cam.project (p0), cam.project (p1), c, w, hidden (0.5 * (p0 + p1)) });
+        }
+    };
+    auto path = [&] (const std::vector<V3>& pts, Rgb c, float w = 1, bool closed = false) {
+        for (size_t i = 0; i + 1 < pts.size(); ++i)
+            seg (pts[i], pts[i + 1], c, w);
+        if (closed && pts.size() > 2)
+            seg (pts.back(), pts.front(), c, w);
+    };
+    auto circle = [&] (V3 c, V3 e1, V3 e2, double rr, Rgb col2, int n = 16) {
+        std::vector<V3> pts;
+        for (int i = 0; i <= n; ++i)
+        {
+            const double t = 2 * kPi * i / n;
+            pts.push_back (c + rr * std::cos (t) * e1 + rr * std::sin (t) * e2);
+        }
+        path (pts, col2);
+    };
+    auto perp = [&] (V3 ax) { return normalised (cross (ax, std::abs (ax.z) > 0.9 ? V3 { 1, 0, 0 } : Z)); };
+    auto tube = [&] (V3 c0, V3 ax, double len, double rr, Rgb c, int n = 16) {
+        const V3 e1 = perp (ax), e2 = cross (ax, e1);
+        circle (c0, e1, e2, rr, c * 0.85, n);
+        circle (c0 + len * ax, e1, e2, rr, c * 0.85, n);
+        for (int k = 0; k < 4; ++k)
+        {
+            const double t = 2 * kPi * (k + 0.5) / 4;
+            const V3 e = rr * (std::cos (t) * e1 + std::sin (t) * e2);
+            seg (c0 + e, c0 + len * ax + e, k % 2 == 0 ? c : c * 0.75);
+        }
+    };
+    auto box = [&] (V3 c, V3 e1, V3 e2, V3 e3, Rgb col2) {
+        std::vector<V3> lo, hi;
+        for (const auto& sgn : { std::pair<double, double> { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } })
+        {
+            lo.push_back (c + sgn.first * e1 + sgn.second * e2 - e3);
+            hi.push_back (c + sgn.first * e1 + sgn.second * e2 + e3);
+        }
+        path (lo, col2, 1, true);
+        path (hi, col2, 1, true);
+        for (int k = 0; k < 4; ++k)
+            seg (lo[(size_t) k], hi[(size_t) k], col2 * 0.8);
+    };
+    // a T screw: a stem out along dir, a bar across its end
+    auto tscrew = [&] (V3 p0, V3 dir, V3 across, Rgb c, double len = 0.7) {
+        tube (p0, dir, len, 0.09, c, 8);
+        const V3 e = p0 + len * dir, w = normalised (across);
+        tube (e - 0.45 * w, w, 0.9, 0.11, c, 8);
+    };
+    const Rgb chrome = kChrome, dim = kChromeD, rubber = kRubber * 0.85;
+
+    // the pivot: horizontal, across the drum's tilt, through the shell about a third of its depth down (the photo)
+    const V3 p = std::abs (a.z) > 0.99 ? V3 { 1, 0, 0 } : normalised (cross (a, Z));
+    const V3 q = normalised (cross (Z, p));          // along the feet
+    const V3 Mc = gong.C - 0.33 * gong.d * a;
+    const double postOut = gong.r + 2.2;              // the posts 2.2" out from the shell
+    const double footLen = 14.0, castH = 1.5, footTop = floorZ + 0.35 + castH;   // the feet on the floor, on rubber pads (no casters: Kris)
+    for (const double sgn : { -1.0, 1.0 })
+    {
+        const V3 side = sgn * p;
+        const V3 S = Mc + gong.r * side;              // the mount on the shell
+        const V3 T = Mc + postOut * side;             // the post's top, level with the pivot
+        const V3 F { T.x, T.y, floorZ };              // its foot, under it
+        // the mount: a plate on the shell, the pivot's stub out to the elbow, the T knob beyond it
+        box (S + 0.15 * side, 0.15 * side, 0.9 * q, 1.1 * Z, chrome);
+        tube (S + 0.3 * side, side, postOut - gong.r - 0.3, 0.32, chrome, 14);
+        box (T, 0.6 * side, 0.6 * q, 0.75 * Z, chrome);                        // the elbow block
+        tscrew (T + 0.6 * side, side, q, chrome, 0.8);                         // the tilt's T knob
+        // the post: lower tube, memory lock, height clamp with its T screw, upper tube to the elbow
+        const double hc = footTop + 0.45 * (T.z - 0.75 - footTop);
+        tube (V3 { F.x, F.y, footTop }, Z, hc - footTop, 0.6, chrome, 16);
+        tube (V3 { F.x, F.y, hc }, Z, 0.35, 0.74, dim, 14);
+        tube (V3 { F.x, F.y, hc + 0.35 }, Z, 1.4, 0.78, chrome, 16);
+        tscrew (V3 { F.x, F.y, hc + 1.05 } + 0.78 * q, q, Z, chrome, 0.7);
+        tube (V3 { F.x, F.y, hc + 1.75 }, Z, std::max (0.5, T.z - 0.75 - (hc + 1.75)), 0.42, chrome, 14);
+        // the cast foot: a long low block along q, a boss round the post, a caster at each end
+        box (V3 { F.x, F.y, footTop - 0.5 * castH }, 0.5 * footLen * q, 0.8 * side, 0.5 * castH * Z, dim);
+        tube (V3 { F.x, F.y, footTop - castH }, Z, castH + 0.9, 0.95, dim, 16);
+        for (const double e : { -1.0, 1.0 })   // a rubber pad under each end
+            box (V3 { F.x, F.y, floorZ + 0.175 } + (0.5 * footLen - 1.2) * e * q, 1.1 * q, 0.9 * side, 0.175 * Z, rubber);
+    }
+    // the two cross tubes between the feet, clamped to them (a T screw at each)
+    const V3 FL = V3 { Mc.x, Mc.y, 0 } - postOut * p, FR = V3 { Mc.x, Mc.y, 0 } + postOut * p;
+    for (const double e : { -1.0, 1.0 })
+    {
+        const V3 p0 = V3 { FL.x, FL.y, footTop - 0.6 } + 3.4 * e * q + 0.9 * p;
+        const V3 p1 = V3 { FR.x, FR.y, footTop - 0.6 } + 3.4 * e * q - 0.9 * p;
+        tube (p0, normalised (p1 - p0), length (p1 - p0), 0.45, chrome, 14);
+        for (const V3& c : { p0, p1 })
+            tscrew (c + 0.5 * Z, Z, q, chrome, 0.6);
+    }
+
+    for (size_t i = out0; i < out.segments.size(); ++i)
+    {
+        const auto& sg = out.segments[i];
+        out.x0 = std::min ({ out.x0, sg.a.x, sg.b.x });
+        out.y0 = std::min ({ out.y0, sg.a.y, sg.b.y });
+        out.x1 = std::max ({ out.x1, sg.a.x, sg.b.x });
+        out.y1 = std::max ({ out.y1, sg.a.y, sg.b.y });
+    }
+}
+
+void addOctobanStand (DrumDrawing& out, const std::vector<DrumSpec>& tubes, const Camera& cam, double floorZ,
+                      std::vector<std::pair<V3, V3>>* world)
+{
+    // MOCKUP (Kris, 2027-01-01, TAMA's octoban stand, his photos: "one stand for all four"): a double-braced tripod, a
+    // lower tube with its height clamp and wing bolt, a thinner upper tube up to a round tilter; from it a rod along the
+    // octobans' axis up the gap between the four shells to the holder in their middle, a little under the heads, a short
+    // arm from the holder to a bracket on each shell.
+    if (tubes.size() != 4)
+        return;
+    const V3 Z { 0, 0, 1 };
+    const V3 a = normalised (tubes[0].axis);
+    const auto out0 = out.segments.size();
+    struct Body { V3 Bd, ax; double R, H; };
+    std::vector<Body> bodies;
+    for (const auto& t : tubes)
+        bodies.push_back ({ cam.drawn (t.C - t.d * a), a, (t.r + 0.4) * cam.scale, t.d * cam.scale });
+    auto hidden = [&] (V3 p) {
+        const V3 q = cam.drawn (p), toEye = normalised (cam.pos - q);
+        for (int i = 1; i < 320; ++i)
+        {
+            const V3 x0 = q + (0.25 * i) * toEye;
+            for (const auto& b : bodies)
+            {
+                const V3 x = x0 - b.Bd;
+                const double h = dot (x, b.ax);
+                if (h < 0.05 || h > b.H)
+                    continue;
+                if (length (x - h * b.ax) < b.R)
+                    return true;
+            }
+        }
+        return false;
+    };
+    auto seg = [&] (V3 p, V3 q, Rgb c, float w = 1) {
+        if (world != nullptr) world->push_back ({ p, q });
+        const int n = std::max (1, (int) std::ceil (length (q - p) / 1.0));
+        for (int i = 0; i < n; ++i)
+        {
+            const V3 p0 = p + (q - p) * ((double) i / n), p1 = p + (q - p) * ((double) (i + 1) / n);
+            out.segments.push_back ({ cam.project (p0), cam.project (p1), c, w, hidden (0.5 * (p0 + p1)) });
+        }
+    };
+    auto path = [&] (const std::vector<V3>& pts, Rgb c, float w = 1, bool closed = false) {
+        for (size_t i = 0; i + 1 < pts.size(); ++i)
+            seg (pts[i], pts[i + 1], c, w);
+        if (closed && pts.size() > 2)
+            seg (pts.back(), pts.front(), c, w);
+    };
+    auto circle = [&] (V3 c, V3 e1, V3 e2, double rr, Rgb col2, int n = 16) {
+        std::vector<V3> pts;
+        for (int i = 0; i <= n; ++i)
+        {
+            const double t = 2 * kPi * i / n;
+            pts.push_back (c + rr * std::cos (t) * e1 + rr * std::sin (t) * e2);
+        }
+        path (pts, col2);
+    };
+    auto perp = [&] (V3 ax) { return normalised (cross (ax, std::abs (ax.z) > 0.9 ? V3 { 1, 0, 0 } : Z)); };
+    auto tube = [&] (V3 c0, V3 ax, double len, double rr, Rgb c, int n = 16) {
+        const V3 e1 = perp (ax), e2 = cross (ax, e1);
+        circle (c0, e1, e2, rr, c * 0.85, n);
+        circle (c0 + len * ax, e1, e2, rr, c * 0.85, n);
+        for (int k = 0; k < 4; ++k)
+        {
+            const double t = 2 * kPi * (k + 0.5) / 4;
+            const V3 e = rr * (std::cos (t) * e1 + std::sin (t) * e2);
+            seg (c0 + e, c0 + len * ax + e, k % 2 == 0 ? c : c * 0.75);
+        }
+    };
+    auto bar = [&] (V3 p, V3 q, V3 side, double wd, double th, Rgb c) {
+        const V3 dir = normalised (q - p), s2 = normalised (side), n = normalised (cross (dir, s2));
+        const V3 w2 = 0.5 * wd * s2, t2 = 0.5 * th * n;
+        path ({ p - w2 + t2, q - w2 + t2, q + w2 + t2, p + w2 + t2 }, c, 1, true);
+        seg (p - w2 - t2, q - w2 - t2, c * 0.7);
+        seg (p + w2 - t2, q + w2 - t2, c * 0.7);
+    };
+    auto box = [&] (V3 c, V3 e1, V3 e2, V3 e3, Rgb col2) {
+        std::vector<V3> lo, hi;
+        for (const auto& sgn : { std::pair<double, double> { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } })
+        {
+            lo.push_back (c + sgn.first * e1 + sgn.second * e2 - e3);
+            hi.push_back (c + sgn.first * e1 + sgn.second * e2 + e3);
+        }
+        path (lo, col2, 1, true);
+        path (hi, col2, 1, true);
+        for (int k = 0; k < 4; ++k)
+            seg (lo[(size_t) k], hi[(size_t) k], col2 * 0.8);
+    };
+    auto wing = [&] (V3 p, V3 dir, V3 across, Rgb c, double len = 0.7) {
+        tube (p, dir, len, 0.1, c, 10);
+        const V3 e = p + len * dir, w = normalised (across);
+        path ({ e - 0.15 * w, e - 0.55 * w + 0.3 * dir, e + 0.55 * w + 0.3 * dir, e + 0.15 * w }, c, 1, true);
+    };
+    const Rgb chrome = kChrome, dim = kChromeD, rubber = kRubber * 0.85;
+
+    // the holder: in the middle of the four, 4.5" under the heads (the photos: a little under the top lugs)
+    V3 G {};
+    double dMax = 0;
+    for (const auto& t : tubes) { G = G + 0.25 * t.C; dMax = std::max (dMax, t.d); }
+    const V3 H = G - 4.5 * a;
+    const V3 e1 = perp (a), e2 = cross (a, e1);
+    box (H, 0.55 * e1, 0.55 * e2, 1.3 * a, chrome);
+    for (const auto& t : tubes)
+    {
+        // the arm out to the shell, and its bracket on the shell
+        const V3 onAxis = t.C - 4.5 * a;
+        const V3 toT = normalised (onAxis - H);
+        const V3 S = onAxis - t.r * toT;                         // the shell's point facing the middle
+        tube (H + 0.55 * toT, toT, std::max (0.05, length (S - H) - 0.55 - 0.3), 0.18, chrome, 10);
+        box (S - 0.15 * toT, 0.15 * toT, 0.45 * normalised (cross (a, toT)), 0.8 * a, chrome);
+    }
+    // the rod along the axis down the gap, out past the longest shell's end, to the tilter
+    const V3 T = G - (dMax + 2.5) * a;
+    tube (T + 1.0 * a, a, length (H - 1.3 * a - (T + 1.0 * a)), 0.36, chrome, 12);
+    const V3 across = std::abs (a.z) > 0.99 ? V3 { 1, 0, 0 } : normalised (cross (a, Z));   // the tilter's pivot
+    const V3 face = normalised (cross (across, Z));
+    tube (T - 0.7 * across, across, 1.4, 1.2, chrome, 24);                          // the tilter, round
+    circle (T - 0.72 * across, face, Z, 0.85, dim, 20);
+    wing (T + 0.7 * across, across, Z, chrome, 0.8);
+    // the column: from the tilter straight down; the base's collar 6" up
+    const V3 col { T.x, T.y, floorZ };
+    const double collarZ = floorZ + 6.0, lowZ = floorZ + 1.8, spread = 9.0, footZ = floorZ + 1.2;
+    const double top = T.z - 1.2;
+    const double clamp0 = collarZ + std::max (2.0, 0.5 * (top - collarZ) - 1.0);
+    tube (V3 { col.x, col.y, collarZ }, Z, clamp0 - collarZ, 0.68, chrome);                   // the lower tube
+    tube (V3 { col.x, col.y, clamp0 }, Z, 0.35, 0.82, dim);                                   // the memory lock
+    tube (V3 { col.x, col.y, clamp0 + 0.35 }, Z, 1.6, 0.8, chrome);                           // the height clamp
+    wing (V3 { col.x, col.y, clamp0 + 1.15 } + 0.8 * face, face, Z, chrome, 0.9);
+    tube (V3 { col.x, col.y, clamp0 + 1.95 }, Z, std::max (0.5, top - (clamp0 + 1.95)), 0.5, chrome);   // the upper tube
+    // the double-braced base
+    tube (V3 { col.x, col.y, collarZ - 1.1 }, Z, 1.1, 0.78, chrome);
+    tube (V3 { col.x, col.y, lowZ - 0.5 }, Z, 0.9, 0.7, chrome);
+    for (const double deg : { 90.0, 90.0 + 120.0, 90.0 - 120.0 })
+    {
+        const double t = deg * kPi / 180.0;
+        const V3 dir = std::cos (t) * across + std::sin (t) * face;
+        const V3 side = normalised (cross (Z, dir));
+        const V3 foot = V3 { col.x, col.y, footZ } + spread * dir;
+        const V3 up0 = V3 { col.x, col.y, collarZ - 0.6 } + 0.78 * dir, lo0 = V3 { col.x, col.y, lowZ } + 0.7 * dir;
+        const V3 knee = up0 + 0.55 * (foot - up0);
+        bar (up0, foot, side, 0.24, 0.55, chrome);
+        bar (lo0, knee, side, 0.24, 0.45, dim);
+        for (const V3& q : { up0, lo0, knee })
+            circle (q, side, normalised (cross (side, dir)), 0.13, dim, 8);
+        const V3 f0 = V3 { foot.x, foot.y, floorZ } - 0.9 * dir, f1 = f0 + 2.6 * dir;
+        const V3 t0 = f0 + V3 { 0, 0, 1.7 } + 0.3 * dir, t1 = f1 + V3 { 0, 0, 0.5 } - 0.3 * dir;
+        path ({ f0 - 0.75 * side, f1 - 0.75 * side, f1 + 0.75 * side, f0 + 0.75 * side }, rubber, 1, true);
+        path ({ t0 - 0.6 * side, t1 - 0.6 * side, t1 + 0.6 * side, t0 + 0.6 * side }, rubber, 1, true);
+        for (const double sd : { -1.0, 1.0 })
+        {
+            seg (f0 + sd * 0.75 * side, t0 + sd * 0.6 * side, rubber);
+            seg (f1 + sd * 0.75 * side, t1 + sd * 0.6 * side, rubber);
+        }
+    }
+
+    for (size_t i = out0; i < out.segments.size(); ++i)
+    {
+        const auto& sg = out.segments[i];
+        out.x0 = std::min ({ out.x0, sg.a.x, sg.b.x });
+        out.y0 = std::min ({ out.y0, sg.a.y, sg.b.y });
+        out.x1 = std::max ({ out.x1, sg.a.x, sg.b.x });
+        out.y1 = std::max ({ out.y1, sg.a.y, sg.b.y });
+    }
+}
+
+static std::vector<std::pair<V3, V3>>* gPedalWorld = nullptr;   // MOCKUP (mockPedalWorld)
+void mockPedalWorld (std::vector<std::pair<V3, V3>>* w) { gPedalWorld = w; }
+
 void addKickPedal (DrumDrawing& out, const DrumSpec& kick, const Camera& cam, double sel, double swing, PedalParts parts)
 {
     V3 a, u, v;
@@ -2489,7 +2793,10 @@ void addKickPedal (DrumDrawing& out, const DrumSpec& kick, const Camera& cam, do
     const double bright = 1.0 + 0.35 * sel;
     const bool fixedParts = parts != PedalParts::moving, movingParts = parts != PedalParts::fixed;
     auto P = [&] (double x, double f, double z) { return O + x * X + f * F + z * Z; };
-    auto seg = [&] (V3 p, V3 q, Rgb c, float w = 1) { out.segments.push_back ({ cam.project (p), cam.project (q), c * bright, w, false }); };
+    auto seg = [&] (V3 p, V3 q, Rgb c, float w = 1) {
+        if (gPedalWorld != nullptr) gPedalWorld->push_back ({ p, q });
+        out.segments.push_back ({ cam.project (p), cam.project (q), c * bright, w, false });
+    };
     auto path = [&] (const std::vector<V3>& pts, Rgb c, float w = 1, bool closed = false) {
         for (size_t i = 0; i + 1 < pts.size(); ++i)
             seg (pts[i], pts[i + 1], c, w);
@@ -3512,10 +3819,21 @@ Camera orthoKitCamera (double pixelsPerIn, double cx, double cy)
 }
 }
 
+static double gFitScale = 1.0, gFitTop = 232.0;   // MOCKUP (mockKitFit)
 Camera kitCamera()
 {
-    return orthoKitCamera (kKitPixelsPerIn, 870, 600);
+    // MOCKUP (Kris, 2027-01-01: "We cant have drawings cutoff"): with the drawn hardware (MODALIS_MOCK_HW 70, 71) the kit
+    // 28 units higher, so the floor toms' and the snare stand's feet stay inside the view
+    const char* m = std::getenv ("MODALIS_MOCK_HW");
+    const int hw = m != nullptr ? std::atoi (m) : 0;
+    if (hw != 70 && hw != 71)
+        return orthoKitCamera (kKitPixelsPerIn, 870, 600);
+    // scaled about the line y = fitTop (mockKitFit), kept where it was
+    const double cy = gFitTop + (572 - gFitTop) * gFitScale;
+    return orthoKitCamera (kKitPixelsPerIn * gFitScale, 870, cy);
 }
+void mockKitFit (double scale, double top) { gFitScale = scale; gFitTop = top; }
+double mockKitFitScale() { return gFitScale; }
 
 Camera kitSideCamera (int side)
 {

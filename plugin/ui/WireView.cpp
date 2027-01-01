@@ -961,6 +961,7 @@ double kickTopAt (double x, double y)
     }
     return best;
 }
+bool gMockFitting = false;   // MOCKUP: building again at the fitted kit camera
 int mockHw()
 {
     const char* v = std::getenv ("MODALIS_MOCK_HW");
@@ -1269,20 +1270,45 @@ void WireView::build (float scale)
                 auto ks = wire::kitSpec (layout[k], 0.0);
                 ks.beaterDrop = beaterDrops[(size_t) layout[k].drum];
                 wire::setHeads (ks, calfHeads[(size_t) layout[k].drum], feltBeaters[(size_t) layout[k].drum]);
+                if (mockHw() == 71) wire::mockPedalWorld (&it.shadowLines);   // MOCKUP: its shadow on the floor (the beater at rest)
                 wire::addKickPedal (it.drawing, ks, icam, 0.0, 0.0, wire::PedalParts::fixed);
+                if (mockHw() == 71)
+                {
+                    wire::DrumDrawing rest;
+                    wire::addKickPedal (rest, ks, icam, 0.0, 0.0, wire::PedalParts::moving);
+                    wire::mockPedalWorld (nullptr);
+                }
                 it.pedal = true;
                 it.pedalKick = ks;
                 it.pedalCam = icam;
             }
             if ((mockHw() == 70 || mockHw() == 71) && spec.kind == wire::Kind::snare)
-                wire::addSnareStand (it.drawing, spec, icam, mockFloorZ());   // MOCKUP: drawn hardware, the snare stand
+                wire::addSnareStand (it.drawing, spec, icam, mockFloorZ(), &it.shadowLines);   // MOCKUP: drawn hardware, the snare stand
+            if ((mockHw() == 70 || mockHw() == 71) && spec.kind == wire::Kind::octo)
+            {
+                // MOCKUP: one stand for the four octobans, drawn with the farthest of them (the nearer ones drawn over it)
+                std::vector<wire::DrumSpec> tubes;
+                int farthest = -1;
+                double farDepth = -1e18;
+                for (size_t j = 0; j < layout.size(); ++j)
+                    if (layout[j].spec.kind == wire::Kind::octo)
+                    {
+                        tubes.push_back (wire::kitSpec (layout[j], depthOff[(size_t) layout[j].drum]));
+                        const double dj = cam.depth (tubes.back().C);
+                        if (dj > farDepth) { farDepth = dj; farthest = (int) j; }
+                    }
+                if (farthest == (int) k)
+                    wire::addOctobanStand (it.drawing, tubes, icam, mockFloorZ(), &it.shadowLines);
+            }
+            if ((mockHw() == 70 || mockHw() == 71) && spec.kind == wire::Kind::gong)
+                wire::addGongStand (it.drawing, spec, icam, mockFloorZ(), &it.shadowLines);   // MOCKUP: the gong drum's stand
             if ((mockHw() == 70 || mockHw() == 71) && spec.kind == wire::Kind::floor && std::getenv ("MODALIS_MOCK_NOLEGS") == nullptr)
             {
                 // MOCKUP: the floor toms' legs, one toward the snare
                 wire::V3 toSnare { 0, -1, 0 };
                 for (const auto& l : layout)
                     if (l.spec.kind == wire::Kind::snare) { toSnare = l.spec.C - spec.C; break; }
-                wire::addFloorTomLegs (it.drawing, spec, icam, mockFloorZ(), toSnare);
+                wire::addFloorTomLegs (it.drawing, spec, icam, mockFloorZ(), toSnare, &it.shadowLines);
             }
             it.drawing.depth += layout[k].depthBias;
             it.depth = it.drawing.depth;
@@ -1641,6 +1667,27 @@ void WireView::build (float scale)
                 }
             }
         }
+        // MOCKUP (Kris, 2027-01-01: "We cant have drawings cutoff"): with the drawn hardware, the kit scaled about its top
+        // (the cymbals' line) until every drum's drawing, its hardware with it, ends 14 units above the view's bottom
+        if ((hwStyle == 70 || hwStyle == 71) && ! gMockFitting)
+        {
+            float maxY = -1e9f;
+            for (const auto& it : items)
+                if (it.kind != ItemKind::cymbal)
+                    maxY = std::max (maxY, it.drawing.y1);
+            const float limit = (float) designArea.getBottom() - 14.0f, top = 232.0f;
+            if (maxY > limit)
+            {
+                const double s = wire::mockKitFitScale() * (limit - top) / (maxY - top);
+                wire::mockKitFit (s, top);
+                for (auto& slot : cymbalSlots)   // the cymbals made again at the new camera (they keep theirs)
+                    slot.wire.reset();
+                gMockFitting = true;
+                build (scale);
+                gMockFitting = false;
+                return;
+            }
+        }
         std::stable_sort (items.begin(), items.end(), [] (const Item& a, const Item& b) { return a.depth > b.depth; });
         // the moving cymbals drawn half each frame (15 Hz each): every other one, far to near; the
         // pedal with the hats
@@ -1894,7 +1941,36 @@ void WireView::build (float scale)
                 g.saveState();
                 g.reduceClipRegion (daisTop);
             }
-            if (fstyle == 10 || fstyle == 11)
+            if (style == 71)
+            {
+                // Kris (2027-01-01: "all floor colloring needs to fade naturally to background"): the floor's colour one smooth
+                // radial fade (its old 14 layers' strength at the centre), sized to die out inside the view with room to
+                // spare, its ripples fading out before its edge
+                double rx = hx + 26.0, ry = hy + 22.0;
+                for (int tries = 0; tries < 40; ++tries)
+                {
+                    float ex0 = 1e9f, ex1 = -1e9f, ey1 = -1e9f;
+                    for (int i = 0; i < 64; ++i)
+                    {
+                        const double t = juce::MathConstants<double>::twoPi * i / 64;
+                        const auto qq = P (mid.x + rx * std::cos (t), mid.y + ry * std::sin (t), fz);
+                        ex0 = std::min (ex0, qq.x); ex1 = std::max (ex1, qq.x); ey1 = std::max (ey1, qq.y);
+                    }
+                    if (ex0 >= 60.0f * builtScale && ex1 <= (float) pw - 60.0f * builtScale && ey1 <= (float) ph + 40.0f * builtScale)
+                        break;
+                    rx *= 0.96;
+                    ry *= 0.97;
+                }
+                glow (mid, rx, ry, radial (floorC, { { 0.0, 0.36f }, { 0.25, 0.32f }, { 0.5, 0.22f }, { 0.7, 0.11f }, { 0.85, 0.04f }, { 1.0, 0.0f } }));
+                for (double r = 10.0; r < 0.9 * rx; r += 7.0)
+                {
+                    const double k = r / rx;
+                    const float a = 0.42f * (float) std::exp (-std::pow (r / (hx + 14.0), 2.0) * 1.6) * (float) std::pow (std::max (0.0, 1.0 - k * k), 2.0);
+                    g.setColour (juce::Colour (0xffe0cfb0).withAlpha (a));
+                    g.strokePath (ellipsePath (mid, r, r * ry / rx), juce::PathStrokeType (1.0f * builtScale));
+                }
+            }
+            else if (fstyle == 10 || fstyle == 11)
             {
                 // the floor Kris picked (2026-12-31): 14 layers, each a little smaller, #B8A58A at 1.8 %
                 for (int i = 14; i >= 1; --i)
@@ -1985,6 +2061,7 @@ void WireView::build (float scale)
             {
                 // the light above and behind the kit (the page's spotlight): every drum's and stand's shadow cast on the floor
                 const wire::V3 L { kitMid.x, kitMid.y + 70.0, fz + 170.0 };
+                const float shK = style == 71 ? 0.8f : 1.0f;   // Kris (2027-01-01): "Make floor shadows about 20% dimmer"
                 const auto onFloor = [&] (wire::V3 q) { const double k = (L.z - fz) / std::max (1.0, L.z - q.z); return L + (q - L) * k; };
                 for (const auto& it : items)
                 {
@@ -2019,10 +2096,10 @@ void WireView::build (float scale)
                             sh.closeSubPath();
                             for (const float w : { 9.0f, 5.0f, 2.0f })   // a soft edge
                             {
-                                g.setColour (juce::Colours::black.withAlpha (0.10f));
+                                g.setColour (juce::Colours::black.withAlpha (0.10f * shK));
                                 g.strokePath (sh, juce::PathStrokeType (w * builtScale, juce::PathStrokeType::curved));
                             }
-                            g.setColour (juce::Colours::black.withAlpha (0.42f));
+                            g.setColour (juce::Colours::black.withAlpha (0.42f * shK));
                             g.fillPath (sh);
                         }
                     }
@@ -2038,15 +2115,41 @@ void WireView::build (float scale)
                             if (i == 0) sh.startNewSubPath (q); else sh.lineTo (q);
                         }
                         sh.closeSubPath();
-                        g.setColour (juce::Colours::black.withAlpha (0.28f));
+                        g.setColour (juce::Colours::black.withAlpha (0.28f * shK));
                         g.fillPath (sh);
                     }
-                    for (const auto& l : it.shadowLines)   // its stand's shadow, soft (52 only)
+                    if (style == 71)
                     {
-                        if (style != 52)
+                        // where its hardware stands on the floor (the feet, the pedals' base plates): a soft dark contact spot
+                        std::vector<wire::V3> spots;
+                        for (const auto& l : it.shadowLines)
+                            for (const auto& q : { l.first, l.second })
+                                if (q.z - fz < 0.6)
+                                {
+                                    bool seen = false;
+                                    for (const auto& sp : spots) if (std::hypot (sp.x - q.x, sp.y - q.y) < 1.5) { seen = true; break; }
+                                    if (! seen) spots.push_back (q);
+                                }
+                        for (const auto& sp : spots)
+                            glow (wire::V3 { sp.x, sp.y, fz }, 2.2, 2.2, radial (juce::Colours::black, { { 0.0, 0.55f * shK }, { 0.5, 0.28f * shK }, { 1.0, 0.0f } }));
+                    }
+                    for (const auto& l : it.shadowLines)   // its stand's shadow, soft (52; 71: the drawn hardware's)
+                    {
+                        if (style != 52 && style != 71)
                             break;
                         const auto a = onFloor (l.first), b = onFloor (l.second);
                         const juce::Line<float> ln (P (a.x, a.y, fz), P (b.x, b.y, fz));
+                        if (style == 71)
+                        {
+                            // thin parts: a narrow, soft shadow, darker and sharper where the part is near the floor
+                            const float nearF = (float) std::exp (-std::max (0.0, 0.5 * (l.first.z + l.second.z) - fz) / 6.0);
+                            for (const auto& wa : { std::pair<float, float> { 3.4f, 0.07f }, { 1.8f, 0.12f }, { 0.9f, 0.20f } })
+                            {
+                                g.setColour (juce::Colours::black.withAlpha (wa.second * (0.8f + 0.9f * nearF) * shK));
+                                g.drawLine (ln, wa.first * builtScale);
+                            }
+                            continue;
+                        }
                         for (const auto& wa : { std::pair<float, float> { 4.5f, 0.16f }, { 2.6f, 0.26f }, { 1.2f, 0.40f } })
                         {
                             g.setColour (juce::Colours::black.withAlpha (wa.second));
