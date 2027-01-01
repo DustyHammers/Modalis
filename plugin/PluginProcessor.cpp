@@ -1235,6 +1235,8 @@ void TympanisProcessor::configureKit(Kit& kk)
         //    low velocities); each layer's slot amplitudes (0-0.3 s), the layer's energy kept (its last row); the models
         //    untouched; the hardest layer as before
         //  - the rim shot (render F): the stick on the steel hoop (setRimContact)
+        // the rack and floor toms' rim shots: the stick's tip strikes the head as a head hit does (Drum::setTomRim)
+        if (hasTomWoodHoops(info)) kk.drum(info.engine).setTomRim(true);
         if (typeKey(info) == "snarecu")
         {
             struct G { Art art; int layer; double lo, hi, db; };

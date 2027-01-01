@@ -255,6 +255,15 @@ public:
     void setHoopMaterial(const HoopMaterial* m) { hoopMat_ = m; if (r_) r_->setHoopMaterial(m); }
     // the contact time at the stick's speed v0 (m/s) on a hoop of this material (Hertz, kStickMass)
     static double rimContactTau(const HoopMaterial& m, double v0);
+    // The toms' rim shots (Kris, 2027-01-01, ladders *_RimShot_DieCast_NEW: "sounds better"; plugin only; off: as
+    // built). They were built with the head struck at r 0.9 at Snare 2's rim / head level, velocity by velocity, and its
+    // hoop and crack at Snare 2's balance, velocity by velocity (tools/fit/toms_stereo/tools/build_rim_stereo.py), so
+    // the drum's tone stalled from about velocity 50 to 100 and sat under the crack. In a rim shot the stick's tip
+    // strikes the head as a head hit does (the shaft meets the hoop inches up the stick): the head part is the head hit
+    // itself, one rim layer per head layer (its slots, tones and noise), so it follows the head at every velocity; the
+    // hoop's parts and the crack (from the rim layer at that velocity, between two the harder) follow it at the hardest
+    // hit's balance, levels as the modes sound (modalEnergy). Built once per drum from its data.
+    void setTomRim(bool on);
     // The level match per engine drum: the Snare's wires-on model -3.0 dB, its wires-off model
     // -3.4 (their wood cross sticks' rms over velocities 0.3 .. 1, variation off); 0 for any other.
     // (The rim shots': woodRimTrimDb.)
@@ -532,6 +541,8 @@ private:
     const WoodTone* wt_ = &kWoodTone;
     const HoopMaterial* hoopMat_ = nullptr;   // setHoopMaterial
     std::vector<char> hoopKind_;              // the rim shot's parts: 1 the hoop's own modes, 2 the shell through it (makeWoodKinds)
+    bool tomRim_ = false;                     // setTomRim
+    std::vector<Layer> tomRimL_;
     // the head type and the felt beater (setCalf, setFeltBeater), from the next hit
     bool calf_ = false, felt_ = false;
     bool calfSplit_ = false;

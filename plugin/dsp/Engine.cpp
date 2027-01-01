@@ -1,3 +1,4 @@
+#include <complex>
 #include "Engine.h"
 #include "Lugs.h"
 
@@ -245,7 +246,7 @@ void Drum::useArt(Art a)
 {
     if (! d_->hasArt(a)) a = Art::Head;
     art_ = a;
-    L_ = &d_->arts[(size_t) a];
+    L_ = (a == Art::Rim && tomRim_ && ! tomRimL_.empty()) ? &tomRimL_ : &d_->arts[(size_t) a];
     hasGw_ = ! (*L_)[0].glideW.empty();
 }
 
@@ -949,7 +950,7 @@ void Drum::contactDamp(double vel, Art art, std::vector<double>& fac, double& tc
 {
     double r;
     if (isKick_) { r = 0.05; tc = 4.5e-3 * std::pow(vel + 0.1, -0.2); }
-    else if (art == Art::Rim) { r = 0.9; tc = 1.5e-3 * std::pow(vel + 0.1, -0.2); }
+    else if (art == Art::Rim) { r = tomRim_ && ! tomRimL_.empty() ? strikePos_ : 0.9; tc = 1.5e-3 * std::pow(vel + 0.1, -0.2); }
     else if (art == Art::Side) { r = 0.55; tc = 5e-3; }
     else { r = strikePos_; tc = 2.0e-3 * std::pow(vel + 0.1, -0.2); }
     gridRow(d_->shape2Grid, r, fac);          // fac holds s2 here
@@ -1857,6 +1858,77 @@ void Drum::makeWoodKinds()
         for (const auto& l : R) r = std::max(r, std::abs(l.amp[k]));
         if (r <= 0 || h > 0.1 * r) continue;
         hoopKind_[k] = R[0].freq[k] >= fHoop ? 1 : 2;
+    }
+}
+
+// The energy a set of modes plays from t0 to t1 s, with their phases (close modes that cancel count as they sound): for
+// each pair the difference-frequency term (the sum-frequency ones average out); e^((s_i + conj s_j) t) = u_i conj(u_j)
+static double modalEnergy(const std::vector<double>& f, const std::vector<double>& d, const std::vector<double>& a,
+                          const std::vector<double>& ph, const std::vector<char>* kinds, int kind, double t0, double t1)
+{
+    using C = std::complex<double>;
+    constexpr double tau = 2 * 3.14159265358979323846;
+    std::vector<size_t> ix;
+    for (size_t k = 0; k < a.size(); ++k)
+        if (a[k] != 0 && (kinds == nullptr || ((*kinds)[k] != 0) == (kind != 0))) ix.push_back(k);
+    std::vector<C> c, u0, u1;
+    for (size_t k : ix)
+    {
+        c.push_back(std::polar(a[k], ph[k]));
+        u0.push_back(std::exp(C(-d[k], tau * f[k]) * t0));
+        u1.push_back(std::exp(C(-d[k], tau * f[k]) * t1));
+    }
+    double e = 0;
+    for (size_t p = 0; p < ix.size(); ++p)
+        for (size_t q = 0; q < ix.size(); ++q)
+        {
+            const C sg(-(d[ix[p]] + d[ix[q]]), tau * (f[ix[p]] - f[ix[q]]));
+            const C in = std::abs(sg) < 1e-12 ? C(t1 - t0) : (u1[p] * std::conj(u1[q]) - u0[p] * std::conj(u0[q])) / sg;
+            e += 0.5 * (c[p] * std::conj(c[q]) * in).real();
+        }
+    return std::max(e, 0.0);
+}
+
+void Drum::setTomRim(bool on)
+{
+    if (r_) r_->setTomRim(on);
+    tomRim_ = on;
+    tomRimL_.clear();
+    if (! on) return;
+    const auto& H = d_->arts[(size_t) Art::Head];
+    const auto& R = d_->arts[(size_t) Art::Rim];
+    const size_t nr = R.size(), K = (size_t) K_;
+    if (nr < 2 || H.size() != 2 * (nr - 1) + 1 || hoopKind_.size() != K) return;   // the toms: rim layer j at head layer 2j
+    auto lvl = [&](const Layer& l, int kind) { return std::sqrt(modalEnergy(l.freq, l.decay, l.amp, l.phase, &hoopKind_, kind, 0.0, 0.5)); };
+    auto crackOf = [](const Layer& l) {
+        std::vector<double> f, d, a, ph;
+        for (const auto& m : l.trModes) { f.push_back(m[0]); d.push_back(m[1]); a.push_back(m[2]); ph.push_back(m[3]); }
+        return std::sqrt(modalEnergy(f, d, a, ph, nullptr, 0, 0.0, 0.05));
+    };
+    // the head part: the head hit itself (the tip strikes the head as in a head hit, with the stick's speed); the hoop's
+    // parts and the crack keep their level against it at the hardest hit (the rim shot's as built)
+    const double hn0 = lvl(H[0], 0), s = 1.0;
+    const double ro0 = lvl(R[0], 1), cr0 = crackOf(R[0]);
+    // one rim layer per head layer, so the head part blends between velocities exactly as a head hit does; the hoop's
+    // parts and crack from the rim layer at that velocity (between two: the harder), at the hardest hit's balance
+    for (size_t i = 0; i < H.size(); ++i)
+    {
+        const Layer& h = H[i];
+        const Layer& rj = R[i / 2];
+        Layer l = rj;
+        const double hn = lvl(h, 0), ro = lvl(rj, 1), cr = crackOf(rj);
+        const double cH = (ro > 0 && hn0 > 0) ? (ro0 / hn0) / (ro / hn) : 1.0;
+        const double cC = (cr > 0 && hn0 > 0) ? (cr0 / hn0) / (cr / hn) : 1.0;
+        for (size_t k = 0; k < K; ++k)
+        {
+            if (hoopKind_[k] == 0) { l.amp[k] = h.amp[k] * s; l.phase[k] = h.phase[k]; l.freq[k] = h.freq[k]; l.decay[k] = h.decay[k]; }
+            else l.amp[k] *= cH;
+        }
+        l.noisePeak = h.noisePeak; l.noiseDecay = h.noiseDecay;   // the tom head's own noise, at this velocity
+        for (auto& m : l.trModes) m[2] *= cC;
+        for (auto& p : l.trPulses) p[2] *= cC;
+        for (auto& b : l.trBurst) b[0] *= cC;
+        tomRimL_.push_back(std::move(l));
     }
 }
 

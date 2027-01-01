@@ -345,7 +345,7 @@ constexpr std::array<RowTrim, 23> kRowTrims { {
     { "tom3_rim", -8.5 },
     { "tom4_rim", -10.5 },
     { "tom5_rim", -6.5 },
-    { "tom6_rim", -4.0 },
+    { "tom6_rim", -5.0 },   // -4.0 until its rim shot's head part became the head hit (2027-01-01: -2.3 dBFS with -4.0)
     { "tom15_rim", -4.0 },  // the 15" (a kit-builder type; +0.0 dBFS untrimmed)
     { "octo1", -4.0 },      // the octobans (Kris, 2026-11-27)
     { "octo2", -4.0 },

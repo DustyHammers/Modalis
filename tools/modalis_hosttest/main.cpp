@@ -4483,6 +4483,36 @@ int runChecks()
                 tomOk = tomOk && headSame && std::abs(lv) < 1.0 && top < -1.5;
                 tomLv << t << " " << juce::String(top, 1) << " at " << juce::String(lv, 2) << (headSame ? "" : " head differs") << "  ";
             }
+            // the toms' rim shots (Kris, 2027-01-01, Drum::setTomRim): the drum's tone in a rim shot (60-1200 Hz, 30-300 ms)
+            // follows the head hit's from velocity to velocity (its steps 42 -> 127 and 85 -> 127 within 2 dB of the head's)
+            {
+                auto ringDb = [&](const std::vector<float>& y) {
+                    const double t0 = 100.0 / 44100.0 + 0.03, bin = 44100.0 / std::floor(0.27 * 44100);
+                    double e = 0;
+                    for (double f = std::ceil(60 / bin) * bin; f < 1200; f += bin) e += pw(y, t0, t0 + 0.27, f);
+                    return 10 * std::log10(e);
+                };
+                juce::String got;
+                bool ok = true;
+                for (const char* t : { "tom1", "tom2", "tom3", "tom4", "tom5", "tom6" })
+                {
+                    double rim[3] = {}, head[3] = {};
+                    const int vs[3] = { 42, 85, 127 };
+                    for (int i = 0; i < 3; ++i)
+                        for (const bool isRim : { false, true })
+                        {
+                            Host hh(44100, 256);
+                            hh.set((juce::String(t) + "_hit_variation").toRawUTF8(), 0.0f);
+                            const auto y = hh.play({ { 100, kRows[(size_t) rowIndex((juce::String(t) + (isRim ? "_rim" : "")).toRawUTF8())].defaultNote, vs[i] } }, 44100, 256);
+                            (isRim ? rim : head)[i] = ringDb(y);
+                        }
+                    const double d42 = (rim[0] - rim[2]) - (head[0] - head[2]), d85 = (rim[1] - rim[2]) - (head[1] - head[2]);
+                    ok = ok && std::abs(d42) < 2.0 && std::abs(d85) < 2.0 && rim[0] < rim[1] && rim[1] < rim[2];
+                    got << t << " " << juce::String(d42, 1) << "/" << juce::String(d85, 1) << "  ";
+                }
+                check(ok, "the toms' rim shots: the drum's tone rises with velocity as the head hit's (42/85 against 127, "
+                              "rim shot less head: " + got.trim() + " dB)");
+            }
             check(tomOk, "Wood Hoops: each tom's purpleheart rim shot darker on top (4-12 kHz, its first 30 ms) at its die-cast loudness, its head as on die-cast ("
                              + tomLv.trim() + " dB)");
         }
