@@ -1004,6 +1004,65 @@ int main (int argc, char** argv)
     // The copper snare's drawing (Kris, 2026-12-13): wires on and off, the plugin's sizes (copper-ui)
     // MOCKUP (scratch): the snare stand alone, as in Kris's photo (from the front, a little above), stand-alone.png and
     // with its snare, stand-snare.png
+    // MOCKUP (Kris, 2027-01-01): the floor toms' legs, each floor tom alone: as in the kit (legs-kit-K.png, from the
+    // KIT page's direction) and level from the front a little above, as his photo (legs-photo-K.png)
+    if (argc > 2 && juce::String (argv[2]) == "legs")
+    {
+        namespace wire = tympanis::ui::wire;
+        const auto& layout = wire::kitLayout();
+        double fz = 0.0;
+        wire::V3 snareC { 0, 0, 0 };
+        for (const auto& l : layout)
+        {
+            if (l.spec.kind == wire::Kind::kick && fz == 0.0) { const auto ks = wire::kitSpec (l, 0.0); fz = ks.C.z - ks.r - ks.riser; }
+            if (l.spec.kind == wire::Kind::snare) snareC = wire::kitSpec (l, 0.0).C;
+        }
+        for (size_t k = 0; k < layout.size(); ++k)
+        {
+            if (layout[k].spec.kind != wire::Kind::floor)
+                continue;
+            for (const bool photo : { false, true })
+            {
+                auto spec = wire::kitSpec (layout[k], 0.0);
+                wire::V3 toSnare = snareC - spec.C;
+                if (photo) { spec.axis = { 0, 0, 1 }; toSnare = { 0, 1, 0 }; }   // level; a leg at the back, as the photo
+                const int W = 900, H = 900;
+                const double az = photo ? 0.0 : (std::getenv ("MODALIS_LEGS_AZ") != nullptr ? std::atof (std::getenv ("MODALIS_LEGS_AZ")) : 0.0);
+                const double el = photo ? 12.0 : 21.0;
+                const wire::V3 target { spec.C.x, spec.C.y, fz + 0.5 * (spec.C.z - fz) };
+                const auto cam = wire::Camera::orbit (target, el, 90.0, 1900.0, W * 0.5, H * 0.5, az);
+                wire::DrumDrawing dr = wire::drawDrum (spec, cam, 0.0);
+                wire::addFloorTomLegs (dr, spec, cam, fz, toSnare);
+                for (auto& sg : dr.segments)
+                    sg.width *= 2.0f;
+                wire::Canvas c;
+                c.reset (W, H, 0.0f, 0.0f, 1.0f);
+                c.clear();
+                std::vector<float> m ((size_t) W * H, 0.0f);
+                c.draw (dr.segments, false);
+                c.fillMask (dr.bodyHull, m);
+                c.draw (dr.segments, true, m.data());
+                juce::Image img (juce::Image::RGB, W, H, true);
+                for (int y = 0; y < H; ++y)
+                    for (int x = 0; x < W; ++x)
+                    {
+                        const float* q = c.pixel (x, y);
+                        const auto cl = [] (float v) { return (juce::uint8) std::min (255.0f, std::max (14.0f, v)); };
+                        img.setPixelAt (x, y, juce::Colour (cl (q[0]), cl (q[1]), cl (q[2])));
+                    }
+                const auto f = dir.getChildFile (juce::String (photo ? "legs-photo-" : "legs-kit-") + juce::String ((int) k) + ".png");
+                f.deleteFile();
+                juce::FileOutputStream out (f);
+                juce::PNGImageFormat png;
+                png.writeImageToStream (img, out);
+                const auto bottom = spec.C - wire::normalised (spec.axis) * spec.d;
+                std::printf ("%s floor tom %d: bottom %.1f\" over the floor, axis tilt %.1f deg\n", photo ? "photo" : "kit", (int) k,
+                             bottom.z - fz, std::acos (std::min (1.0, wire::normalised (spec.axis).z)) * 180.0 / 3.14159265);
+            }
+        }
+        return 0;
+    }
+
     if (argc > 2 && juce::String (argv[2]) == "stand")
     {
         namespace wire = tympanis::ui::wire;

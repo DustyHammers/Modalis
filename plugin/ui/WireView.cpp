@@ -1276,6 +1276,14 @@ void WireView::build (float scale)
             }
             if ((mockHw() == 70 || mockHw() == 71) && spec.kind == wire::Kind::snare)
                 wire::addSnareStand (it.drawing, spec, icam, mockFloorZ());   // MOCKUP: drawn hardware, the snare stand
+            if ((mockHw() == 70 || mockHw() == 71) && spec.kind == wire::Kind::floor && std::getenv ("MODALIS_MOCK_NOLEGS") == nullptr)
+            {
+                // MOCKUP: the floor toms' legs, one toward the snare
+                wire::V3 toSnare { 0, -1, 0 };
+                for (const auto& l : layout)
+                    if (l.spec.kind == wire::Kind::snare) { toSnare = l.spec.C - spec.C; break; }
+                wire::addFloorTomLegs (it.drawing, spec, icam, mockFloorZ(), toSnare);
+            }
             it.drawing.depth += layout[k].depthBias;
             it.depth = it.drawing.depth;
             if (mockHw() > 0)
@@ -1753,7 +1761,10 @@ void WireView::build (float scale)
         }
         if (mode == Mode::kit)
         {
-            if (! it.cover.empty())
+            // MOCKUP: the posts of light hid behind each drum's cover, a black fill 0.9" past its hoops: it showed as black
+            // bands on the drums behind (Kris, 2027-01-01, the floor toms). The drawn hardware (70, 71) hides itself
+            // behind the drums (its line of sight), as the plugin hides what is behind a drum (its hides, 0.93).
+            if (! it.cover.empty() && mockHw() != 70 && mockHw() != 71)
                 canvas.darken (it.cover, 1.0f);
             canvas.darken (it.drawing.hides, 0.93f);
         }

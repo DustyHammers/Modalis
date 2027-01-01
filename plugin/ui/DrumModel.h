@@ -260,6 +260,8 @@ double pedalSwing (double secondsSinceHit);
 // wing bolt, the round tilter, the basket's three arms and rubber-sleeved grips on the bottom hoop. Side-layer
 // lines (hidden inside the drum's outline). floorZ: the floor's height.
 void addSnareStand (DrumDrawing& out, const DrumSpec& snare, const Camera& cam, double floorZ);
+// MOCKUP: a floor tom's three legs, one toward the snare (towardSnare: a direction, world)
+void addFloorTomLegs (DrumDrawing& out, const DrumSpec& tom, const Camera& cam, double floorZ, V3 towardSnare);
 
 // ---- The drums of the plugin (KitMap.h order) as drawn on the DRUM and TUNING pages, and the kit.
 

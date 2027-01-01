@@ -2325,6 +2325,157 @@ void addSnareStand (DrumDrawing& out, const DrumSpec& snare, const Camera& cam, 
     }
 }
 
+void addFloorTomLegs (DrumDrawing& out, const DrumSpec& tom, const Camera& cam, double floorZ, V3 towardSnare)
+{
+    // MOCKUP (Kris, 2027-01-01, his photo of a floor tom): three legs, one toward the snare. Each leg a rod through a
+    // bracket on the shell (low on the shell, a chrome block standing off it with its bolt out to the side and a memory
+    // lock under it), straight down along the shell's axis past the bottom hoop, bent out away from the drum, then
+    // straight again into a tapered rubber foot. The rods are one length: on the angled floor tom each reaches the
+    // floor at its own extension, the one nearest the snare pulled highest up through its bracket (the drum leans to
+    // the snare), its top standing up past the bracket.
+    V3 a, u, v;
+    basis (tom.axis, a, u, v);
+    const V3 Z { 0, 0, 1 };
+    const auto out0 = out.segments.size();
+    const V3 B = tom.C - tom.d * a;   // the bottom head's centre
+    const double bodyR = (tom.r + 0.5) * cam.scale, bodyH = tom.d * cam.scale;
+    const V3 Bd = cam.drawn (B);
+    auto hidden = [&] (V3 p) {
+        const V3 q = cam.drawn (p), toEye = normalised (cam.pos - q);
+        for (int i = 1; i < 240; ++i)
+        {
+            const V3 x = q + (0.25 * i) * toEye - Bd;
+            const double h = dot (x, a);
+            if (h < 0.05 || h > bodyH)
+                continue;
+            if (length (x - h * a) < bodyR)
+                return true;
+        }
+        return false;
+    };
+    auto seg = [&] (V3 p, V3 q, Rgb c, float w = 1) {
+        const int n = std::max (1, (int) std::ceil (length (q - p) / 1.0));
+        for (int i = 0; i < n; ++i)
+        {
+            const V3 p0 = p + (q - p) * ((double) i / n), p1 = p + (q - p) * ((double) (i + 1) / n);
+            out.segments.push_back ({ cam.project (p0), cam.project (p1), c, w, hidden (0.5 * (p0 + p1)) });
+        }
+    };
+    auto path = [&] (const std::vector<V3>& pts, Rgb c, float w = 1, bool closed = false) {
+        for (size_t i = 0; i + 1 < pts.size(); ++i)
+            seg (pts[i], pts[i + 1], c, w);
+        if (closed && pts.size() > 2)
+            seg (pts.back(), pts.front(), c, w);
+    };
+    auto circle = [&] (V3 c, V3 e1, V3 e2, double rr, Rgb col2, int n = 16) {
+        std::vector<V3> pts;
+        for (int i = 0; i <= n; ++i)
+        {
+            const double t = 2 * kPi * i / n;
+            pts.push_back (c + rr * std::cos (t) * e1 + rr * std::sin (t) * e2);
+        }
+        path (pts, col2);
+    };
+    auto perp = [&] (V3 ax) { return normalised (cross (ax, std::abs (ax.z) > 0.9 ? V3 { 1, 0, 0 } : Z)); };
+    // a rod along a polyline: two side lines (toward the camera's left and right of it), rings at its joints
+    auto rod = [&] (const std::vector<V3>& pts, double rr, Rgb c) {
+        for (size_t i = 0; i + 1 < pts.size(); ++i)
+        {
+            const V3 dir = normalised (pts[i + 1] - pts[i]);
+            const V3 side = normalised (cross (dir, normalised (cam.pos - cam.drawn (0.5 * (pts[i] + pts[i + 1])))));
+            seg (pts[i] + rr * side, pts[i + 1] + rr * side, c);
+            seg (pts[i] - rr * side, pts[i + 1] - rr * side, c * 0.7);
+        }
+    };
+    auto tube = [&] (V3 c0, V3 ax, double len, double rr, Rgb c, int n = 16) {
+        const V3 e1 = perp (ax), e2 = cross (ax, e1);
+        circle (c0, e1, e2, rr, c * 0.85, n);
+        circle (c0 + len * ax, e1, e2, rr, c * 0.85, n);
+        for (int k = 0; k < 4; ++k)
+        {
+            const double t = 2 * kPi * (k + 0.5) / 4;
+            const V3 e = rr * (std::cos (t) * e1 + std::sin (t) * e2);
+            seg (c0 + e, c0 + len * ax + e, k % 2 == 0 ? c : c * 0.75);
+        }
+    };
+    auto box = [&] (V3 c, V3 e1, V3 e2, V3 e3, Rgb col2) {
+        std::vector<V3> lo, hi;
+        for (const auto& sgn : { std::pair<double, double> { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } })
+        {
+            lo.push_back (c + sgn.first * e1 + sgn.second * e2 - e3);
+            hi.push_back (c + sgn.first * e1 + sgn.second * e2 + e3);
+        }
+        path (lo, col2, 1, true);
+        path (hi, col2, 1, true);
+        for (int k = 0; k < 4; ++k)
+            seg (lo[(size_t) k], hi[(size_t) k], col2 * 0.8);
+    };
+    const Rgb chrome = kChrome, dim = kChromeD, rubber = kRubber * 0.85;
+
+    // the photo (a 16 x 16"): the brackets just above the bottom lugs (0.7 of the depth down); the leg 1.35" off
+    // the shell; straight down to low under the drum, then bent out 2.5" over 4.8", then 0.5" straight into a 1.1"
+    // foot (10.5 mm rods)
+    const double bracketDown = std::min (0.7 * tom.d, tom.d - 4.8), off = 1.35, rodR = 0.21;   // Kris: lower, just over the bottom lugs
+    const double bendOut = 2.5, bendDown = 4.8, toeLen = 0.5, footLen = 1.1;   // Kris: the curve low, out farther from the shell
+    const V3 snareDir = normalised (towardSnare - dot (towardSnare, a) * a);
+    const V3 side0 = normalised (cross (a, snareDir));
+    struct Leg { V3 n, P; double L; };
+    Leg legs[3];
+    double Lmax = 0;
+    for (int k = 0; k < 3; ++k)
+    {
+        const double t = 2 * kPi * k / 3;   // leg 0 toward the snare
+        const V3 n = std::cos (t) * snareDir + std::sin (t) * side0;
+        const V3 P = tom.C - bracketDown * a + (tom.r + off) * n;   // the leg's line at the bracket's middle
+        // its foot's bottom on the floor: P - L a + bendOut n - (bendDown + toeLen + footLen) a, at floorZ
+        const double L = (P.z + bendOut * n.z - floorZ) / std::max (a.z, 0.2) - (bendDown + toeLen + footLen);
+        legs[k] = { n, P, L };
+        Lmax = std::max (Lmax, L);
+    }
+    const double bracketH = 2.6;
+    for (const auto& lg : legs)
+    {
+        const V3 n = lg.n, P = lg.P, sd = normalised (cross (a, n));
+        // the bracket: a plate on the shell, a block out to the leg's bore round it, its bolt out to the side
+        const V3 onShell = tom.C - bracketDown * a + tom.r * n;
+        box (onShell + 0.12 * n, 0.12 * n, 0.75 * sd, 1.6 * a, chrome);                 // the plate
+        box (onShell + 0.62 * n, 0.5 * n, 0.55 * sd, 1.2 * a, chrome);                  // the block
+        tube (P - 0.5 * bracketH * a, a, bracketH, 0.5, chrome, 16);                    // round the leg
+        tube (P + 0.5 * sd, sd, 0.55, 0.1, chrome, 8);                                  // the bolt
+        box (P + 1.1 * sd, 0.1 * n, 0.38 * a, 0.12 * sd, chrome);                       // its T
+        tube (P - (0.5 * bracketH + 0.45) * a, a, 0.35, 0.4, dim, 14);                   // the memory lock
+        // the rod: one length, its top past the bracket by how far it is pulled up (the longest flush with the top)
+        const V3 top = P + (0.5 * bracketH + (Lmax - lg.L)) * a;
+        const V3 k1 = P - lg.L * a;                                                      // the bend
+        const V3 k2 = k1 + bendOut * n - bendDown * a;
+        const V3 toe = k2 - toeLen * a;
+        // the bends rounded: into the slope over its first tenth, back to straight over its last
+        const V3 sl = k2 - k1;
+        rod ({ top, k1 + 0.35 * a, k1 - 0.12 * a + 0.03 * bendOut * n, k1 + 0.12 * sl, k1 + 0.88 * sl, k2 + 0.12 * a - 0.03 * bendOut * n, k2 - 0.3 * a, toe },
+             rodR, chrome);
+        circle (top, perp (a), cross (a, perp (a)), rodR, chrome, 10);                  // its end
+        // the tapered rubber foot
+        const V3 e1 = perp (a), e2 = cross (a, e1);
+        circle (toe, e1, e2, 0.32, rubber, 14);
+        circle (toe - footLen * a, e1, e2, 0.48, rubber, 14);
+        for (int q = 0; q < 4; ++q)
+        {
+            const double t = 2 * kPi * (q + 0.5) / 4;
+            const V3 e = std::cos (t) * e1 + std::sin (t) * e2;
+            seg (toe + 0.32 * e, toe - footLen * a + 0.48 * e, rubber);
+        }
+    }
+
+    for (size_t i = out0; i < out.segments.size(); ++i)
+    {
+        const auto& sg = out.segments[i];
+        out.x0 = std::min ({ out.x0, sg.a.x, sg.b.x });
+        out.y0 = std::min ({ out.y0, sg.a.y, sg.b.y });
+        out.x1 = std::max ({ out.x1, sg.a.x, sg.b.x });
+        out.y1 = std::max ({ out.y1, sg.a.y, sg.b.y });
+    }
+}
+
 void addKickPedal (DrumDrawing& out, const DrumSpec& kick, const Camera& cam, double sel, double swing, PedalParts parts)
 {
     V3 a, u, v;
