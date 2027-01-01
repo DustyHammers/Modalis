@@ -359,6 +359,9 @@ const std::vector<KitItem>& kitLayout();
 DrumSpec kitSpec (const KitItem& item, double depthOffIn);
 Camera kitCamera();
 // MOCKUP: the kit camera (with the drawn hardware) scaled about the line y = top, to fit the view
+// The KIT view's drawn hardware: 71 (on: the stands, legs, the remote hats, the floor and its shadows), or the
+// environment's MODALIS_MOCK_HW (0 off, 70 without the floor, the mockups' other numbers).
+int hardwareStyle();
 void mockKitFit (double scale, double top);
 double mockKitFitScale();
 // The camera the kit cymbals' angles were set against (their towardDeg leans toward it; the KIT page's

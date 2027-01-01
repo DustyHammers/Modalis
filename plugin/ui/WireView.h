@@ -218,6 +218,7 @@ private:
         wire::DrumSpec mspec {};
         wire::Camera mcam {};
         std::vector<std::pair<wire::V3, wire::V3>> shadowLines;   // MOCKUP (52): its stand's lines, casting shadows
+        std::vector<wire::Segment> hatUnit;   // MOCKUP (70, 71): the hats' remote unit and cable, drawn in the hats' turn
         juce::Rectangle<int> box;  // physical pixels in the view: where its moving head can be drawn
         bool keepReady = false;
         std::vector<float> keep;   // kit: what the drums in front leave of it, over `box`

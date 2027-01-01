@@ -3930,13 +3930,20 @@ Camera orthoKitCamera (double pixelsPerIn, double cx, double cy)
 }
 }
 
-static double gFitScale = 1.0, gFitTop = 232.0;   // MOCKUP (mockKitFit)
+int hardwareStyle()
+{
+    // the drawn hardware on (Kris, 2027-01-01: "Switch it on"): 71, the stands, legs and the remote hats with the floor
+    // and its shadows; MODALIS_MOCK_HW picks another (0: none, 70: without the floor, the earlier mockups' numbers)
+    const char* m = std::getenv ("MODALIS_MOCK_HW");
+    return m != nullptr ? std::atoi (m) : 71;
+}
+
+static double gFitScale = 1.0, gFitTop = 232.0;   // (mockKitFit)
 Camera kitCamera()
 {
-    // MOCKUP (Kris, 2027-01-01: "We cant have drawings cutoff"): with the drawn hardware (MODALIS_MOCK_HW 70, 71) the kit
-    // 28 units higher, so the floor toms' and the snare stand's feet stay inside the view
-    const char* m = std::getenv ("MODALIS_MOCK_HW");
-    const int hw = m != nullptr ? std::atoi (m) : 0;
+    // (Kris, 2027-01-01: "We cant have drawings cutoff"): with the drawn hardware (hardwareStyle 70, 71) the kit fitted to
+    // the view, so the floor toms' and the snare stand's feet stay inside it
+    const int hw = hardwareStyle();
     if (hw != 70 && hw != 71)
         return orthoKitCamera (kKitPixelsPerIn, 870, 600);
     // scaled about the line y = fitTop (mockKitFit), kept where it was

@@ -1126,6 +1126,50 @@ int main (int argc, char** argv)
         return 0;
     }
 
+    if (argc > 2 && juce::String (argv[2]) == "hatunit")
+    {
+        // MOCKUP (Kris, 2027-01-01): the hats' remote unit and the start of its cable, close up, from the front and a
+        // little above, beside the pedal's ferrule
+        namespace wire = tympanis::ui::wire;
+        const auto dir = juce::File (argv[1]);
+        dir.createDirectory();
+        const int W = 900, H = 900;
+        const wire::V3 top { 0, 0, 20 }, down { 0, 0, -1 };
+        const wire::HiHatPedalPlace hp { 10.0, -14.0, 20.0 };
+        for (int view = 0; view < 2; ++view)
+        {
+            const wire::V3 at = view == 0 ? top + wire::V3 { 0, 0, -5.2 } : wire::V3 { 4.0, -8.0, 6.0 };
+            const wire::V3 eye = at + (view == 0 ? 40.0 : 90.0) * wire::normalised (wire::V3 { 0.15, -1.0, 0.35 });
+            const wire::Camera cz (eye, at, view == 0 ? 2600.0 : 1900.0, W * 0.5, H * 0.5);
+            std::vector<wire::Segment> segs;
+            wire::addRemoteHatUnit (segs, cz, top, down, wire::hiHatPedalCableEnd (hp), wire::hiHatPedalForward (hp), 0.0);
+            std::vector<wire::Segment> ped;
+            float a0, b0, a1, b1;
+            wire::drawHiHatPedal (hp, cz, 0.0, 0.0, ped, a0, b0, a1, b1);
+            segs.insert (segs.end(), ped.begin(), ped.end());
+            for (auto& sg : segs)
+                sg.width *= 2.0f;
+            wire::Canvas cc;
+            cc.reset (W, H, 0.0f, 0.0f, 1.0f);
+            cc.clear();
+            cc.draw (segs, false);
+            juce::Image iz (juce::Image::RGB, W, H, true);
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x)
+                {
+                    const float* q = cc.pixel (x, y);
+                    const auto cl = [] (float v) { return (juce::uint8) std::min (255.0f, std::max (14.0f, v)); };
+                    iz.setPixelAt (x, y, juce::Colour (cl (q[0]), cl (q[1]), cl (q[2])));
+                }
+            const auto f = dir.getChildFile (juce::String ("hatunit-") + (view == 0 ? "close" : "cable") + ".png");
+            f.deleteFile();
+            juce::FileOutputStream os (f);
+            juce::PNGImageFormat png;
+            png.writeImageToStream (iz, os);
+        }
+        return 0;
+    }
+
     if (argc > 2 && juce::String (argv[2]) == "legs")
     {
         namespace wire = tympanis::ui::wire;
@@ -1461,6 +1505,28 @@ int main (int argc, char** argv)
             save (*e, dir.getChildFile ("kb-edit-pedal-behind.png"));
             c.setEditingForTest (true, true);
             save (*e, dir.getChildFile ("kb-edit-pedal-above.png"));
+            {
+                // the remote hats' cable: its middle handle dragged 10" toward the kit's left and 4" back
+                const int qi = tympanis::ui::wire::positionOfKitCymbal (8);
+                if (qi >= 0)
+                {
+                    const auto hs = tympanis::ui::wire::hatCableHandles (tympanis::ui::wire::cymbalPositions()[(size_t) qi]);
+                    tympanis::HatCable cb;
+                    cb.placed = true;
+                    for (size_t h = 0; h < 3; ++h) { cb.xy[2 * h] = hs[h].x; cb.xy[2 * h + 1] = hs[h].y; }
+                    cb.xy[2] -= 10.0;
+                    cb.xy[3] += 4.0;
+                    processor.setHatCable (8, cb);
+                    auto e2 = open (Content::kitPage, drumOf ("snare1"));
+                    auto& c2 = e2->content();
+                    c2.setEditingForTest (true, false);
+                    c2.selectHatPedalForTest (8);
+                    save (*e2, dir.getChildFile ("kb-edit-cable-behind.png"));
+                    c2.setEditingForTest (true, true);
+                    save (*e2, dir.getChildFile ("kb-edit-cable-above.png"));
+                    processor.setHatCable (8, {});
+                }
+            }
             processor.resetKit();
             processor.setHatPedalPose (8, {});
         }

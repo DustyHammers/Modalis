@@ -3498,6 +3498,9 @@ void Content::pushKit()
         const auto pp = processor.hatPedalPose (k);
         cs[(size_t) k].pedalPlaced = pp.placed;
         cs[(size_t) k].pedal = { pp.x, pp.y, 0, 0, 0, pp.turn };
+        const auto cb = processor.hatCable (k);
+        cs[(size_t) k].cablePlaced = cb.placed;
+        cs[(size_t) k].cable = cb.xy;
     }
     wire::setKitCymbalPlaces (cs);
     wireOwner = this;
@@ -4811,6 +4814,7 @@ void Content::paintTuningPage (juce::Graphics& g)
 namespace
 {
 const juce::Colour kKickGreen { 0xff3f9a5a };
+const juce::Colour kCableBlue { 0xff3e80d4 };   // the remote hats' cable in ABOVE (its colour on the KIT page)
 constexpr double kPlanScale = 6.6;                       // design units per inch (a 6" square: 39.6; 7.4 before the cymbals' height offset)
 // the plan from y 170 (Kris, 2026-12-13: the grid higher, room for the cymbals drawn further back; 340 before), the
 // kit where it was on the page
@@ -5058,6 +5062,14 @@ class KitHandles final : public juce::Component
 {
 public:
     KitHandles (WireView& v) : view (v) { setInterceptsMouseClicks (true, false); }
+    std::function<void (int kitCymbal, int handle, double x, double y)> onCableDrag;   // a cable handle to (x, y) on the floor
+    std::function<void (int kitCymbal)> onCableReset;                                  // back to its own route
+    // The remote hats' cable whose handles show (its kit cymbal, or -1): three dots on the floor
+    void setCable (int k)
+    {
+        cableK = k;
+        repaint();
+    }
     std::function<void()> onDragStart;
     std::function<void (double dx, double dy, double dz, double dTurn, double dForward, double dSideways)> onDrag;   // since the drag started
     void setTarget (const EditTarget& t)
@@ -5099,6 +5111,13 @@ public:
                 g.drawRoundedRectangle (sideBox (o), 4.0f, 1.6f);
             g.drawRoundedRectangle (sideBox (target), 4.0f, 1.6f);
             return;
+        }
+        for (const auto& c : cableHandles())   // the cable's handles, on the floor
+        {
+            g.setColour (palette::bronze);
+            g.fillEllipse (c.x - 5.5f, c.y - 5.5f, 11.0f, 11.0f);
+            g.setColour (palette::openOutline);
+            g.drawEllipse (c.x - 5.5f, c.y - 5.5f, 11.0f, 11.0f, 1.0f);
         }
         const auto ring = ringPath();
         g.setColour (palette::bronze.withAlpha (0.9f));
@@ -5152,15 +5171,35 @@ public:
         dragPart = part (e.position + getPosition().toFloat());
         startMouse = e.position + getPosition().toFloat();
         startTarget = target;
+        if (dragPart == Part::cable)
+        {
+            cableStart = cableWorld()[(size_t) cableHandle];
+            return;
+        }
         if (dragPart != Part::none && onDragStart)
             onDragStart();
     }
+    void mouseDoubleClick (const juce::MouseEvent& e) override
+    {
+        if (part (e.position + getPosition().toFloat()) == Part::cable && onCableReset)
+            onCableReset (cableK);
+    }
     void mouseDrag (const juce::MouseEvent& e) override
     {
-        if (dragPart == Part::none || ! onDrag)
-            return;
         const auto m = e.position + getPosition().toFloat();
         const auto d = m - startMouse;
+        if (dragPart == Part::cable)
+        {
+            // the floor's x and y as they look here, at the handle: the point that lands under the mouse
+            const auto C = cableStart;
+            const auto p0 = view.projectKit (C.x, C.y, 0), px = view.projectKit (C.x + 1, C.y, 0) - p0, py = view.projectKit (C.x, C.y + 1, 0) - p0;
+            const double det = (double) px.x * py.y - (double) py.x * px.y;
+            if (std::abs (det) > 1e-9 && onCableDrag)
+                onCableDrag (cableK, cableHandle, C.x + ((double) d.x * py.y - (double) py.x * d.y) / det, C.y + ((double) px.x * d.y - (double) d.x * px.y) / det);
+            return;
+        }
+        if (dragPart == Part::none || ! onDrag)
+            return;
         const auto C = startTarget.C;
         const auto p0 = view.projectKit (C.x, C.y, C.z);
         if (dragPart == Part::move && view.sideView() != 0)
@@ -5207,7 +5246,24 @@ public:
     void mouseUp (const juce::MouseEvent&) override { dragPart = Part::none; }
 
 private:
-    enum class Part { none, move, height, turn, tiltForward, tiltSideways };
+    enum class Part { none, move, height, turn, tiltForward, tiltSideways, cable };
+    int cableK = -1, cableHandle = -1;
+    wire::V3 cableStart {};
+    std::array<wire::V3, 3> cableWorld() const
+    {
+        const int i = cableK >= 0 ? wire::positionOfKitCymbal (cableK) : -1;
+        return i >= 0 ? wire::hatCableHandles (wire::cymbalPositions()[(size_t) i]) : std::array<wire::V3, 3> {};
+    }
+    // the cable's handles on screen (none in a side view, or with no cable)
+    std::vector<juce::Point<float>> cableHandles() const
+    {
+        std::vector<juce::Point<float>> out;
+        if (cableK < 0 || view.sideView() != 0 || wire::positionOfKitCymbal (cableK) < 0)
+            return out;
+        for (const auto& c : cableWorld())
+            out.push_back (view.projectKit (c.x, c.y, 0));
+        return out;
+    }
     // the ring: the selection's head (a cymbal: its rim) 1.2 x as wide, round its axis
     std::vector<juce::Point<float>> ringPoints() const { return ringPoints (target); }
     std::vector<juce::Point<float>> ringPoints (const EditTarget& target) const
@@ -5274,6 +5330,13 @@ private:
     }
     Part part (juce::Point<float> p) const
     {
+        const auto ch = cableHandles();
+        for (size_t i = 0; i < ch.size(); ++i)
+            if (p.getDistanceFrom (ch[i]) < 9.0f)
+            {
+                const_cast<KitHandles*> (this)->cableHandle = (int) i;
+                return Part::cable;
+            }
         if (view.sideView() != 0)
         {
             for (const auto& o : others)
@@ -5365,6 +5428,16 @@ public:
     KitPlanView (const Assets& a, const TympanisProcessor& p) : assets (a), processor (p) {}
     std::function<void (bool cymbal, int index)> onSelect;
     std::function<void (int kitCymbal)> onSelectPedal;   // a hi-hat's pedal
+    std::function<void (int kitCymbal, int handle, double x, double y)> onCableDrag;   // a cable handle to (x, y) on the floor
+    std::function<void (int kitCymbal)> onCableReset;                                  // back to its own route
+    // The remote hats' cable whose handles show (its kit cymbal, or -1)
+    void setCable (int k)
+    {
+        if (k == cableK)
+            return;
+        cableK = k;
+        repaint();
+    }
     std::function<void()> onDragStart;
     std::function<void (double dx, double dy, double dz, double dTurn, double dForward, double dSideways)> onDrag;
     void setTarget (const EditTarget& t, bool cymbal, int index)
@@ -5419,6 +5492,27 @@ public:
                 const auto hp = wire::hiHatPedalPlace (q);
                 const double h = hp.headingDeg * juce::MathConstants<double>::pi / 180;
                 rect (g, hp.x, hp.y, { -std::sin (h), std::cos (h), 0 }, 3.5, 12, palette::secondary, 0.0);   // on the floor
+                // the remote hats' cable from under the hats to the pedal (Kris, 2027-01-01); its three handles while
+                // the hats or their pedal are selected (drag them; double-click one: back to its own route)
+                std::vector<wire::V3> route;
+                const auto hs = wire::hatCableHandles (q, &route);
+                juce::Path cable;
+                for (size_t i = 0; i < route.size(); ++i)
+                {
+                    const auto o = at (route[i].x, route[i].y);
+                    if (i == 0) cable.startNewSubPath (o); else cable.lineTo (o);
+                }
+                g.setColour (kCableBlue);
+                g.strokePath (cable, juce::PathStrokeType (1.6f));
+                if (q.kitCymbal == cableK)
+                    for (const auto& hq : hs)
+                    {
+                        const auto o = at (hq.x, hq.y);
+                        g.setColour (palette::bronze);
+                        g.fillEllipse (o.x - 5.5f, o.y - 5.5f, 11.0f, 11.0f);
+                        g.setColour (palette::openOutline);
+                        g.drawEllipse (o.x - 5.5f, o.y - 5.5f, 11.0f, 11.0f, 1.0f);
+                    }
             }
         // the cymbals under the drums
         for (const auto& c : cymbals())
@@ -5467,6 +5561,12 @@ public:
     {
         mode = 0;
         start = e.position;
+        if (const int h = cableHandleAt (e.position); h >= 0)
+        {
+            mode = 3;
+            cableHandle = h;
+            return;
+        }
         if (target.valid && e.position.getDistanceFrom (knob()) < 11.0f)
             mode = 2;
         else if (const int k = pedalAt (e.position); k >= 0)
@@ -5511,6 +5611,12 @@ public:
     }
     void mouseDrag (const juce::MouseEvent& e) override
     {
+        if (mode == 3)
+        {
+            if (onCableDrag)
+                onCableDrag (cableK, cableHandle, (e.position.x - kPlanOrigin.x) / kPlanScale, -(e.position.y - kPlanOrigin.y) / kPlanScale);
+            return;
+        }
         if (mode == 0 || ! onDrag)
             return;
         if (mode == 1)
@@ -5525,8 +5631,26 @@ public:
         }
     }
     void mouseUp (const juce::MouseEvent&) override { mode = 0; }
+    void mouseDoubleClick (const juce::MouseEvent& e) override
+    {
+        if (cableHandleAt (e.position) >= 0 && onCableReset)
+            onCableReset (cableK);
+    }
 
 private:
+    int cableK = -1, cableHandle = -1;
+    // the cable handle under p (its index), or -1
+    int cableHandleAt (juce::Point<float> p) const
+    {
+        const int i = cableK >= 0 ? wire::positionOfKitCymbal (cableK) : -1;
+        if (i < 0)
+            return -1;
+        const auto hs = wire::hatCableHandles (wire::cymbalPositions()[(size_t) i]);
+        for (int h = 0; h < 3; ++h)
+            if (p.getDistanceFrom (at (hs[(size_t) h].x, hs[(size_t) h].y)) < 9.0f)
+                return h;
+        return -1;
+    }
     struct Cym
     {
         int kitCymbal;
@@ -5772,6 +5896,30 @@ void Content::buildEditMode()
     plan->onSelectPedal = [this] (int k) { editClick ({ SelKind::pedal, k }); };
     plan->onDragStart = [this] { editDragStart(); };
     plan->onDrag = [this] (double dx, double dy, double dz, double dt, double df, double ds) { editDrag (dx, dy, dz, dt, df, ds); };
+    // the remote hats' cable's handles (Kris, 2027-01-01): a handle dragged to (x, y) on the floor, half inches; the
+    // first drag places all three where they stand; a double-click puts the cable back on its own route
+    const auto cableDrag = [this] (int k, int handle, double x, double y) {
+        const int i = wire::positionOfKitCymbal (k);
+        if (i < 0 || handle < 0 || handle > 2)
+            return;
+        auto c = processor.hatCable (k);
+        if (! c.placed)
+        {
+            const auto hs = wire::hatCableHandles (wire::cymbalPositions()[(size_t) i]);
+            for (size_t h = 0; h < 3; ++h)
+            {
+                c.xy[2 * h] = hs[h].x;
+                c.xy[2 * h + 1] = hs[h].y;
+            }
+            c.placed = true;
+        }
+        c.xy[(size_t) (2 * handle)] = std::round (x * 2.0) / 2.0;
+        c.xy[(size_t) (2 * handle + 1)] = std::round (y * 2.0) / 2.0;
+        processor.setHatCable (k, c);
+    };
+    const auto cableReset = [this] (int k) { processor.setHatCable (k, {}); };
+    plan->onCableDrag = cableDrag;
+    plan->onCableReset = cableReset;
     addChildComponent (*plan);
     planView = std::move (plan);
     auto grid = std::make_unique<KitSideGrid> (assets);
@@ -5783,6 +5931,8 @@ void Content::buildEditMode()
     h->setBounds (WireView::area (WireView::Mode::kit));
     h->onDragStart = [this] { editDragStart(); };
     h->onDrag = [this] (double dx, double dy, double dz, double dt, double df, double ds) { editDrag (dx, dy, dz, dt, df, ds); };
+    h->onCableDrag = cableDrag;
+    h->onCableReset = cableReset;
     addChildComponent (*h);
     handles = std::move (h);
 }
@@ -6200,6 +6350,18 @@ void Content::refreshEdit()
     static_cast<KitPlanView&> (*planView).setOthers (others);
     static_cast<KitHandles&> (*handles).setTarget (drawnOf (leadSel(), t));
     static_cast<KitPlanView&> (*planView).setTarget (t, kitShownCymbal >= 0, editPedal >= 0 ? 1000 + editPedal : kitShownCymbal >= 0 ? kitShownCymbal : drum);
+    // the remote hats' cable's handles: while its hats or its pedal are selected alone (the drawn hardware on)
+    int cableK = -1;
+    if (extraSel.empty() && wire::hardwareStyle() >= 70)
+    {
+        const int k = editPedal >= 0 ? editPedal : kitShownCymbal;
+        wire::HiHatPedalPlace php;
+        const int pr = k >= 0 ? processor.getKitCymbalPreset (k) : -1;
+        if (k >= 0 && wire::kitCymbalPedal (k, php) && processor.isKitCymbalOn (k) && pr >= 0 && cymbalis::kPresets[(size_t) pr].pedal)
+            cableK = k;
+    }
+    static_cast<KitHandles&> (*handles).setCable (cableK);
+    static_cast<KitPlanView&> (*planView).setCable (cableK);
     const juce::String counts = "DRUMS " + juce::String (processor.drumCount()) + " / " + juce::String (kMaxDrums) + "  " + kDot + "  CYMBALS "
                                 + juce::String (kitCymbalsShown()) + " / " + juce::String (kNumKitCymbals);
     if (counts != shownCounts)

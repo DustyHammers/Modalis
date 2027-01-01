@@ -964,8 +964,7 @@ double kickTopAt (double x, double y)
 bool gMockFitting = false;   // MOCKUP: building again at the fitted kit camera
 int mockHw()
 {
-    const char* v = std::getenv ("MODALIS_MOCK_HW");
-    return v != nullptr ? std::atoi (v) : 0;
+    return wire::hardwareStyle();   // the drawn hardware on (71) unless MODALIS_MOCK_HW says otherwise
 }
 // a line from a to b in world inches, drawn by cam, its brightness from ca (at a) to cb (at b) in n pieces
 std::vector<wire::V3>* gStandPts = nullptr;   // MOCKUP: set while a stand is built: its points, for the drums it passes
@@ -1477,6 +1476,16 @@ void WireView::build (float scale)
                 it.floorAt = { c.x, c.y, fz };
                 it.hwTop = c;
                 gStandPts = &it.standPts;
+                if ((hwStyle == 70 || hwStyle == 71) && slot.wire->hiHat() && positions[p].pedal)
+                {
+                    // MOCKUP (Kris, 2027-01-01): the remote unit under the bottom cymbal, its blue cable to the pedal
+                    wire::V3 top, down;
+                    std::array<wire::V3, 3> store;
+                    if (slot.wire->hiHatUnder (top, down))
+                        wire::addRemoteHatUnit (it.hatUnit, cam, top, down, wire::hiHatPedalCableEnd (wire::hiHatPedalPlace (positions[p])),
+                                                wire::hiHatPedalForward (wire::hiHatPedalPlace (positions[p])), 0.0,
+                                                wire::placedCableHandles (positions[p], store), hwStyle == 71 ? &it.shadowLines : nullptr);
+                }
                 if (! slot.wire->hiHat())   // the hats have their pedal and rod
                 {
                     if (hwStyle == 52 || hwStyle == 63)
@@ -1787,6 +1796,8 @@ void WireView::build (float scale)
             if (it.kind == ItemKind::cymbal)
             {
                 const auto& wr = *cymbalSlots[(size_t) it.position].wire;
+                if (! it.hatUnit.empty())   // MOCKUP: the hats' remote unit, in their turn: the drums in front hide it, their cymbal too
+                    canvas.draw (it.hatUnit, false);   // lines only, no fill behind it (Kris: a fill breaks the wireframe look)
                 canvas.darken (it.cymbal.hides, 0.93f);
                 if (! wr.hiHat()) // the hats' top cymbal, clutch and rod hide with their layer (they rise)
                 {
