@@ -937,10 +937,7 @@ namespace
 {
 double mockFloorZ()
 {
-    for (const auto& k : wire::kitLayout())
-        if (k.spec.kind == wire::Kind::kick)
-            return k.spec.C.z - k.spec.r - k.spec.riser;
-    return 0.0;
+    return wire::kitFloorZ();   // the bass drums' hoops' bottom (their shells' until 2027-01-01)
 }
 // the top of a bass drum under (x, y) in the kit, or below the floor if none
 std::vector<wire::DrumSpec> mockKicks;
@@ -1483,7 +1480,7 @@ void WireView::build (float scale)
                     std::array<wire::V3, 3> store;
                     if (slot.wire->hiHatUnder (top, down))
                         wire::addRemoteHatUnit (it.hatUnit, cam, top, down, wire::hiHatPedalCableEnd (wire::hiHatPedalPlace (positions[p])),
-                                                wire::hiHatPedalForward (wire::hiHatPedalPlace (positions[p])), 0.0,
+                                                wire::hiHatPedalForward (wire::hiHatPedalPlace (positions[p])), mockFloorZ(),
                                                 wire::placedCableHandles (positions[p], store), hwStyle == 71 ? &it.shadowLines : nullptr);
                 }
                 if (! slot.wire->hiHat())   // the hats have their pedal and rod

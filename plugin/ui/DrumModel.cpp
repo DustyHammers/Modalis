@@ -2245,11 +2245,28 @@ double pedalSwing (double t)
 }
 
 // The beater lands where its shaft (on the axle 7.3" up, 8.4" long less the drop) meets the head
-// at the hit (9 degrees past upright): 4.6" above a 22" head's centre at the default height.
+// at the hit (9 degrees past upright): 4.6" above a 22" head's centre at the default height; since the
+// floor is at the hoops' bottom (2027-01-01) the pedal stands kickHoopOutIn lower, 3.9". The drawing and the
+// editor's hits only: the sound's beater is the processor's (kickStrikeScale), unchanged.
 double beaterRadius (double headDiameterIn, double dropIn, double riserIn)
 {
     const double r = 0.5 * headDiameterIn;
-    return std::clamp ((7.3 + (8.4 - dropIn) * std::cos (9.0 * kPi / 180) - riserIn - r) / r, 0.0, 0.95);
+    return std::clamp ((7.3 + (8.4 - dropIn) * std::cos (9.0 * kPi / 180) - riserIn - kickHoopOutIn() - r) / r, 0.0, 0.95);
+}
+
+double kickHoopOutIn() { return DrumBuilder::kickHoopOut(); }
+double kickFloorZ (const DrumSpec& kick) { return kick.C.z - kick.r - kick.riser - kickHoopOutIn(); }
+double kitFloorZ()
+{
+    bool any = false;
+    double z = 0;
+    for (const auto& k : kitLayout())
+        if (k.spec.kind == Kind::kick)
+        {
+            z = any ? std::min (z, kickFloorZ (k.spec)) : kickFloorZ (k.spec);
+            any = true;
+        }
+    return z;
 }
 
 void addSnareStand (DrumDrawing& out, const DrumSpec& snare, const Camera& cam, double floorZ, std::vector<std::pair<V3, V3>>* world)
@@ -3253,7 +3270,7 @@ void addKickPedal (DrumDrawing& out, const DrumSpec& kick, const Camera& cam, do
     const V3 F = back * -1.0;
     const V3 X = cross (F, Z);
     // 0.55" further out since the hoops are 2" deep (Kris, 2026-11-28): the clamp keeps its place on the hoop
-    const V3 O = V3 { kick.C.x, kick.C.y, kick.C.z - kick.r - kick.riser } + 0.9 * back;   // the pedal on the floor
+    const V3 O = V3 { kick.C.x, kick.C.y, kickFloorZ (kick) } + 0.9 * back;   // the pedal on the floor (the hoops' bottom)
     const double bright = 1.0 + 0.35 * sel;
     const bool fixedParts = parts != PedalParts::moving, movingParts = parts != PedalParts::fixed;
     auto P = [&] (double x, double f, double z) { return O + x * X + f * F + z * Z; };

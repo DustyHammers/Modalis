@@ -299,7 +299,7 @@ int main (int argc, char** argv)
         const auto& item = wire::kitLayout()[(size_t) wire::kitItemForDrum (drumOf ("kick1"))];
         const wire::V3 a = wire::normalised (item.spec.axis);
         const wire::V3 kb = wire::normalised (wire::V3 { a.x, a.y, 0 });
-        const wire::V3 kO = wire::V3 { item.spec.C.x, item.spec.C.y, item.spec.C.z - item.spec.r - item.spec.riser } + 0.9 * kb;
+        const wire::V3 kO = wire::V3 { item.spec.C.x, item.spec.C.y, wire::kickFloorZ (item.spec) } + 0.9 * kb;
         const double kAz = std::atan2 (kb.x, kb.y) * 180 / juce::MathConstants<double>::pi;
         for (const auto& v : views)
             for (double sw : { 0.0, 1.0 })
@@ -1016,7 +1016,7 @@ int main (int argc, char** argv)
         const auto& layout = wire::kitLayout();
         double fz = 0.0;
         for (const auto& l : layout)
-            if (l.spec.kind == wire::Kind::kick) { const auto ks = wire::kitSpec (l, 0.0); fz = ks.C.z - ks.r - ks.riser; break; }
+            if (l.spec.kind == wire::Kind::kick) { const auto ks = wire::kitSpec (l, 0.0); fz = wire::kickFloorZ (ks); break; }
         std::vector<wire::DrumSpec> tubes;
         for (const auto& l : layout)
             if (l.spec.kind == wire::Kind::octo) tubes.push_back (wire::kitSpec (l, 0.0));
@@ -1079,7 +1079,7 @@ int main (int argc, char** argv)
         const auto& layout = wire::kitLayout();
         double fz = 0.0;
         for (const auto& l : layout)
-            if (l.spec.kind == wire::Kind::kick) { const auto ks = wire::kitSpec (l, 0.0); fz = ks.C.z - ks.r - ks.riser; break; }
+            if (l.spec.kind == wire::Kind::kick) { const auto ks = wire::kitSpec (l, 0.0); fz = wire::kickFloorZ (ks); break; }
         for (const auto& l : layout)
         {
             if (l.spec.kind != wire::Kind::gong)
@@ -1235,7 +1235,7 @@ int main (int argc, char** argv)
         wire::V3 snareC { 0, 0, 0 };
         for (const auto& l : layout)
         {
-            if (l.spec.kind == wire::Kind::kick && fz == 0.0) { const auto ks = wire::kitSpec (l, 0.0); fz = ks.C.z - ks.r - ks.riser; }
+            if (l.spec.kind == wire::Kind::kick && fz == 0.0) { const auto ks = wire::kitSpec (l, 0.0); fz = wire::kickFloorZ (ks); }
             if (l.spec.kind == wire::Kind::snare) snareC = wire::kitSpec (l, 0.0).C;
         }
         for (size_t k = 0; k < layout.size(); ++k)
@@ -1406,7 +1406,7 @@ int main (int argc, char** argv)
             auto spec = wire::kitSpec (layout[k], 0.0);
             double fz = 0.0;
             for (const auto& l : layout)
-                if (l.spec.kind == wire::Kind::kick) { const auto ks = wire::kitSpec (l, 0.0); fz = ks.C.z - ks.r - ks.riser; break; }
+                if (l.spec.kind == wire::Kind::kick) { const auto ks = wire::kitSpec (l, 0.0); fz = wire::kickFloorZ (ks); break; }
             // MODALIS_STAND_LOW: the drum's bottom at the photo's setting (the arms about 16.6" up), level
             if (std::getenv ("MODALIS_STAND_LOW") != nullptr)
             {

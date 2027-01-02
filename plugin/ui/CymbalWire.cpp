@@ -901,7 +901,7 @@ V3 hiHatPedalCableEnd (const HiHatPedalPlace& hp)
     const double hd = hp.headingDeg * kDeg;
     const V3 F { -std::sin (hd), std::cos (hd), 0 }, Z { 0, 0, 1 }, X = cross (F, Z);
     const double cx = 0.1, gF = 1.3, gR = 0.65, gZ = 1.4 - 0.8 + gR, bZ1 = gZ + 1.35;
-    return V3 { hp.x, hp.y, 0 } + cx * X + (gF + gR) * F + (bZ1 + 0.3 + 0.45) * Z;
+    return V3 { hp.x, hp.y, kitFloorZ() } + cx * X + (gF + gR) * F + (bZ1 + 0.3 + 0.45) * Z;
 }
 
 V3 hiHatPedalForward (const HiHatPedalPlace& hp)
@@ -963,7 +963,7 @@ const std::array<V3, 3>* placedCableHandles (const CymbalPosition& q, std::array
     if (! q.cableSet)
         return nullptr;
     for (size_t k = 0; k < 3; ++k)
-        store[k] = V3 { q.cable[2 * k], q.cable[2 * k + 1], 0 };
+        store[k] = V3 { q.cable[2 * k], q.cable[2 * k + 1], kitFloorZ() };
     return &store;
 }
 
@@ -972,7 +972,7 @@ std::array<V3, 3> hatCableHandles (const CymbalPosition& q, std::vector<V3>* rou
     const V3 ax = positionAxis (q);
     const auto hp = hiHatPedalPlace (q);
     std::array<V3, 3> store, where;
-    const auto pts = remoteHatCable (q.centre - kRemoteHatUnitLength * ax, -1.0 * ax, hiHatPedalCableEnd (hp), hiHatPedalForward (hp), 0.0,
+    const auto pts = remoteHatCable (q.centre - kRemoteHatUnitLength * ax, -1.0 * ax, hiHatPedalCableEnd (hp), hiHatPedalForward (hp), kitFloorZ(),
                                      placedCableHandles (q, store), &where);
     if (route != nullptr)
         *route = pts;
@@ -1077,7 +1077,7 @@ double hiHatPedalDepth (const HiHatPedalPlace& hp, const Camera& cam)
 {
     const double hd = hp.headingDeg * kDeg;
     const V3 F { -std::sin (hd), std::cos (hd), 0 };
-    return cam.depth (V3 { hp.x, hp.y, 0 } + (-6.0) * F + V3 { 0, 0, 2 });
+    return cam.depth (V3 { hp.x, hp.y, kitFloorZ() } + (-6.0) * F + V3 { 0, 0, 2 });
 }
 
 void drawHiHatPedal (const HiHatPedalPlace& hp, const Camera& cam, double opening, double sel, std::vector<Segment>& out,
@@ -1092,7 +1092,7 @@ void drawHiHatPedal (const HiHatPedalPlace& hp, const Camera& cam, double openin
     const V3 F { -std::sin (hd), std::cos (hd), 0 }; // away from the drummer (as the kick pedal's F)
     const V3 Z { 0, 0, 1 };
     const V3 X = cross (F, Z);
-    const V3 O { hp.x, hp.y, 0 };
+    const V3 O { hp.x, hp.y, kitFloorZ() };   // on the kit's floor (z 0 until 2027-01-01, 0.2" under the bass drums' hoops)
     const auto P = [&] (double x, double f, double z) { return O + x * X + f * F + z * Z; };
     const auto seg = [&] (V3 p, V3 q, Rgb c, float wd = 1) { out.push_back ({ cam.project (p), cam.project (q), c, wd, false }); };
     const auto path = [&] (const std::vector<V3>& pts, Rgb c, float wd = 1, bool closed = false) {

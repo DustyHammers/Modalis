@@ -203,6 +203,12 @@ struct DrumSpec
 // radius), straight above it, with the beater lowered dropIn (Kris, 2026-11-29: it lands in one
 // place; its height is the Beater Height parameter).
 double beaterRadius (double headDiameterIn, double dropIn, double riserIn = 0);
+// A bass drum's wood hoops' outside, inches out from its shell: they stand on the floor (Kris, 2027-01-01).
+double kickHoopOutIn();
+// The floor under a bass drum: where its hoops stand (less its riser). kitFloorZ: the kit's floor, under the
+// lowest of its bass drums' hoops (0 with none); the pedals, stands and legs stand on it.
+double kickFloorZ (const DrumSpec& kick);
+double kitFloorZ();
 
 // A drum drawn by a camera: its lines (without the batter head's mesh), the hull of its body
 // (masks the side layer) and of its silhouette (the KIT page's clicks), what it hides on the KIT
