@@ -1326,6 +1326,75 @@ int main (int argc, char** argv)
         return 0;
     }
 
+    if (argc > 2 && juce::String (argv[2]) == "kickhoop")
+    {
+        // MOCKUP: the bass drums' hoops, claws and rods close up: from the side at the top (the rod against the
+        // shell), from the front (the hoop against the shell), and the whole drum; Kick 1 (22") and Kick 3 (24")
+        namespace wire = tympanis::ui::wire;
+        const auto& layout = wire::kitLayout();
+        int n = 0;
+        for (const auto& l : layout)
+        {
+            if (l.spec.kind != wire::Kind::kick || n++ > 0)
+                continue;
+            for (const bool big : { false, true })
+            {
+                auto spec = wire::kitSpec (l, 0.0);
+                if (big) { spec.r = 12.0; spec.d = 16.0; }
+                const wire::V3 ax = wire::normalised (spec.axis), up { 0, 0, 1 };
+                const wire::V3 side = wire::normalised (wire::cross (ax, up));
+                const int W = 900, H = 900;
+                struct View { const char* name; wire::V3 at, look; double F; };
+                const wire::V3 top = spec.C + (spec.r + 0.6) * up;
+                const double t18 = 18.0 * 3.14159265 / 180.0;
+                const wire::V3 topN = wire::normalised (std::cos (t18) * up + std::sin (t18) * side), topT = wire::normalised (wire::cross (ax, topN));
+                const std::vector<View> views {
+                    { "side", top - 0.6 * ax, side, 5200.0 },                              // the batter end's top, side on
+                    { "front", top + 1.0 * ax, 0.55 * ax + up + 0.25 * side, 4200.0 },     // the batter hoop's top, from above
+                    { "drum", spec.C - 0.5 * spec.d * ax, ax + 0.6 * side + 0.35 * up, 1300.0 },
+                    // the lug straight out at the side (a gap is straight down: a lug at 90 degrees), from in front
+                    { "lug", spec.C + (spec.r + 0.6) * side - 1.0 * ax, 0.6 * side + ax + 0.3 * up, 4200.0 },
+                    { "claw", spec.C + (spec.r + 0.9) * side + 1.2 * ax, side + 0.8 * ax + 0.55 * up, 12000.0 },
+                    // the claw nearest the top (18 degrees round), its top up in the picture, as the two claw photos
+                    { "clawA", spec.C + (spec.r + 0.95) * topN + 1.3 * ax, 1.0 * topT + 0.75 * topN + 0.55 * ax, 14000.0 },
+                    { "clawB", spec.C + (spec.r + 0.95) * topN + 1.4 * ax, 0.95 * ax + 1.0 * topN - 0.4 * topT, 14000.0 },
+                    { "lugside", spec.C + (spec.r + 0.6) * side - 1.0 * ax, up + 0.15 * side, 4600.0 },
+                };
+                for (const auto& vw : views)
+                {
+                    const wire::Camera cz (vw.at + 40.0 * wire::normalised (vw.look), vw.at, vw.F, W * 0.5, H * 0.5);
+                    wire::DrumDrawing dz = wire::drawDrum (spec, cz, 0.0);
+                    for (auto& sg : dz.segments)
+                        sg.width *= 2.0f;
+                    wire::Canvas cc;
+                    cc.reset (W, H, 0.0f, 0.0f, 1.0f);
+                    cc.clear();
+                    std::vector<float> mz ((size_t) W * H, 0.0f);
+                    cc.draw (dz.segments, false);
+                    cc.fillMask (dz.bodyHull, mz);
+                    cc.draw (dz.segments, true, mz.data());
+                    juce::Image iz (juce::Image::RGB, W, H, true);
+                    for (int y = 0; y < H; ++y)
+                        for (int x = 0; x < W; ++x)
+                        {
+                            const float* q = cc.pixel (x, y);
+                            const auto cl = [] (float v) { return (juce::uint8) std::min (255.0f, std::max (14.0f, v)); };
+                            iz.setPixelAt (x, y, juce::Colour (cl (q[0]), cl (q[1]), cl (q[2])));
+                        }
+                    const auto f = dir.getChildFile (juce::String ("kickhoop-") + (big ? "24-" : "22-") + vw.name + ".png");
+                    f.deleteFile();
+                    juce::FileOutputStream os (f);
+                    juce::PNGImageFormat png;
+                    png.writeImageToStream (iz, os);
+                }
+            }
+        }
+        // the KICK 1 page and the KIT page, large
+        { auto e = open (Content::drumPage, drumOf ("kick1"), 2304); save (*e, dir.getChildFile ("kickhoop-page-kick1.png")); }
+        { auto e = open (Content::kitPage, drumOf ("kick1"), 3072); save (*e, dir.getChildFile ("kickhoop-kit.png")); }
+        return 0;
+    }
+
     if (argc > 2 && juce::String (argv[2]) == "stand")
     {
         namespace wire = tympanis::ui::wire;

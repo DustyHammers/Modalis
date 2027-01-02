@@ -925,8 +925,11 @@ struct DrumBuilder
             pts.push_back (F (wo (*it), *it, 0.02));
         poly (pts, col * (0.35 * bright), 1, sideLayer, true);
         // the rod's collar, high on the hoop end's face, and the hole in it
-        const V3 nutC = F (0.0, -0.01, 0.03 + 0.7 * D);
-        for (double rad : { 0.12 * Lg, 0.06 * Lg })
+        // (a bass drum's high on the face, its smaller collar's top at the lug's top: the rod runs parallel to the
+        // shell from there to the raised boss on the claw, with the lug no taller; Kris, 2027-01-01)
+        const bool kickNut = s.kind == Kind::kick;
+        const V3 nutC = F (0.0, -0.01, kickNut ? kickRodH() : 0.03 + 0.7 * D);
+        for (double rad : { (kickNut ? kKickCollar : 0.12) * Lg, (kickNut ? 0.035 : 0.06) * Lg })
         {
             pts.clear();
             for (int i = 0; i <= 16; ++i)
@@ -934,7 +937,7 @@ struct DrumBuilder
                 const double x = 2 * kPi * i / 16;
                 pts.push_back (nutC + rad * (std::cos (x) * tg + std::sin (x) * n));
             }
-            poly (pts, clampC (col * (rad > 0.1 * Lg ? 1.1 : 0.5)) * bright, 1, sideLayer);
+            poly (pts, clampC (col * (rad > 0.05 * Lg ? 1.1 : 0.5)) * bright, 1, sideLayer);
         }
         end = nutC;
         return true;
@@ -1045,75 +1048,173 @@ struct DrumBuilder
 
         if (s.kind == Kind::kick)
         {
-            // the wood hoops 2" deep past the shell's end (Kris, 2026-11-28, mockup 72 B; 1.45" before)
-            const double hh0 = 0.15, hh1 = 2.15;
+            // the wood hoops 2" deep past the shell's end (Kris, 2026-11-28, mockup 72 B; 1.45" before), their inside
+            // hIn out from the shell, their outside hOut (until 2027-01-01 0 and 0.6: flush with the shell)
+            const double hh0 = 0.15, hh1 = 2.15, hIn = kickHoopIn(), hOut = kickHoopOut();
             for (auto [off, sgn] : ends)
             {
                 const Palette pw = palAt (off == 0.0 ? 0.0 : 1.0);
                 const Rgb wood = pw.dark * 0.9 + pw.body * 0.75;
                 const bool face = vis (C + off * a, sgn * a);
                 struct R { double dr, h; Rgb col; float th; };
-                for (const R& q : { R { 0.0, hh0, wood * 0.9, 1 }, R { 0.6, hh0, wood, 1 }, R { 0.6, hh1, wood, 2 },
-                                    R { 0.0, hh1, wood * 0.9, 1 }, R { 0.6, hh0 + 0.2, kChrome * 0.75, 1 }, R { 0.6, hh1 - 0.2, kChrome * 0.75, 1 } })
+                for (const R& q : { R { hIn, hh0, wood * 0.9, 1 }, R { hOut, hh0, wood, 1 }, R { hOut, hh1, wood, 2 },
+                                    R { hIn, hh1, wood * 0.9, 1 }, R { hOut, hh0 + 0.2, kChrome * 0.75, 1 }, R { hOut, hh1 - 0.2, kChrome * 0.75, 1 } })
                     ring (q.dr, q.h, off, sgn, q.col, q.th, face && q.h > 1.0);
+                // the head's collar, down over the shell's edge in the gap under the hoop's inside
+                if (hIn > 0.1)
+                    ring (0.45 * hIn, 0.5 * hh0, off, sgn, kHead * 0.45, 1, false);
                 for (double t : lugT)
                 {
                     V3 n, tg, ax;
                     frame (t, sgn, n, tg, ax);
-                    const V3 cpos = C + off * a + (r + 0.6) * n;
+                    const V3 cpos = C + off * a + (r + hOut) * n;
                     const V3 vd = cam.pos - cpos;
                     const double f = dot (vd, n) / length (vd);
                     if (f < -0.35 && ! face)
                         continue;
                     const bool sideLayer = ! (f > 0.1 || face);
-                    // the claw (Kris's photos, 2026-11-28, mockups 72 B and 73): it lies along the
-                    // hoop's outside, as wide as the lug, wraps round the hoop's front edge and hooks
-                    // down its face; a channel on top carries the rod, whose domed head sits at the
-                    // claw's front, back to the lug
+                    // the claw, from Kris's photos (2027-01-01, measured; 2026-11-28 mockups 72 B and 73 before): a
+                    // rounded solid block on the hoop's outside, 1.4" long and 1.16" wide (a little wider than the lug).
+                    // Its back half a flat-topped arch across, rounded at the back end in plan, rising from 0.42" at the
+                    // back to 0.52" at its front face, which holds the rod's hole in a raised collar at the lug's rod
+                    // height; in front of it a wide slot down into the top (the rod's domed head sits in it, against the
+                    // collar); the top either side of the slot falls to 0.38" and the nose rolls over the hoop's front
+                    // edge on a 0.3" round into a 0.16" plate down the hoop's face, 80 % of the way, corners rounded.
+                    // Rubber under its foot, inside the hook and on the hook's sides. The rod runs from its back to the lug.
                     const Rgb cc = chromeCol (n);
                     auto Q = [&] (double nn, double h, double x) { return cpos + nn * n + h * ax + x * tg; };
-                    const double ct = 0.2;   // the claw's thickness
-                    std::vector<std::pair<double, double>> prof { { 0.0, 0.5 }, { ct, 0.5 } };
-                    for (int i = 0; i <= 8; ++i)
+                    const double L = 1.4, h0 = hh1 - L, pt = 0.16, hf = hh1 + pt, Rn = 0.3, hn = hf - Rn;
+                    const double Hb = 0.42, Hm = 0.52, Hn = 0.38, w = 0.58, rb = 0.26;
+                    const double hook = 0.8 * (hOut - hIn), rr = 0.08, nr = kKickRodOverHoop;
+                    const double hb1 = h0 + 0.7, sw = 0.22, floorS = 0.12, hs1 = hn + 0.02;
+                    // the section across: a flat-topped arch, its height at fx in [-1, 1] of the half-width g(fx) x H
+                    const auto g = [] (double fx) { return std::pow (std::max (0.0, 1.0 - std::pow (std::abs (fx), 3.0)), 1.0 / 3.0); };
+                    const auto H = [&] (double h) {
+                        if (h <= hb1)
+                            return Hb + (Hm - Hb) * std::sin (0.5 * kPi * std::clamp ((h - h0) / (hb1 - h0), 0.0, 1.0));
+                        return Hm + (Hn - Hm) * std::clamp ((h - hb1) / (hn - hb1), 0.0, 1.0);
+                    };
+                    const auto halfW = [&] (double h) {   // the back rounded in plan
+                        const double q = std::clamp ((h0 + rb - h) / rb, 0.0, 1.0);
+                        return w * std::sqrt (std::max (0.02, 1.0 - q * q));
+                    };
+                    // a line along it at fx across: over the top from the back, round the nose, down the plate's face,
+                    // under the hook back to the hoop's face (the middle one stops at the slot)
+                    const auto along = [&] (double fx, double hTo) {
+                        std::vector<V3> pp;
+                        const double gx = g (fx), rho = Rn * gx;
+                        for (int i = 0; i <= 18; ++i)
+                        {
+                            const double h = h0 + 0.01 + (std::min (hTo, hn) - h0 - 0.01) * i / 18.0;
+                            pp.push_back (Q (H (h) * gx, h, fx * halfW (h)));
+                        }
+                        if (hTo < hn)
+                            return pp;
+                        for (int i = 1; i <= 8; ++i)
+                        {
+                            const double a0 = 0.5 * kPi * i / 8.0;
+                            pp.push_back (Q (Hn * gx - rho + rho * std::cos (a0), hf - rho + rho * std::sin (a0), fx * w));
+                        }
+                        pp.push_back (Q (-hook + rr, hf, fx * w));
+                        pp.push_back (Q (-hook, hf - rr, fx * w));
+                        pp.push_back (Q (-hook, hh1, fx * w));
+                        return pp;
+                    };
+                    for (double fx : { -1.0, -0.6, 0.6, 1.0 })
+                        poly (along (fx, hf), cc * ((std::abs (fx) > 0.9 ? 1.0 : 0.75) * bright), std::abs (fx) > 0.9 ? 1.5f : 1.0f, sideLayer);
+                    poly (along (0.0, hb1), cc * (0.9 * bright), 1, sideLayer);
+                    // across it: its back end, the back half's front face round the slot, the nose, and the plate's face
+                    const auto across = [&] (double h, double fromFx, double toFx) {
+                        std::vector<V3> pp;
+                        for (int i = 0; i <= 12; ++i)
+                        {
+                            const double fx = fromFx + (toFx - fromFx) * i / 12;
+                            pp.push_back (Q (H (h) * g (fx), h, fx * halfW (h)));
+                        }
+                        return pp;
+                    };
+                    poly (across (h0 + 0.01, -1.0, 1.0), cc * bright, 1, sideLayer);
+                    poly (across (hn, -1.0, -sw / w), cc * (0.7 * bright), 1, sideLayer);
+                    poly (across (hn, sw / w, 1.0), cc * (0.7 * bright), 1, sideLayer);
                     {
-                        const double ang = 0.5 * kPi * (1 - i / 8.0);       // round the hoop's front edge
-                        prof.push_back ({ ct * std::sin (ang), hh1 + ct * std::cos (ang) });
+                        // the back half's front face: the step down from the back half to the top either side of the
+                        // slot, and the slot's back wall (where the hole is)
+                        for (double sd : { -1.0, 1.0 })
+                        {
+                            std::vector<V3> pp = across (hb1, sd * sw / w, sd * 1.0);
+                            poly (pp, cc * (0.8 * bright), 1, sideLayer);
+                        }
+                        const double ys = Hm * g (sw / w);
+                        poly ({ Q (ys, hb1, -sw), Q (floorS, hb1, -sw), Q (floorS, hb1, sw), Q (ys, hb1, sw) }, cc * bright, 1, sideLayer);
                     }
-                    // (the arc's centre is the hoop's front outer corner, 0, hh1); then down the face
-                    prof.push_back ({ -0.34, hh1 + ct });
-                    prof.push_back ({ -0.34, hh1 });
-                    const double cw = kStarLugHalfWidth * 1.9 * (0.4 / 0.36);   // as wide as the kick's lug (Kris, 2026-11-28)
-                    for (double x : { -cw, cw })
+                    {
+                        // the plate's face: its top where the nose meets it, down its sides to its rounded foot
+                        std::vector<V3> pp;
+                        for (int i = 0; i <= 20; ++i)
+                        {
+                            const double fx = -1.0 + 2.0 * i / 20;
+                            pp.push_back (Q ((Hn - Rn) * g (fx), hf, fx * w));
+                        }
+                        for (const V3& q : { Q (0.0, hf, w), Q (-hook + rr, hf, w), Q (-hook, hf, w - rr), Q (-hook, hf, -w + rr), Q (-hook + rr, hf, -w), Q (0.0, hf, -w) })
+                            pp.push_back (q);
+                        poly (pp, cc * (0.85 * bright), 1, sideLayer, true);
+                    }
+                    // the slot: its edges on the top, its floor, its rounded front end
+                    for (double sd : { -1.0, 1.0 })
+                    {
+                        std::vector<V3> edge;
+                        for (int i = 0; i <= 6; ++i)
+                        {
+                            const double h = hb1 + (hs1 - sw - hb1) * i / 6.0;
+                            edge.push_back (Q (H (h) * g (sw / w), h, sd * sw));
+                        }
+                        poly (edge, cc * (0.75 * bright), 1, sideLayer);
+                        line (Q (floorS, hb1, sd * sw), Q (floorS, hs1 - sw, sd * sw), cc * (0.45 * bright), 1, sideLayer);
+                    }
                     {
                         std::vector<V3> pp;
-                        for (auto [nn, h] : prof)
-                            pp.push_back (Q (nn, h, x));
-                        poly (pp, cc * bright, 1.5f, sideLayer);
+                        for (int i = 0; i <= 10; ++i)
+                        {
+                            const double ph = kPi * i / 10;
+                            pp.push_back (Q (H (hs1) * g (sw / w), hs1 - sw + sw * std::sin (ph), sw * std::cos (ph)));
+                        }
+                        poly (pp, cc * (0.75 * bright), 1, sideLayer);
                     }
-                    for (size_t i : { (size_t) 1, (size_t) 2, (size_t) 6, prof.size() - 2 })
-                        line (Q (prof[i].first, prof[i].second, -cw), Q (prof[i].first, prof[i].second, cw), cc * (0.8 * bright), 1, sideLayer);
-                    // the rod's channel along the claw's top, and its domed head at the front
-                    const double nr = ct + 0.13;
-                    for (double x : { -0.12, 0.12 })
+                    // the rod's hole: in a raised collar on the slot's back wall, and out of the back end
+                    for (auto [rad, hh, k] : { std::tuple<double, double, double> { 0.16, hb1 + 0.04, 1.0 }, { kKickRodHalf, hb1 + 0.04, 0.55 }, { kKickRodHalf, h0 + 0.01, 0.55 } })
                     {
-                        line (Q (ct, 0.5, x), Q (nr, 0.6, x), cc * (0.8 * bright), 1, sideLayer);
-                        line (Q (nr, 0.6, x), Q (nr, hh1 - 0.3, x), cc * (0.8 * bright), 1, sideLayer);
+                        std::vector<V3> ring;
+                        for (int i = 0; i <= 14; ++i)
+                        {
+                            const double ang = 2 * kPi * i / 14;
+                            ring.push_back (Q (nr + rad * std::sin (ang), hh, rad * std::cos (ang)));
+                        }
+                        poly (ring, cc * (k * bright), 1, sideLayer);
                     }
-                    for (double rad : { 0.16, 0.09 })
+                    for (double rad : { 0.15, 0.08 })   // the rod's domed head in the slot, against the collar
                     {
                         std::vector<V3> dome;
                         for (int i = 0; i <= 16; ++i)
                         {
                             const double ang = 2 * kPi * i / 16;
-                            dome.push_back (Q (nr + rad * std::sin (ang), hh1 - 0.3 + (rad < 0.1 ? 0.06 : 0.0), rad * std::cos (ang)));
+                            dome.push_back (Q (nr + rad * std::sin (ang), hb1 + 0.14 + (rad < 0.1 ? 0.05 : 0.0), rad * std::cos (ang)));
                         }
                         poly (dome, cc * bright, 1, sideLayer);
                     }
+                    // the rubber: under its foot along the hoop, inside the hook, and on the hook's sides
+                    const Rgb rubber { 62, 62, 64 };
+                    for (double sd : { -1.0, 1.0 })
+                    {
+                        poly ({ Q (-0.03, h0 + rb, sd * (w + 0.01)), Q (-0.03, hh1 - 0.03, sd * (w + 0.01)), Q (-hook - 0.03, hh1 - 0.03, sd * (w + 0.01)) },
+                              rubber * bright, 1, sideLayer);
+                        line (Q (-0.02, hf - 0.05, sd * (w + 0.03)), Q (-hook + rr, hf - 0.05, sd * (w + 0.03)), rubber * bright, 1, sideLayer);
+                    }
+                    line (Q (-hook - 0.03, hh1 - 0.03, -w), Q (-hook - 0.03, hh1 - 0.03, w), rubber * bright, 1, sideLayer);
                     if (f < -0.35)
                         continue;
                     V3 end;
                     if (bulletLug (t, off, sgn, 1.7, 1.9, end, 0.4, 1.1))
-                        line (Q (nr, 0.6, 0.0), end, kChromeD * (0.95 * bright), 1, sideLayer);
+                        line (Q (nr, h0 + 0.03, 0.0), end, kChromeD * (0.95 * bright), 1, sideLayer);
                 }
             }
             return;
@@ -1516,6 +1617,19 @@ struct DrumBuilder
     // top sits below the playing surface. The lugs sit on the shell just under the hoop; their
     // rods angle out through ears on the hoop, their tips above it (2026-11-25).
     static constexpr double kGongLugY0 = 1.2;
+
+    // A bass drum's lug (starLug at Lg 1.9, D0 1.1) and its rod's height over the shell: the rod hole high on the
+    // lug's end face, its collar (radius kKickCollar Lg, smaller than the other drums' 0.12 Lg) topping out at the
+    // lug's top (Kris, 2027-01-01: "the tuning rods need to sit higher up"). The rod runs parallel to the shell there.
+    static constexpr double kKickLugLg = 1.9, kKickLugD0 = 1.1, kKickCollar = 0.065;
+    static double kickRodH() { return 0.03 + 0.97 * (0.57 * kKickLugLg * (kKickLugD0 / 1.05)) - kKickCollar * kKickLugLg - 0.005; }
+    // Its wood hoops sit on the head, the head's collar over the shell's edge: the hoop's inside hIn out from the
+    // shell (Kris, 2027-01-01: "maybe 1/2" to 1" larger in diameter"). The claw lies on the hoop's
+    // outside; a raised boss on it (Kris's photos, 2027-01-01) holds the rod (kKickRodHalf) kKickRodOverHoop over the
+    // hoop, at the lug's rod height, so the rod stays parallel to the shell and the hoop's outside sits under it.
+    static constexpr double kKickRodHalf = 0.11, kKickRodOverHoop = 0.29;
+    static double kickHoopIn() { return 0.3; }   // its diameter 0.6" over the shell's
+    static double kickHoopOut() { return kickRodH() - kKickRodOverHoop; }
     void gongHardware (const std::vector<double>& lugT)
     {
         const bool headFaces = vis (C, a);
@@ -2080,10 +2194,10 @@ struct DrumBuilder
         }
         else if (s.kind == Kind::kick)
         {
-            // the wood hoops, 2" past each end, 0.6" thick (the claws over them)
+            // the wood hoops, 2" past each end, out to kickHoopOut (the claws over them)
             out.hides.push_back (hull (0.0, 0.0, -d));
-            out.hides.push_back (hull2 (r + 0.62, 2.35, r + 0.62, 0.0));
-            out.hides.push_back (hull2 (r + 0.62, -d, r + 0.62, -d - 2.35));
+            out.hides.push_back (hull2 (r + kickHoopOut() + 0.02, 2.35, r + kickHoopOut() + 0.02, 0.0));
+            out.hides.push_back (hull2 (r + kickHoopOut() + 0.02, -d, r + kickHoopOut() + 0.02, -d - 2.35));
         }
         else
         {
