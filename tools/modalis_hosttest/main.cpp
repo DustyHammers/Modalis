@@ -3349,6 +3349,123 @@ void kitCymbalChecks()
     check(h.p->getParameters().size() == 2, "the KIT page's cymbals add no host parameters (2)");
 }
 
+// The headroom check (a group of its own, so it can run alone: checks --headroom)
+void headroomChecks()
+{
+    // headroom (Kris, 2026-11-24; -2.5 dBFS since 2026-12-18, the big toms with less glide, Kris: "we are going to need
+    // to do this anyways"): no row's full-velocity hit peaks above kHeadroomDb at the
+    // default settings (4 hits a row, the model varies hit to hit; kRowTrims holds the 4 hot rows),
+    // nor with every drum's Shell Resonance at 0.5, as heard in render 68 (kShellTrims follow it;
+    // higher, as with Level up, the toms' heads can go over: Tom 1's to -1.4 dBFS at 1); the
+    // piccolo's rows too (in the Snare's slot)
+    constexpr double kHeadroomDb = -2.5;
+    const double kHeadroom = std::pow(10.0, kHeadroomDb / 20.0);
+    for (const float shellSet : { 0.0f, 0.5f })
+    {
+    double worst = 0;
+    juce::String worstRow;
+    std::ostringstream over;   // the rows at kHeadroomDb or over, with their peaks
+    for (size_t r = 0; r < kRows.size(); ++r)
+        for (const bool pic : { false, true })
+        {
+            const auto& info = kDrums[(size_t) kRows[r].drum];
+            if (pic && std::string_view(info.key) != "snare1") continue;
+            Host h(44100, 512);
+            if (pic) piccoloInSnareSlot(h);
+            if (shellSet > 0) h.set((juce::String(info.key) + "_shell").toRawUTF8(), shellSet);
+            std::vector<std::tuple<int64_t, int, int>> ev;
+            for (int i = 0; i < 4; ++i) ev.push_back({ (int64_t) i * 44100, kRows[r].defaultNote, 127 });
+            const auto y = h.play(ev, 4 * 44100, 512);
+            const double p = std::max(peak(y), peak(h.lastRight));
+            const juce::String name = juce::String(kRows[r].name) + (pic ? " (Piccolo)" : "");
+            if (p > worst) { worst = p; worstRow = name; }
+            if (p >= kHeadroom) over << " " << kRows[r].id << (pic ? " piccolo " : " ") << juce::String(20 * std::log10(p), 1) << ";";
+        }
+    // the roto-toms' rows (not in the default kit: added, their notes given them)
+    for (const char* type : { "roto6", "roto8", "roto10", "roto12", "roto14", "roto16" })
+        for (const auto art : { tympanis::Art::Head, tympanis::Art::Rim })
+        {
+            Host h(44100, 512);
+            const int d = h.p->addDrum(type);
+            int row = -1;
+            for (size_t rr = 0; rr < h.p->rows().size(); ++rr)
+                if (h.p->rows()[rr].drum == d && h.p->rows()[rr].art == art) row = (int) rr;
+            if (row < 0) continue;
+            if (shellSet > 0) continue;   // no shell
+            h.p->setRowNote(row, 70);
+            const int hits = std::getenv("MODALIS_ROTO_HITS") != nullptr ? std::atoi(std::getenv("MODALIS_ROTO_HITS")) : 4;
+            std::vector<std::tuple<int64_t, int, int>> ev;
+            for (int i = 0; i < hits; ++i) ev.push_back({ (int64_t) i * 44100, 70, 127 });
+            const auto y = h.play(ev, hits * 44100, 512);
+            const double p = std::max(peak(y), peak(h.lastRight));
+            const juce::String name = juce::String(h.p->drumInfo(d).name) + (art == tympanis::Art::Rim ? " Rim Shot" : "");
+            if (std::getenv("MODALIS_ROTO_HITS") != nullptr) std::printf("        %s: %.2f dBFS\n", name.toRawUTF8(), 20 * std::log10(p));
+            if (p > worst) { worst = p; worstRow = name; }
+            if (p >= kHeadroom) over << " " << type << (art == tympanis::Art::Rim ? "_rim " : " ") << juce::String(20 * std::log10(p), 1) << ";";
+        }
+    // the kit builder's other added drums' rows (the 8" and 15" toms, the 12"-14" floor toms, the 24" kicks; Shell
+    // Resonance too): the 8"'s and the floor toms' rim shots had no trims of their own (2027-01-01: up to +7 dBFS)
+    for (const char* type : { "tom8", "tom15", "floor12", "floor13", "floor14", "kick3", "kick4" })
+        for (const auto art : { tympanis::Art::Head, tympanis::Art::Rim, tympanis::Art::Side })
+        {
+            Host h(44100, 512);
+            const int d = h.p->addDrum(type);
+            int row = -1;
+            for (size_t rr = 0; rr < h.p->rows().size(); ++rr)
+                if (h.p->rows()[rr].drum == d && h.p->rows()[rr].art == art) row = (int) rr;
+            if (row < 0) continue;
+            const juce::String k(h.p->drumInfo(d).key);
+            if (shellSet > 0 && h.p->parameter(k + "_shell") == nullptr) continue;
+            if (shellSet > 0) h.set((k + "_shell").toRawUTF8(), (float) shellSet);
+            h.p->setRowNote(row, 70);
+            std::vector<std::tuple<int64_t, int, int>> ev;
+            for (int i = 0; i < 4; ++i) ev.push_back({ (int64_t) i * 44100, 70, 127 });
+            const auto y = h.play(ev, 4 * 44100, 512);
+            const double p = std::max(peak(y), peak(h.lastRight));
+            const char* an = art == tympanis::Art::Rim ? "_rim" : art == tympanis::Art::Side ? "_side" : "";
+            const juce::String name = juce::String(h.p->drumInfo(d).name) + an;
+            if (p > worst) { worst = p; worstRow = name; }
+            if (p >= kHeadroom) over << " " << type << an << " " << juce::String(20 * std::log10(p), 1) << ";";
+        }
+    // the copper snare's rows (added; Shell Resonance too), at Tune 0 and at the ends of its range
+    for (const float tune : { 0.0f, -4.0f, 4.0f })
+        for (const auto art : { tympanis::Art::Head, tympanis::Art::Rim, tympanis::Art::Side })
+        {
+            Host h(44100, 512);
+            const int d = h.p->addDrum("snarecu");
+            int row = -1;
+            for (size_t rr = 0; rr < h.p->rows().size(); ++rr)
+                if (h.p->rows()[rr].drum == d && h.p->rows()[rr].art == art) row = (int) rr;
+            if (row < 0) continue;
+            const juce::String k(h.p->drumInfo(d).key);
+            if (shellSet > 0) h.set((k + "_shell").toRawUTF8(), (float) shellSet);
+            if (auto* tu = h.p->parameter(k + "_tune")) tu->setValueNotifyingHost(tu->convertTo0to1(tune));
+            h.p->setRowNote(row, 70);
+            const int hits = std::getenv("MODALIS_ROTO_HITS") != nullptr ? std::atoi(std::getenv("MODALIS_ROTO_HITS")) : 4;
+            std::vector<std::tuple<int64_t, int, int>> ev;
+            for (int i = 0; i < hits; ++i) ev.push_back({ (int64_t) i * 44100, 70, 127 });
+            const auto y = h.play(ev, hits * 44100, 512);
+            const double p = std::max(peak(y), peak(h.lastRight));
+            const char* an = art == tympanis::Art::Rim ? "_rim" : art == tympanis::Art::Side ? "_side" : "";
+            const juce::String name = "Copper Snare" + juce::String(an) + " (Tune " + juce::String(tune, 2) + ")";
+            if (std::getenv("MODALIS_ROTO_HITS") != nullptr) std::printf("        %s: %.2f dBFS\n", name.toRawUTF8(), 20 * std::log10(p));
+            if (p > worst) { worst = p; worstRow = name; }
+            if (p >= kHeadroom) over << " snarecu" << an << " (" << juce::String(tune, 2) << ") " << juce::String(20 * std::log10(p), 1) << ";";
+        }
+    check(worst < kHeadroom, "headroom" + (shellSet > 0 ? ", Shell Resonance " + juce::String(shellSet, 1) : juce::String())
+          + ": every row's velocity-127 hit peaks below " + juce::String(kHeadroomDb, 1) + " dBFS (loudest "
+          + worstRow + ", " + juce::String(20 * std::log10(worst), 1) + " dBFS)" + (over.str().empty() ? juce::String() : ", over:" + juce::String(over.str())));
+    }
+    // the octobans 4 dB down at Level 0 (Kris, 2026-11-27): Level +4 dB plays them as before
+    for (const char* key : { "octo1", "octo2", "octo3", "octo4" })
+    {
+        double trim = 0;
+        for (const auto& t : kRowTrims)
+            if (juce::String(t.row) == key) trim = t.db;
+        check(std::abs(trim + 4.0) < 1e-9, juce::String(key) + " trimmed 4 dB");
+    }
+}
+
 int runChecks()
 {
     std::cout << "Processor checks\n";
@@ -4452,30 +4569,72 @@ int runChecks()
             check(std::abs(lvlHead) < 0.5 && hiHead < -0.5, "Wood Hoops: the Snare's head a little darker, wires off (1.5-3 kHz "
                                                                 + juce::String(hiHead, 2) + " dB) at its loudness ("
                                                                 + juce::String(lvlHead, 2) + " dB)");
-            // the toms' purpleheart (Kris, 2026-12-05, render tom_hoops_B_purpleheart): each tom's rim shot
-            // changes at its die-cast loudness (level-matched over velocities 0.3 .. 1; here 60/90/120)
+            // the toms' purpleheart from its material (Kris, 2027-01-01, ladders *_RimShot_Purpleheart_NEW; Drum::setHoopMaterial):
+            // each tom's rim shot darker on top where its crack is (the softer contact: 3-12 kHz over its first 5 ms, L + R, 60/90/120;
+            // over 30 ms the head's own attack fills it since the rim shot's head part is the head hit, setTomRim)
+            // at about its die-cast loudness (nothing trimmed: it comes out so), and its head hits as on die-cast, bit for bit
+            auto attackDb = [&](const std::vector<float>& y, double lo, double hi) {
+                const double t0 = 100.0 / 44100.0, bin = 25.0;   // finer than the window's bins: its spectrum as a whole
+                double e = 0;
+                for (double f = std::ceil(lo / bin) * bin; f < hi; f += bin) e += pw(y, t0, t0 + 0.005, f);
+                return 10 * std::log10(e);
+            };
             juce::String tomLv;
             bool tomOk = true;
             for (const char* t : { "tom1", "tom2", "tom3", "tom4", "tom5", "tom6" })
             {
-                double lv = 0;
-                bool differs = true;
+                double lv = 0, top = 0;
+                bool headSame = true;
                 for (const int v : vels)
                 {
-                    auto playT = [&](bool wood) {
+                    auto playT = [&](bool wood, bool rim) {
                         Host hh(44100, 256);
                         hh.set((juce::String(t) + "_hoops").toRawUTF8(), wood ? 1.0f : 0.0f);
                         hh.set((juce::String(t) + "_hit_variation").toRawUTF8(), 0.0f);
-                        return hh.play({ { 100, kRows[(size_t) rowIndex((juce::String(t) + "_rim").toRawUTF8())].defaultNote, v } }, 44100, 256);
+                        auto y = hh.play({ { 100, kRows[(size_t) rowIndex((juce::String(t) + (rim ? "_rim" : "")).toRawUTF8())].defaultNote, v } }, 44100, 256);
+                        for (size_t i = 0; i < y.size() && i < hh.lastRight.size(); ++i) y[i] += hh.lastRight[i];   // both channels
+                        return y;
                     };
-                    const auto r0 = playT(false), r1 = playT(true);
-                    differs = differs && r0 != r1;
+                    const auto r0 = playT(false, true), r1 = playT(true, true);
                     lv += (rms(r1) - rms(r0)) / 3;
+                    top += (attackDb(r1, 3000, 12000) - attackDb(r0, 3000, 12000)) / 3;
+                    headSame = headSame && playT(false, false) == playT(true, false);
                 }
-                tomOk = tomOk && differs && std::abs(lv) < 1.5;
-                tomLv << t << " " << juce::String(lv, 2) << "  ";
+                tomOk = tomOk && headSame && std::abs(lv) < 1.0 && top < -1.5;
+                tomLv << t << " " << juce::String(top, 1) << " at " << juce::String(lv, 2) << (headSame ? "" : " head differs") << "  ";
             }
-            check(tomOk, "Wood Hoops: each tom's purpleheart rim shot changes, at its die-cast loudness (" + tomLv.trim() + " dB)");
+            // the toms' rim shots (Kris, 2027-01-01, Drum::setTomRim): the drum's tone in a rim shot (60-1200 Hz, 30-300 ms)
+            // follows the head hit's from velocity to velocity (its steps 42 -> 127 and 85 -> 127 within 2 dB of the head's)
+            {
+                auto ringDb = [&](const std::vector<float>& y) {
+                    const double t0 = 100.0 / 44100.0 + 0.03, bin = 44100.0 / std::floor(0.27 * 44100);
+                    double e = 0;
+                    for (double f = std::ceil(60 / bin) * bin; f < 1200; f += bin) e += pw(y, t0, t0 + 0.27, f);
+                    return 10 * std::log10(e);
+                };
+                juce::String got;
+                bool ok = true;
+                for (const char* t : { "tom1", "tom2", "tom3", "tom4", "tom5", "tom6" })
+                {
+                    double rim[3] = {}, head[3] = {};
+                    const int vs[3] = { 42, 85, 127 };
+                    for (int i = 0; i < 3; ++i)
+                        for (const bool isRim : { false, true })
+                        {
+                            Host hh(44100, 256);
+                            hh.set((juce::String(t) + "_hit_variation").toRawUTF8(), 0.0f);
+                            const auto y = hh.play({ { 100, kRows[(size_t) rowIndex((juce::String(t) + (isRim ? "_rim" : "")).toRawUTF8())].defaultNote, vs[i] } }, 44100, 256);
+                            (isRim ? rim : head)[i] = ringDb(y);
+                        }
+                    const double d42 = (rim[0] - rim[2]) - (head[0] - head[2]), d85 = (rim[1] - rim[2]) - (head[1] - head[2]);
+                    ok = ok && std::abs(d42) < 2.0 && std::abs(d85) < 2.0 && rim[0] < rim[1] && rim[1] < rim[2];
+                    got << t << " " << juce::String(d42, 1) << "/" << juce::String(d85, 1) << "  ";
+                }
+                check(ok, "the toms' rim shots: the drum's tone rises with velocity as the head hit's (42/85 against 127, "
+                              "rim shot less head: " + got.trim() + " dB)");
+            }
+            check(tomOk, "Wood Hoops: each tom's purpleheart rim shot darker on top (3-12 kHz, its first 5 ms) at its die-cast loudness, its head as on die-cast ("
+                             + tomLv.trim() + " dB)");
         }
     }
     {
@@ -5123,96 +5282,7 @@ int runChecks()
         const auto ys = hs.play({ { 0, 41, 127 }, { 0, 36, 127 }, { 0, 64, 127 } }, 44100 * 40, 512);
         check(peak(ys, ys.size() - 44100) < 2e-5, "silent 39 s after a hit with Shell Resonance 0.5, below -94 dBFS (" + juce::String(20 * std::log10(peak(ys, ys.size() - 44100) + 1e-30), 1) + " dBFS)");
     }
-    {
-        // headroom (Kris, 2026-11-24; -2.5 dBFS since 2026-12-18, the big toms with less glide, Kris: "we are going to need
-        // to do this anyways"): no row's full-velocity hit peaks above kHeadroomDb at the
-        // default settings (4 hits a row, the model varies hit to hit; kRowTrims holds the 4 hot rows),
-        // nor with every drum's Shell Resonance at 0.5, as heard in render 68 (kShellTrims follow it;
-        // higher, as with Level up, the toms' heads can go over: Tom 1's to -1.4 dBFS at 1); the
-        // piccolo's rows too (in the Snare's slot)
-        constexpr double kHeadroomDb = -2.5;
-        const double kHeadroom = std::pow(10.0, kHeadroomDb / 20.0);
-        for (const float shellSet : { 0.0f, 0.5f })
-        {
-        double worst = 0;
-        juce::String worstRow;
-        std::ostringstream over;   // the rows at kHeadroomDb or over, with their peaks
-        for (size_t r = 0; r < kRows.size(); ++r)
-            for (const bool pic : { false, true })
-            {
-                const auto& info = kDrums[(size_t) kRows[r].drum];
-                if (pic && std::string_view(info.key) != "snare1") continue;
-                Host h(44100, 512);
-                if (pic) piccoloInSnareSlot(h);
-                if (shellSet > 0) h.set((juce::String(info.key) + "_shell").toRawUTF8(), shellSet);
-                std::vector<std::tuple<int64_t, int, int>> ev;
-                for (int i = 0; i < 4; ++i) ev.push_back({ (int64_t) i * 44100, kRows[r].defaultNote, 127 });
-                const auto y = h.play(ev, 4 * 44100, 512);
-                const double p = std::max(peak(y), peak(h.lastRight));
-                const juce::String name = juce::String(kRows[r].name) + (pic ? " (Piccolo)" : "");
-                if (p > worst) { worst = p; worstRow = name; }
-                if (p >= kHeadroom) over << " " << kRows[r].id << (pic ? " piccolo " : " ") << juce::String(20 * std::log10(p), 1) << ";";
-            }
-        // the roto-toms' rows (not in the default kit: added, their notes given them)
-        for (const char* type : { "roto6", "roto8", "roto10", "roto12", "roto14", "roto16" })
-            for (const auto art : { tympanis::Art::Head, tympanis::Art::Rim })
-            {
-                Host h(44100, 512);
-                const int d = h.p->addDrum(type);
-                int row = -1;
-                for (size_t rr = 0; rr < h.p->rows().size(); ++rr)
-                    if (h.p->rows()[rr].drum == d && h.p->rows()[rr].art == art) row = (int) rr;
-                if (row < 0) continue;
-                if (shellSet > 0) continue;   // no shell
-                h.p->setRowNote(row, 70);
-                const int hits = std::getenv("MODALIS_ROTO_HITS") != nullptr ? std::atoi(std::getenv("MODALIS_ROTO_HITS")) : 4;
-                std::vector<std::tuple<int64_t, int, int>> ev;
-                for (int i = 0; i < hits; ++i) ev.push_back({ (int64_t) i * 44100, 70, 127 });
-                const auto y = h.play(ev, hits * 44100, 512);
-                const double p = std::max(peak(y), peak(h.lastRight));
-                const juce::String name = juce::String(h.p->drumInfo(d).name) + (art == tympanis::Art::Rim ? " Rim Shot" : "");
-                if (std::getenv("MODALIS_ROTO_HITS") != nullptr) std::printf("        %s: %.2f dBFS\n", name.toRawUTF8(), 20 * std::log10(p));
-                if (p > worst) { worst = p; worstRow = name; }
-                if (p >= kHeadroom) over << " " << type << (art == tympanis::Art::Rim ? "_rim " : " ") << juce::String(20 * std::log10(p), 1) << ";";
-            }
-        // the copper snare's rows (added; Shell Resonance too), at Tune 0 and at the ends of its range
-        for (const float tune : { 0.0f, -4.0f, 4.0f })
-            for (const auto art : { tympanis::Art::Head, tympanis::Art::Rim, tympanis::Art::Side })
-            {
-                Host h(44100, 512);
-                const int d = h.p->addDrum("snarecu");
-                int row = -1;
-                for (size_t rr = 0; rr < h.p->rows().size(); ++rr)
-                    if (h.p->rows()[rr].drum == d && h.p->rows()[rr].art == art) row = (int) rr;
-                if (row < 0) continue;
-                const juce::String k(h.p->drumInfo(d).key);
-                if (shellSet > 0) h.set((k + "_shell").toRawUTF8(), (float) shellSet);
-                if (auto* tu = h.p->parameter(k + "_tune")) tu->setValueNotifyingHost(tu->convertTo0to1(tune));
-                h.p->setRowNote(row, 70);
-                const int hits = std::getenv("MODALIS_ROTO_HITS") != nullptr ? std::atoi(std::getenv("MODALIS_ROTO_HITS")) : 4;
-                std::vector<std::tuple<int64_t, int, int>> ev;
-                for (int i = 0; i < hits; ++i) ev.push_back({ (int64_t) i * 44100, 70, 127 });
-                const auto y = h.play(ev, hits * 44100, 512);
-                const double p = std::max(peak(y), peak(h.lastRight));
-                const char* an = art == tympanis::Art::Rim ? "_rim" : art == tympanis::Art::Side ? "_side" : "";
-                const juce::String name = "Copper Snare" + juce::String(an) + " (Tune " + juce::String(tune, 2) + ")";
-                if (std::getenv("MODALIS_ROTO_HITS") != nullptr) std::printf("        %s: %.2f dBFS\n", name.toRawUTF8(), 20 * std::log10(p));
-                if (p > worst) { worst = p; worstRow = name; }
-                if (p >= kHeadroom) over << " snarecu" << an << " (" << juce::String(tune, 2) << ") " << juce::String(20 * std::log10(p), 1) << ";";
-            }
-        check(worst < kHeadroom, "headroom" + (shellSet > 0 ? ", Shell Resonance " + juce::String(shellSet, 1) : juce::String())
-              + ": every row's velocity-127 hit peaks below " + juce::String(kHeadroomDb, 1) + " dBFS (loudest "
-              + worstRow + ", " + juce::String(20 * std::log10(worst), 1) + " dBFS)" + (over.str().empty() ? juce::String() : ", over:" + juce::String(over.str())));
-        }
-        // the octobans 4 dB down at Level 0 (Kris, 2026-11-27): Level +4 dB plays them as before
-        for (const char* key : { "octo1", "octo2", "octo3", "octo4" })
-        {
-            double trim = 0;
-            for (const auto& t : kRowTrims)
-                if (juce::String(t.row) == key) trim = t.db;
-            check(std::abs(trim + 4.0) < 1e-9, juce::String(key) + " trimmed 4 dB");
-        }
-    }
+    headroomChecks();
     {
         // the editor's hits: one event per strike, the row and velocity
         Host h(44100, 256);
@@ -5856,6 +5926,12 @@ int main(int argc, char** argv)
         std::cout << (failures ? "FAILED: " + std::to_string(failures) : std::string("all passed")) << "\n";
         return failures ? 1 : 0;
     }
+    if (mode == "checks" && argc > 2 && std::string(argv[2]) == "--headroom")
+    {
+        headroomChecks();
+        std::cout << (failures ? "FAILED: " + std::to_string(failures) : std::string("all passed")) << "\n";
+        return failures ? 1 : 0;
+    }
     if (mode == "checks" && argc > 2 && std::string(argv[2]) == "--kit-cymbals")
     {
         kitCymbalChecks();
@@ -5863,6 +5939,42 @@ int main(int argc, char** argv)
         return failures ? 1 : 0;
     }
     if (mode == "checks") return runChecks();
+    if (mode == "peaks")
+    {
+        // the kit builder's added drums, each row's loudest of 32 hits at 127 (both channels), at 44.1 and 48 kHz, with
+        // Shell Resonance 0 and 0.5 where it has one: what their kRowTrims / kShellTrims lines are set from
+        const std::vector<std::string> types = argc > 2 ? std::vector<std::string> (argv + 2, argv + argc)
+                                                        : std::vector<std::string> { "tom8", "tom15", "floor12", "floor13", "floor14", "kick3", "kick4" };
+        for (const auto& type : types)
+            for (const auto art : { tympanis::Art::Head, tympanis::Art::Rim, tympanis::Art::Side })
+                for (const float shellSet : { 0.0f, 0.5f })
+                {
+                    double worst = 0;
+                    bool has = false;
+                    for (const double sr : { 44100.0, 48000.0 })
+                    {
+                        Host h(sr, 512);
+                        const int d = h.p->addDrum(type.c_str());
+                        int row = -1;
+                        for (size_t rr = 0; rr < h.p->rows().size(); ++rr)
+                            if (h.p->rows()[rr].drum == d && h.p->rows()[rr].art == art) row = (int) rr;
+                        if (row < 0) continue;
+                        const juce::String k(h.p->drumInfo(d).key);
+                        if (shellSet > 0 && h.p->parameter(k + "_shell") == nullptr) continue;
+                        if (shellSet > 0) h.set((k + "_shell").toRawUTF8(), shellSet);
+                        has = true;
+                        h.p->setRowNote(row, 70);
+                        std::vector<std::tuple<int64_t, int, int>> ev;
+                        for (int i = 0; i < 32; ++i) ev.push_back({ (int64_t) (i * sr * 0.75), 70, 127 });
+                        const auto y = h.play(ev, (int) (32 * sr * 0.75), 512);
+                        worst = std::max(worst, std::max(peak(y), peak(h.lastRight)));
+                    }
+                    if (has)
+                        std::printf("%-8s %-5s shell %.1f: %+.2f dBFS\n", type.c_str(),
+                                    art == tympanis::Art::Rim ? "rim" : art == tympanis::Art::Side ? "side" : "head", shellSet, 20 * std::log10(worst + 1e-30));
+                }
+        return 0;
+    }
     if (mode == "bench")
     {
         double seconds = 4.0;
