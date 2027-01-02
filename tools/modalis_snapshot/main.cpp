@@ -1126,6 +1126,63 @@ int main (int argc, char** argv)
         return 0;
     }
 
+    if (argc > 2 && juce::String (argv[2]) == "boom")
+    {
+        // MOCKUP (Kris, 2027-01-01, his photos): a boom stand alone, a 16" cymbal's rim on it, from the side as the photos
+        namespace wire = tympanis::ui::wire;
+        const auto dir = juce::File (argv[1]);
+        dir.createDirectory();
+        const int W = 900, H = 1100;
+        for (int view = 0; view < 6; ++view)
+        {
+            // view 0: the one stand at three cymbal heights (36", 50", 64"), side by side; view 1: the middle one, angled;
+            // views 2 and 3: its top and its base close up
+            // (views 1-3 as the photos: the cymbal up to the left, the stand from the front and a little above)
+            // (view 4: the base as the fourth photo sees it: nearly level, one leg side on to the right)
+            // (view 5: the stand alone, large, for marking up)
+            const wire::V3 at = view == 2 ? wire::V3 { 14.0, 0, 44 } : view == 3 ? wire::V3 { 23.0, 0, 7 } : view == 4 ? wire::V3 { 25.0, -1.0, 8 }
+                              : view == 5 ? wire::V3 { 17.0, 0, 27 } : view == 1 ? wire::V3 { 16.0, 0, 28 } : wire::V3 { 14.0, 0, 30 };
+            const wire::V3 eye = at + 200.0 * wire::normalised (view == 0 ? wire::V3 { -0.05, -1.0, 0.15 } : view == 4 ? wire::V3 { -0.866, -0.5, 0.2 } : wire::V3 { 0.25, -1.0, 0.22 });
+            wire::Camera cz (eye, at, view == 0 ? 1500.0 : view == 1 ? 2000.0 : view == 2 ? 5600.0 : view == 4 ? 4200.0 : view == 5 ? 3300.0 : 4600.0, W * 0.5, H * 0.5);
+            std::vector<wire::Segment> segs;
+            for (int k = 0; k < 3; ++k)
+            {
+                if (view >= 1 && k != 1)
+                    continue;
+                const wire::V3 C = view >= 1 ? wire::V3 { 10.0, 0, 50.0 } : wire::V3 { -14.0 + 24.0 * k, 0, 36.0 + 14.0 * k };
+                const wire::V3 axis = wire::normalised (wire::V3 { 0.0, -0.35, 1.0 });
+                wire::addBoomStand (segs, cz, C, axis, { view >= 1 ? -1.0 : 1.0, 0, 0 }, 0.0);
+                const wire::V3 e1 = wire::normalised (wire::cross (axis, { 0, 1, 0 })), e2 = wire::cross (axis, e1);
+                for (int i = 0; i < 64; ++i)
+                {
+                    const double t0 = 2 * 3.14159265 * i / 64, t1 = 2 * 3.14159265 * (i + 1) / 64;
+                    segs.push_back ({ cz.project (C + 8.0 * (std::cos (t0) * e1 + std::sin (t0) * e2)), cz.project (C + 8.0 * (std::cos (t1) * e1 + std::sin (t1) * e2)),
+                                      { 200, 160, 96 }, 1.0f, false });
+                }
+            }
+            for (auto& sg : segs)
+                sg.width *= 1.6f;
+            wire::Canvas cc;
+            cc.reset (W, H, 0.0f, 0.0f, 1.0f);
+            cc.clear();
+            cc.draw (segs, false);
+            juce::Image iz (juce::Image::RGB, W, H, true);
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x)
+                {
+                    const float* q = cc.pixel (x, y);
+                    const auto cl = [] (float v) { return (juce::uint8) std::min (255.0f, std::max (14.0f, v)); };
+                    iz.setPixelAt (x, y, juce::Colour (cl (q[0]), cl (q[1]), cl (q[2])));
+                }
+            const auto f = dir.getChildFile (juce::String ("boom-") + (view == 0 ? "side" : view == 1 ? "angle" : view == 2 ? "top" : view == 3 ? "base" : view == 4 ? "base-photo" : "alone") + ".png");
+            f.deleteFile();
+            juce::FileOutputStream os (f);
+            juce::PNGImageFormat png;
+            png.writeImageToStream (iz, os);
+        }
+        return 0;
+    }
+
     if (argc > 2 && juce::String (argv[2]) == "hatunit")
     {
         // MOCKUP (Kris, 2027-01-01): the hats' remote unit and the start of its cable, close up, from the front and a

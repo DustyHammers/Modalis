@@ -2888,6 +2888,245 @@ void addOctobanStand (DrumDrawing& out, const std::vector<DrumSpec>& tubes, cons
     }
 }
 
+void addBoomStand (std::vector<Segment>& out, const Camera& cam, V3 C, V3 axis, V3 toCymbal, double floorZ,
+                   std::vector<std::pair<V3, V3>>* world)
+{
+    // One stand for every cymbal (Kris, 2027-01-01: "one boom stand that can be used for all cymbals. Height tilt etc
+    // for that stand can be changed according to where the cymbal needs to be positioned"): the photos' stand, measured
+    // (the rods 10.5 mm as the floor toms' legs, the boom too: Kris), with its adjustments set to reach the cymbal:
+    //  - the boom (a 21" rod through its clamp): out 4 .. 17" to the cymbal's tilter (12" if it can), the rest behind
+    //    to its weighted end; tilted -30 .. 65 degrees (30 if it can)
+    //  - the column: the lower tube 19.2" from the braces' collar to its height clamp, the middle section out of it
+    //    2 .. 24", the upper section out of that 1 .. 24" to the main pivot
+    //  - the legs: spread 12.5 .. 15.5" (wider the taller it stands), their collar sliding down the lower tube as they
+    //    open (measured below)
+    const V3 Z { 0, 0, 1 };
+    const V3 a = normalised (axis);
+    V3 h { toCymbal.x, toCymbal.y, 0 };
+    h = length (h) > 1e-6 ? normalised (h) : V3 { 0, -1, 0 };
+    const Rgb chrome = kChrome, dim = kChromeD, rubber = kRubber * 0.85;
+    auto seg = [&] (V3 p, V3 q, Rgb c, float w = 1) {
+        if (world != nullptr) world->push_back ({ p, q });
+        out.push_back ({ cam.project (p), cam.project (q), c, w, false });
+    };
+    auto path = [&] (const std::vector<V3>& pts, Rgb c, float w = 1, bool closed = false) {
+        for (size_t i = 0; i + 1 < pts.size(); ++i)
+            seg (pts[i], pts[i + 1], c, w);
+        if (closed && pts.size() > 2)
+            seg (pts.back(), pts.front(), c, w);
+    };
+    auto circle = [&] (V3 c, V3 e1, V3 e2, double rr, Rgb col, int n = 16) {
+        std::vector<V3> pts;
+        for (int i = 0; i <= n; ++i)
+        {
+            const double t = 2 * kPi * i / n;
+            pts.push_back (c + rr * std::cos (t) * e1 + rr * std::sin (t) * e2);
+        }
+        path (pts, col);
+    };
+    auto perp = [&] (V3 ax) { return normalised (cross (ax, std::abs (ax.z) > 0.9 ? V3 { 1, 0, 0 } : Z)); };
+    auto tube = [&] (V3 c0, V3 ax, double len, double rr, Rgb c, int n = 16) {
+        const V3 e1 = perp (ax), e2 = cross (ax, e1);
+        circle (c0, e1, e2, rr, c * 0.85, n);
+        circle (c0 + len * ax, e1, e2, rr, c * 0.85, n);
+        for (int k = 0; k < 4; ++k)
+        {
+            const double t = 2 * kPi * (k + 0.5) / 4;
+            const V3 e = rr * (std::cos (t) * e1 + std::sin (t) * e2);
+            seg (c0 + e, c0 + len * ax + e, k % 2 == 0 ? c : c * 0.75);
+        }
+    };
+    // a rod along a polyline: its two sides as the camera sees them (the floor toms' legs' way)
+    auto rod = [&] (const std::vector<V3>& pts, double rr, Rgb c) {
+        for (size_t i = 0; i + 1 < pts.size(); ++i)
+        {
+            const V3 dir = normalised (pts[i + 1] - pts[i]);
+            V3 side = cross (dir, cam.f);
+            side = length (side) > 1e-6 ? normalised (side) : perp (dir);
+            seg (pts[i] + rr * side, pts[i + 1] + rr * side, c);
+            seg (pts[i] - rr * side, pts[i + 1] - rr * side, c * 0.7);
+        }
+    };
+    // a wing bolt: a stem out along dir from p, a flat wing across its end
+    auto wing = [&] (V3 p, V3 dir, V3 across, double len = 0.7) {
+        tube (p, dir, len, 0.1, kWingNut, 10);
+        const V3 e = p + len * dir, w = normalised (across);
+        path ({ e - 0.15 * w, e - 0.55 * w + 0.3 * dir, e + 0.55 * w + 0.3 * dir, e + 0.15 * w }, kWingNut, 1, true);
+    };
+    // Kris's markup (2027-01-01): the cymbal's rod rises from a round pivot at the boom's end (it tilts there; no
+    // curved piece); the boom passes through the main pivot on the column's top, a larger round one that sets most of
+    // the angle, and slides through it in and out; the column's two upper sections each draw out up to 2 ft, the lower
+    // tube thickest, each section above thinner; the legs fold in and out together on their collar, the stand rising
+    // as they close
+    const V3 T = C - 3.2 * a;                                                   // the cymbal's pivot, at the boom's end
+    const double tz = T.z - floorZ;
+    const double colR[3] = { 0.62, 0.5, 0.4 };                                   // the lower, middle and upper tubes
+    const double pivR = 1.0, midMax = 24.0, upMax = 24.0;
+    // the legs (measured below) at a spread for the stand's height: their collar fixed on the lower tube, 8.4" above its
+    // foot, so the tube stands higher as they close
+    const double estTop = tz - 12.0 * 0.5 - pivR;
+    const double spread = std::clamp (13.3 + 0.1 * (estTop - 40.0), 12.5, 15.5), kr = spread / 13.3;
+    const double collar = 7.0 + std::sqrt (std::max (1.0, 7.1 * 7.1 - (kr * 5.3) * (kr * 5.3)));
+    const double brace = collar - 8.4, z1 = brace + 19.2;                        // the lower tube's foot (the braces' collar), its clamp
+    const double hMin = z1 + 1.65 + 2.0 + 1.65 + 1.0 + pivR, hMax = z1 + 1.65 + midMax + 1.65 + upMax + pivR;
+    double ext = 12.0, tilt = 30.0 * kPi / 180.0;
+    {
+        const double want = std::clamp (tz - ext * std::sin (tilt), hMin, hMax);   // the main pivot's height at 30 degrees, in range
+        double sn = (tz - want) / ext;                                          // the tilt that takes the boom from there
+        if (std::abs (sn) > std::sin (65.0 * kPi / 180.0))
+        {
+            ext = std::clamp (std::abs (tz - want) / std::sin (65.0 * kPi / 180.0), 4.0, 17.0);
+            sn = std::clamp ((tz - want) / ext, -1.0, 1.0);
+        }
+        tilt = std::clamp (std::asin (sn), -30.0 * kPi / 180.0, 65.0 * kPi / 180.0);
+    }
+    const double boomLen = ext, rodLen = 21.0;
+    const V3 b = normalised (std::cos (tilt) * h + std::sin (tilt) * Z);      // along the boom, toward the cymbal
+    const V3 Q = T - boomLen * b;                                               // the main pivot, the boom through its middle
+    const V3 pb = normalised (cross (b, Z));                                    // across the boom, level
+    // the cymbal's pivot: a round ratchet across the boom, its wing bolt on the side; the rod up from it into the cymbal
+    tube (T - 0.38 * pb, pb, 0.76, 0.62, chrome, 18);
+    wing (T + 0.38 * pb, pb, a, 0.55);
+    tube (T + 0.55 * a, a, 3.0, 0.16, chrome, 10);                              // the cymbal's rod
+    tube (C - 1.4 * a, a, 1.2, 0.22, kRubber, 10);                              // its black sleeve under the cymbal
+    // the boom: through the main pivot, out to the cymbal's pivot, the rest behind to its rounded end
+    const double back = rodLen - boomLen;
+    tube (Q - back * b, b, rodLen - 0.6, 0.21, chrome, 10);
+    circle (Q - back * b, pb, cross (b, pb), 0.24, chrome, 10);
+    circle (Q - (back + 0.12) * b, pb, cross (b, pb), 0.16, chrome * 0.8, 8);
+    // the main pivot: a larger round ratchet across the boom, the boom through its middle; its wing bolt on the side, the
+    // boom's lock on top; under it the upper tube's top sleeve
+    tube (Q - 0.5 * pb, pb, 1.0, pivR, chrome, 24);
+    circle (Q - 0.5 * pb, b, cross (pb, b), 0.3, dim, 10);                      // where the boom passes through
+    circle (Q + 0.5 * pb, b, cross (pb, b), 0.3, dim, 10);
+    wing (Q + 0.5 * pb, pb, Z, 0.7);
+    wing (Q + pivR * Z, Z, b, 0.5);
+    const V3 Qt = Q - pivR * Z;
+    tube (Qt - 1.1 * Z, Z, 1.1, colR[2] + 0.1, chrome, 14);                     // the upper tube's top sleeve
+
+    // the column on the floor under the pivot, its sections drawn out to its height
+    const V3 base { Qt.x, Qt.y, floorZ };
+    const double colTop = std::clamp (Qt.z - 1.1 - floorZ, hMin - pivR - 1.1, hMax - pivR - 1.1);
+    const double travel = colTop - (z1 + 1.65) - 1.65;                          // the middle and upper sections' travel together
+    const double mid = std::clamp (0.5 * travel, 2.0, midMax);
+    const double z2 = z1 + 1.65 + mid;
+    // the legs measured on the fourth photo (its right leg side on; the lower tube 1" = 11.5 px), in the leg's plane
+    // (out, up), inches, at its spread there (the boot's middle 13.3" out): the hinge on the collar (1.4, 11.7); the
+    // upper segment straight down to the joint (6.7, 7.0), 42 degrees; the lower segment straight on to (11.5, 3.9),
+    // 33 degrees; bent down over 2" to the boot's top (12.8, 2.2). Spread wider, the collar comes down (the upper segment
+    // 7.1" long)
+    tube (base + (brace - 0.4) * Z, Z, z1 - brace + 0.4, colR[0], chrome);      // the lower tube, from the braces' collar
+    const auto clampAt = [&] (double z, double rr) {
+        tube (base + z * Z, Z, 0.35, rr + 0.12, dim);                           // the memory lock
+        tube (base + (z + 0.35) * Z, Z, 1.3, rr + 0.1, chrome);                 // the height clamp
+        wing (base + (z + 1.0) * Z + (rr + 0.1) * pb, pb, Z, 0.7);
+    };
+    clampAt (z1, colR[0]);
+    tube (base + (z1 + 1.65) * Z, Z, z2 - z1 - 1.65, colR[1], chrome);          // the middle section
+    clampAt (z2, colR[1]);
+    tube (base + (z2 + 1.65) * Z, Z, std::max (0.5, colTop - z2 - 1.65), colR[2], chrome);   // the upper section
+    tube (base + (collar - 0.6) * Z, Z, 1.2, colR[0] + 0.18, chrome);           // the legs' collar
+    tube (base + (brace - 0.4) * Z, Z, 0.8, colR[0] + 0.14, chrome);            // the braces' collar
+
+    // the legs (the photos measured: Kris, "there are two segments to the legs"): three, one under the boom (toward the
+    // cymbal). Each leg two pieces meeting at a knee (the joint, hinged there with the brace), the lower one bent down
+    // into its boot; each piece a pair of bars wide at its top and together at its bottom. The brace from the low
+    // collar, nearly level, turning up into the joint from under it. The boot: a rounded rubber wedge
+    for (int k = 0; k < 3; ++k)
+    {
+        const double t = 2 * kPi * k / 3;
+        const V3 u = std::cos (t) * h + std::sin (t) * cross (Z, h);
+        const V3 s = cross (Z, u);
+        const auto at = [&] (double r, double zz) { return base + (kr * r) * u + zz * Z; };
+        const V3 H = at (1.4, collar), J = at (6.7, 7.0), L = at (11.5, 3.9), Bc = at (12.35, 3.35), B = at (12.8, 2.2);
+        // two pieces, the same shape (Kris, 2027-01-01, his outline on the photo): each a pair of bars wide apart at its
+        // top and together at its bottom. The upper piece 1.3" wide at the collar's hinge, narrow (0.25") at the joint;
+        // the lower piece 1.0" wide at the joint, its top round the upper piece's narrow end (hinged there, with the
+        // brace), narrow (0.15") along its bend into the boot
+        std::vector<std::pair<V3, double>> upper, lower;
+        for (int i = 0; i <= 6; ++i)
+        {
+            const double f = i / 6.0;
+            upper.push_back ({ H + f * (J - H), 1.3 + f * (0.25 - 1.3) });
+        }
+        for (int i = 0; i <= 6; ++i)
+        {
+            const double f = i / 6.0;
+            lower.push_back ({ J + f * (L - J), 1.0 + f * (0.15 - 1.0) });
+        }
+        for (int i = 1; i <= 5; ++i)
+        {
+            const double f = i / 5.0, g = 1 - f;
+            lower.push_back ({ g * g * L + 2 * g * f * Bc + f * f * B, 0.15 });
+        }
+        for (const auto* piece : { &upper, &lower })
+            for (const double sg : { -0.5, 0.5 })
+            {
+                std::vector<V3> pts;
+                for (const auto& [q, gap] : *piece)
+                    pts.push_back (q + sg * gap * s);
+                rod (pts, 0.13, chrome);
+            }
+        {
+            // the brace: from the low collar nearly level out under the joint, then up into it
+            const V3 b0 = at (1.0, brace), b1 = at (5.6, 5.0), bc = at (6.6, 5.3), b2 = J - 0.35 * Z;
+            std::vector<V3> pts { b0, b1 };
+            for (int i = 1; i <= 5; ++i)
+            {
+                const double f = i / 5.0, g = 1 - f;
+                pts.push_back (g * g * b1 + 2 * g * f * bc + f * f * b2);
+            }
+            rod (pts, 0.13, chrome * 0.85);
+        }
+        {
+            // the joint: the hinge pin across the lower piece's top, through the upper piece's end and the brace's; a
+            // black block between the lower piece's bars just under it (the brace's end)
+            const V3 dl = normalised (L - J), nl = normalised (cross (dl, s));
+            tube (J - 0.6 * s, s, 1.2, 0.09, dim, 8);
+            const V3 jb = J + 0.45 * dl;
+            const std::vector<V3> ring { jb - 0.32 * s - 0.2 * nl, jb + 0.32 * s - 0.2 * nl, jb + 0.32 * s + 0.2 * nl, jb - 0.32 * s + 0.2 * nl };
+            std::vector<V3> ring2;
+            for (const auto& q : ring) ring2.push_back (q + 0.5 * dl);
+            path (ring, kRubber, 1, true);
+            path (ring2, kRubber, 1, true);
+            for (size_t q = 0; q < 4; ++q)
+                seg (ring[q], ring2[q], kRubber * 0.85);
+            // the hinge's bracket, from the collar out to the bars' ends
+            const V3 h0 = base + 0.65 * u + collar * Z;
+            std::vector<V3> in, outer;
+            for (const auto& c : { std::pair<double, double> { -0.85, 0.3 }, { 0.85, 0.3 }, { 0.85, -0.3 }, { -0.85, -0.3 } })
+            {
+                in.push_back (h0 + c.first * s + c.second * Z);
+                outer.push_back (H + 0.15 * u + c.first * s + c.second * Z);
+            }
+            path (in, dim, 1, true);
+            path (outer, dim, 1, true);
+            for (size_t q = 0; q < 4; ++q)
+                seg (in[q], outer[q], dim * 0.85);
+        }
+        // the boot: its sole on the floor (2.4" long, 1.4" wide), its top round the leg's end, leaning back toward the leg
+        const V3 fu = u;
+        const V3 sole = V3 { B.x, B.y, floorZ } + 0.55 * fu;
+        const auto rounded = [&] (V3 c, double back, double fwd, double half, double rr) {
+            std::vector<V3> pts;
+            const double cx[4] = { fwd - rr, -back + rr, -back + rr, fwd - rr }, cy[4] = { half - rr, half - rr, -half + rr, -half + rr };
+            for (int q = 0; q < 4; ++q)
+                for (int m = 0; m <= 3; ++m)
+                {
+                    const double ang = kPi / 2 * q + kPi / 2 * m / 3;
+                    pts.push_back (c + (cx[q] + rr * std::cos (ang)) * fu + (cy[q] + rr * std::sin (ang)) * s);
+                }
+            return pts;
+        };
+        const auto lo = rounded (sole + 0.15 * fu, 1.1, 1.45, 0.72, 0.3);
+        const auto hi = rounded (V3 { B.x, B.y, B.z - 0.1 }, 0.45, 0.4, 0.4, 0.15);
+        path (lo, rubber, 1, true);
+        path (hi, rubber, 1, true);
+        for (const size_t q : { 1u, 6u, 9u, 14u })   // its sides, at the corners
+            seg (lo[q], hi[q], rubber * 0.85);
+    }
+}
+
 static std::vector<std::pair<V3, V3>>* gPedalWorld = nullptr;   // MOCKUP (mockPedalWorld)
 void mockPedalWorld (std::vector<std::pair<V3, V3>>* w) { gPedalWorld = w; }
 

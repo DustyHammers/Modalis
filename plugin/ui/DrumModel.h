@@ -267,6 +267,11 @@ void addGongStand (DrumDrawing& out, const DrumSpec& gong, const Camera& cam, do
 // MOCKUP: one stand for the four octobans (TAMA's octoban stand, Kris's photos)
 void addOctobanStand (DrumDrawing& out, const std::vector<DrumSpec>& tubes, const Camera& cam, double floorZ,
                       std::vector<std::pair<V3, V3>>* world = nullptr);
+// MOCKUP (Kris, 2027-01-01, his photos of a double-braced boom stand): a cymbal's boom stand, the cymbal at C on its axis;
+// the stand's column on the floor away from the cymbal along -toCymbal (level), the boom rising to it. Its lines go
+// behind every drum (the stands' rule). world: its lines in world inches (the floor's shadows).
+void addBoomStand (std::vector<Segment>& out, const Camera& cam, V3 C, V3 axis, V3 toCymbal, double floorZ,
+                   std::vector<std::pair<V3, V3>>* world = nullptr);
 // MOCKUP: while set, addKickPedal also records its lines in world inches here (their shadows on the floor)
 void mockPedalWorld (std::vector<std::pair<V3, V3>>* w);
 // MOCKUP: a floor tom's three legs, one toward the snare (towardSnare: a direction, world)

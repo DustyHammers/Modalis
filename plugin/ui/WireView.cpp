@@ -1510,6 +1510,15 @@ void WireView::build (float scale)
                     }
                     else if (mockHw() == 23)
                         it.onRail = true;
+                    else if (hwStyle == 70 || hwStyle == 71)
+                    {
+                        // MOCKUP (Kris, 2027-01-01, his photos): a boom stand, its column out from the kit's middle, the boom
+                        // reaching in to the cymbal
+                        wire::V3 out { c.x - kitMid.x, c.y - kitMid.y, 0 };
+                        if (wire::length (out) < 1e-6)
+                            out = { 0, 1, 0 };
+                        wire::addBoomStand (it.hw, cam, c, wire::positionAxis (positions[p]), -1.0 * out, fz, hwStyle == 71 ? &it.shadowLines : nullptr);
+                    }
                     else
                     {
                         // over a bass drum: a cymbal arm on the bass drum, as a rack tom's holder
@@ -2084,6 +2093,7 @@ void WireView::build (float scale)
                 const wire::V3 L { kitMid.x, kitMid.y + 70.0, fz + 170.0 };
                 const float shK = style == 71 ? 0.8f : 1.0f;   // Kris (2027-01-01): "Make floor shadows about 20% dimmer"
                 const auto onFloor = [&] (wire::V3 q) { const double k = (L.z - fz) / std::max (1.0, L.z - q.z); return L + (q - L) * k; };
+                std::vector<juce::Line<float>> thinShadows;   // 71: the hardware's shadow lines, drawn together below
                 for (const auto& it : items)
                 {
                     if (it.hasSpec)
@@ -2139,21 +2149,7 @@ void WireView::build (float scale)
                         g.setColour (juce::Colours::black.withAlpha (0.28f * shK));
                         g.fillPath (sh);
                     }
-                    if (style == 71)
-                    {
-                        // where its hardware stands on the floor (the feet, the pedals' base plates): a soft dark contact spot
-                        std::vector<wire::V3> spots;
-                        for (const auto& l : it.shadowLines)
-                            for (const auto& q : { l.first, l.second })
-                                if (q.z - fz < 0.6)
-                                {
-                                    bool seen = false;
-                                    for (const auto& sp : spots) if (std::hypot (sp.x - q.x, sp.y - q.y) < 1.5) { seen = true; break; }
-                                    if (! seen) spots.push_back (q);
-                                }
-                        for (const auto& sp : spots)
-                            glow (wire::V3 { sp.x, sp.y, fz }, 2.2, 2.2, radial (juce::Colours::black, { { 0.0, 0.55f * shK }, { 0.5, 0.28f * shK }, { 1.0, 0.0f } }));
-                    }
+                    // (no dark contact spots where the hardware stands on the floor: they read as blots, Kris 2027-01-01)
                     for (const auto& l : it.shadowLines)   // its stand's shadow, soft (52; 71: the drawn hardware's)
                     {
                         if (style != 52 && style != 71)
@@ -2162,13 +2158,9 @@ void WireView::build (float scale)
                         const juce::Line<float> ln (P (a.x, a.y, fz), P (b.x, b.y, fz));
                         if (style == 71)
                         {
-                            // thin parts: a narrow, soft shadow, darker and sharper where the part is near the floor
-                            const float nearF = (float) std::exp (-std::max (0.0, 0.5 * (l.first.z + l.second.z) - fz) / 6.0);
-                            for (const auto& wa : { std::pair<float, float> { 3.4f, 0.07f }, { 1.8f, 0.12f }, { 0.9f, 0.20f } })
-                            {
-                                g.setColour (juce::Colours::black.withAlpha (wa.second * (0.8f + 0.9f * nearF) * shK));
-                                g.drawLine (ln, wa.first * builtScale);
-                            }
+                            // thin parts: collected, drawn below as one soft shadow (none for the parts lying on the floor)
+                            if (std::max (l.first.z, l.second.z) - fz >= 1.0)
+                                thinShadows.push_back (ln);
                             continue;
                         }
                         for (const auto& wa : { std::pair<float, float> { 4.5f, 0.16f }, { 2.6f, 0.26f }, { 1.2f, 0.40f } })
@@ -2176,6 +2168,24 @@ void WireView::build (float scale)
                             g.setColour (juce::Colours::black.withAlpha (wa.second));
                             g.drawLine (ln, wa.first * builtScale);
                         }
+                    }
+                }
+                if (! thinShadows.empty())
+                {
+                    // the thin parts' shadows (71), each width drawn whole into a mask and laid down once, so lines that
+                    // cross or crowd (a bracket, a beater, the wing bolts) never pile up darker than one line: they had
+                    // read as black blots (Kris, 2027-01-01)
+                    for (const auto& wa : { std::pair<float, float> { 3.4f, 0.07f }, { 1.8f, 0.12f }, { 0.9f, 0.20f } })
+                    {
+                        juce::Image mask (juce::Image::SingleChannel, pw, ph, true);
+                        {
+                            juce::Graphics mg (mask);
+                            mg.setColour (juce::Colours::white);
+                            for (const auto& ln : thinShadows)
+                                mg.drawLine (ln, wa.first * builtScale);
+                        }
+                        g.setColour (juce::Colours::black.withAlpha (wa.second * 0.9f * shK));
+                        g.drawImageAt (mask, 0, 0, true);
                     }
                 }
             }
