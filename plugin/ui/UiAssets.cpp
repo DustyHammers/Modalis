@@ -88,23 +88,30 @@ Assets::Assets()
 {
     background = image ("MODALIS_Background.png");
 
-    // Carlito Regular (OFL), as Cymbalis without Calibri Light.
+    // Jost (OFL; Kris, 2026-12-31): Regular for every label, Light for the header's titles. Both files are
+    // scaled so their capitals are Carlito's height at the same em size (tools/ui/make_fonts.py): every size
+    // in the editor was measured with Carlito, and the layout is kept.
     int size = 0;
-    const char* fontData = resource ("Carlito-Regular.ttf", size);
-    if (fontData != nullptr)
-        typeface = juce::Typeface::createSystemTypefaceFor (fontData, (size_t) size);
-    carlitoData = fontData;
-    carlitoDataSize = fontData != nullptr ? size : 0;
-
-    if (typeface != nullptr && fontData != nullptr)
-    {
-        const float cap = capHeightInEm (fontData, size);
-        juce::Font probe (typeface);
+    // the typeface in `file`, and its em size per unit of height: the ink height of "H" against its cap height
+    const auto load = [] (const char* data, int bytes, juce::Typeface::Ptr& face, float& emPer) {
+        if (data == nullptr)
+            return;
+        face = juce::Typeface::createSystemTypefaceFor (data, (size_t) bytes);
+        if (face == nullptr)
+            return;
+        const float cap = capHeightInEm (data, bytes);
+        juce::Font probe (face);
         probe.setHeight (100.0f);
         const float ink = inkBounds (probe, "H").getHeight();
         if (cap > 0.0f && ink > 0.0f)
-            emPerHeight = ink / (100.0f * cap);
-    }
+            emPer = ink / (100.0f * cap);
+    };
+    const char* fontData = resource ("Jost-Regular.ttf", size);
+    load (fontData, size, typeface, emPerHeight);
+    typefaceData = fontData;
+    typefaceDataSize = fontData != nullptr ? size : 0;
+    const char* titleData = resource ("Jost-Light.ttf", size);
+    load (titleData, size, titleTypeface, titleEmPerHeight);
 
     if (const char* logoData = resource ("PinyonScript-Regular.ttf", size))
     {
@@ -114,13 +121,22 @@ Assets::Assets()
     }
 }
 
-// Sizes are em sizes in design units (Kris's measurements with Carlito, for Cymbalis).
+// Sizes are em sizes in design units (Kris's measurements with Carlito, for Cymbalis; the Jost files keep its
+// capitals' height).
 juce::Font Assets::font (float sizePx, float spacingPx) const
 {
     juce::Font f = typeface != nullptr ? juce::Font (typeface) : juce::Font (sizePx);
     f.setHeight (sizePx / emPerHeight);
     if (std::abs (spacingPx) > 1.0e-6f)
         f.setExtraKerningFactor (spacingPx / f.getHeight());
+    return f;
+}
+
+juce::Font Assets::titleFont (float sizePx) const
+{
+    juce::Font f = titleTypeface != nullptr ? juce::Font (titleTypeface) : font (sizePx);
+    if (titleTypeface != nullptr)
+        f.setHeight (sizePx / titleEmPerHeight);
     return f;
 }
 

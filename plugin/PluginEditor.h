@@ -194,11 +194,12 @@ private:
     std::array<std::unique_ptr<TabButton>, 5> tabs;
     std::unique_ptr<DropdownBox> drumBox, channelBox;
     juce::Path logoPath;
-    // The title and subtitle, drawn here rather than painted into the background (Kris,
-    // 2026-12-08), so the name can change without new artwork: kTitle and kSubtitle in
-    // PluginEditor.cpp. One run per word, each filled with its own left-to-right gradient.
+    // The header's title and subtitle, drawn here rather than painted into the background (Kris,
+    // 2026-12-08), so the name can change without new artwork: kHeaders in PluginEditor.cpp, one per
+    // kind of page (Kris, 2026-12-31: MODALIS, TYMPANIS on the DRUM page, CYMBALIS on the CYMBAL tab).
+    // One run per word, each filled with its part of its line's left-to-right gradient.
     struct TitleRun { juce::Path path; juce::Colour c0, c1; float x0 = 0, x1 = 0; };
-    std::vector<TitleRun> titleRuns;
+    std::array<std::vector<TitleRun>, 3> titleRuns;
     void buildTitle();
     void paintTitle (juce::Graphics&) const;
 

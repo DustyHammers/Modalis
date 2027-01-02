@@ -122,7 +122,7 @@ CymbalTab::CymbalTab (TympanisProcessor& p, const Assets& assets, const juce::Co
                       std::function<void()> closePopupIn)
     : processor (p), layer (popupLayer), show (std::move (showPopupIn)), close (std::move (closePopupIn))
 {
-    fonts.setTypeface (assets.typeface, assets.carlitoData, assets.carlitoDataSize);
+    fonts.setTypeface (assets.typeface, assets.typefaceData, assets.typefaceDataSize);
     for (size_t i = 0; i < knobs.size(); ++i)
     {
         const auto v = (CymbalValue) i;

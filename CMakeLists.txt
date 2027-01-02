@@ -180,7 +180,8 @@ add_custom_target(ModalisPacks DEPENDS ${MODALIS_PACKED_KIT} ${MODALIS_PACKED_PR
 # The editor's artwork and fonts (docs/UI.md): the only data compiled into the code.
 set(MODALIS_RESOURCES
     "${CMAKE_CURRENT_SOURCE_DIR}/resources/ui/MODALIS_Background.png"
-    "${CMAKE_CURRENT_SOURCE_DIR}/resources/ui/Carlito-Regular.ttf"
+    "${CMAKE_CURRENT_SOURCE_DIR}/resources/ui/Jost-Regular.ttf"
+    "${CMAKE_CURRENT_SOURCE_DIR}/resources/ui/Jost-Light.ttf"
     "${CMAKE_CURRENT_SOURCE_DIR}/resources/ui/PinyonScript-Regular.ttf"
 )
 
