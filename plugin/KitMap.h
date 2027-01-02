@@ -335,7 +335,7 @@ struct RowTrim
     const char* row;   // a kRows id, or an added type's row (<type>, <type>_rim: the roto-toms)
     double db;
 };
-constexpr std::array<RowTrim, 23> kRowTrims { {
+constexpr std::array<RowTrim, 27> kRowTrims { {
     // the redone toms' rim shots (2026-12-20, no glide above 1 kHz, Kris's choice B; worst of 32 hits at 127, both
     // channels, at or under -3 dBFS; rebuilt on the refitted heads 2026-12-21: -3.6, -5.7, -3.4, -3.5, -3.2, -4.1,
     // Tom 3 and Tom 4 trimmed from -6.0 and -6.5; the old toms' were Tom 2 -6.0, Tom 3 -8.0, Floor Tom 1 -3.5,
@@ -346,7 +346,14 @@ constexpr std::array<RowTrim, 23> kRowTrims { {
     { "tom4_rim", -10.5 },
     { "tom5_rim", -6.5 },
     { "tom6_rim", -5.0 },   // -4.0 until its rim shot's head part became the head hit (2027-01-01: -2.3 dBFS with -4.0)
-    { "tom15_rim", -4.0 },  // the 15" (a kit-builder type; +0.0 dBFS untrimmed)
+    { "tom15_rim", -4.5 },  // the 15" (a kit-builder type; +0.0 dBFS untrimmed; -4.0 until its rim shot's head part became the head hit)
+    // the kit builder's 8" (Tom 1's model at 8") and its 12", 13" and 14" floor toms (Toms 2-4's models): their rim shots
+    // had no trim of their own (2027-01-01, worst of 32 hits at 127, both channels, 44.1 and 48 kHz, untrimmed: +0.5, +4.2,
+    // +5.9, +7.0 dBFS; trimmed -3.5, -3.3, -3.1, -3.5)
+    { "tom8_rim", -4.0 },
+    { "floor12_rim", -7.5 },
+    { "floor13_rim", -9.0 },
+    { "floor14_rim", -10.5 },
     { "octo1", -4.0 },      // the octobans (Kris, 2026-11-27)
     { "octo2", -4.0 },
     { "octo3", -4.0 },
@@ -380,7 +387,7 @@ constexpr std::array<RowTrim, 23> kRowTrims { {
 // peak at 0.5 without it, as noted (Tom 2's head -4.6, -1.5 with the old 12"; Tom 3's -4.5: none); the rim shots
 // (no glide above 1 kHz, Kris's choice B) set with their kRowTrims line so the two together keep the row at or
 // under -3 dBFS at 0.5 (a rim shot's peak moves about +/-1.5 dB with its noise and burst, hit to hit)
-constexpr std::array<RowTrim, 12> kShellTrims { {
+constexpr std::array<RowTrim, 17> kShellTrims { {
     { "tom1", -3.0 },       // -0.4 dBFS at 0.5 without it (the new 10")
     { "tom1_rim", -2.5 },   // -4.6 dBFS at 0.5 with both
     { "tom2_rim", -0.5 },   // -3.4
@@ -391,7 +398,14 @@ constexpr std::array<RowTrim, 12> kShellTrims { {
     { "tom5_rim", -4.5 },   // -3.7
     { "tom6", -0.5 },       // -3.0 (the new 18"; -2.0 with the old)
     { "tom6_rim", -2.5 },   // -3.3
-    { "tom15_rim", -3.0 },  // +3.2 dBFS at 0.5 untrimmed
+    { "tom15_rim", -3.5 },  // +3.2 dBFS at 0.5 untrimmed (-3.0 until its rim shot's head part became the head hit)
+    // the kit builder's 8" and its floor toms at 0.5 (2027-01-01, with their kRowTrims lines: the 8"'s head -2.0 dBFS
+    // untrimmed, its rim shot -1.8; the floor toms' rim shots -2.4, -2.0, -0.3; trimmed -3.5, -3.3, -3.4, -3.5, -3.3)
+    { "tom8", -1.5 },
+    { "tom8_rim", -1.5 },
+    { "floor12_rim", -1.0 },
+    { "floor13_rim", -1.5 },
+    { "floor14_rim", -3.0 },
     { "snare4_rim", -0.5 }, // the Popcorn Snare's rim shot in faux stereo (2026-12-23): -2.4 dBFS at 0.5 untrimmed
 } };
 
