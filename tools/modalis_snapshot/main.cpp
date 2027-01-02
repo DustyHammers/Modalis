@@ -299,7 +299,7 @@ int main (int argc, char** argv)
         const auto& item = wire::kitLayout()[(size_t) wire::kitItemForDrum (drumOf ("kick1"))];
         const wire::V3 a = wire::normalised (item.spec.axis);
         const wire::V3 kb = wire::normalised (wire::V3 { a.x, a.y, 0 });
-        const wire::V3 kO = wire::V3 { item.spec.C.x, item.spec.C.y, item.spec.C.z - item.spec.r - item.spec.riser } + 0.9 * kb;
+        const wire::V3 kO = wire::V3 { item.spec.C.x, item.spec.C.y, wire::kickFloorZ (item.spec) } + 0.9 * kb;
         const double kAz = std::atan2 (kb.x, kb.y) * 180 / juce::MathConstants<double>::pi;
         for (const auto& v : views)
             for (double sw : { 0.0, 1.0 })
@@ -1002,6 +1002,458 @@ int main (int argc, char** argv)
     }
 
     // The copper snare's drawing (Kris, 2026-12-13): wires on and off, the plugin's sizes (copper-ui)
+    // MOCKUP (scratch): the snare stand alone, as in Kris's photo (from the front, a little above), stand-alone.png and
+    // with its snare, stand-snare.png
+    // MOCKUP (Kris, 2027-01-01): the floor toms' legs, each floor tom alone: as in the kit (legs-kit-K.png, from the
+    // KIT page's direction) and level from the front a little above, as his photo (legs-photo-K.png)
+    // MOCKUP (Kris, 2027-01-01): the gong drum on its stand, alone: from the KIT page's direction (gong-kit.png), along its
+    // pivot (gong-pivot.png, the stand's posts one behind the other) and across it (gong-across.png, as the photo)
+    // MOCKUP (Kris, 2027-01-01): the octobans on their one stand, alone: from the KIT page's direction (octo-kit.png) and
+    // from the front (octo-front.png)
+    if (argc > 2 && juce::String (argv[2]) == "octo")
+    {
+        namespace wire = tympanis::ui::wire;
+        const auto& layout = wire::kitLayout();
+        double fz = 0.0;
+        for (const auto& l : layout)
+            if (l.spec.kind == wire::Kind::kick) { const auto ks = wire::kitSpec (l, 0.0); fz = wire::kickFloorZ (ks); break; }
+        std::vector<wire::DrumSpec> tubes;
+        for (const auto& l : layout)
+            if (l.spec.kind == wire::Kind::octo) tubes.push_back (wire::kitSpec (l, 0.0));
+        if (tubes.size() != 4) return 1;
+        wire::V3 G {};
+        for (const auto& t : tubes) G = G + 0.25 * t.C;
+        const auto a = wire::normalised (tubes[0].axis);
+        std::printf ("octobans: axis (%.2f, %.2f, %.2f), tilt %.1f deg, heads' middle %.1f\" over the floor, r %.2f, depths %.1f %.1f %.1f %.1f\n",
+                     a.x, a.y, a.z, std::acos (std::min (1.0, a.z)) * 180.0 / 3.14159265, G.z - fz, tubes[0].r, tubes[0].d, tubes[1].d, tubes[2].d, tubes[3].d);
+        struct View { const char* name; double az, el; };
+        const View views[] = { { "octo-kit", 0.0, 21.0 }, { "octo-front", 180.0, 8.0 }, { "octo-side", 90.0, 8.0 } };
+        for (const auto& vw : views)
+        {
+            const int W = 900, H = 900;
+            const wire::V3 target { G.x, G.y, fz + 0.5 * (G.z - fz) };
+            const auto cam = wire::Camera::orbit (target, vw.el, 110.0, 1400.0, W * 0.5, H * 0.5, vw.az);
+            std::vector<wire::DrumDrawing> drs;
+            for (const auto& t : tubes) drs.push_back (wire::drawDrum (t, cam, 0.0));
+            wire::DrumDrawing st;
+            wire::addOctobanStand (st, tubes, cam, fz);
+            wire::Canvas c;
+            c.reset (W, H, 0.0f, 0.0f, 1.0f);
+            c.clear();
+            std::vector<size_t> order (drs.size());
+            for (size_t i = 0; i < order.size(); ++i) order[i] = i;
+            std::sort (order.begin(), order.end(), [&] (size_t x, size_t y) { return cam.depth (tubes[x].C) > cam.depth (tubes[y].C); });
+            for (auto& sg : st.segments) sg.width *= 2.0f;
+            c.draw (st.segments, false);
+            c.draw (st.segments, true);
+            for (const size_t i : order)
+            {
+                auto& dr = drs[i];
+                for (auto& sg : dr.segments) sg.width *= 2.0f;
+                c.darken (dr.hides, 0.93f);
+                std::vector<float> m ((size_t) W * H, 0.0f);
+                c.draw (dr.segments, false);
+                c.fillMask (dr.bodyHull, m);
+                c.draw (dr.segments, true, m.data());
+            }
+            juce::Image img (juce::Image::RGB, W, H, true);
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x)
+                {
+                    const float* q = c.pixel (x, y);
+                    const auto cl = [] (float v) { return (juce::uint8) std::min (255.0f, std::max (14.0f, v)); };
+                    img.setPixelAt (x, y, juce::Colour (cl (q[0]), cl (q[1]), cl (q[2])));
+                }
+            const auto f = dir.getChildFile (juce::String (vw.name) + ".png");
+            f.deleteFile();
+            juce::FileOutputStream out (f);
+            juce::PNGImageFormat png;
+            png.writeImageToStream (img, out);
+        }
+        return 0;
+    }
+
+    if (argc > 2 && juce::String (argv[2]) == "gong")
+    {
+        namespace wire = tympanis::ui::wire;
+        const auto& layout = wire::kitLayout();
+        double fz = 0.0;
+        for (const auto& l : layout)
+            if (l.spec.kind == wire::Kind::kick) { const auto ks = wire::kitSpec (l, 0.0); fz = wire::kickFloorZ (ks); break; }
+        for (const auto& l : layout)
+        {
+            if (l.spec.kind != wire::Kind::gong)
+                continue;
+            const auto spec = wire::kitSpec (l, 0.0);
+            const auto a = wire::normalised (spec.axis);
+            const wire::V3 pv = wire::normalised (wire::cross (a, wire::V3 { 0, 0, 1 }));
+            const double pivotAz = std::atan2 (pv.x, pv.y) * 180.0 / 3.14159265;   // the view along +pv
+            struct View { const char* name; double az, el; };
+            const View views[] = { { "gong-kit", 0.0, 21.0 }, { "gong-pivot", pivotAz, 10.0 }, { "gong-across", pivotAz + 90.0, 10.0 } };
+            for (const auto& vw : views)
+            {
+                const int W = 900, H = 900;
+                const wire::V3 target { spec.C.x, spec.C.y, fz + 0.5 * (spec.C.z - fz) };
+                const auto cam = wire::Camera::orbit (target, vw.el, 110.0, 1500.0, W * 0.5, H * 0.5, vw.az);
+                wire::DrumDrawing dr = wire::drawDrum (spec, cam, 0.0);
+                wire::addGongStand (dr, spec, cam, fz);
+                for (auto& sg : dr.segments)
+                    sg.width *= 2.0f;
+                wire::Canvas c;
+                c.reset (W, H, 0.0f, 0.0f, 1.0f);
+                c.clear();
+                std::vector<float> m ((size_t) W * H, 0.0f);
+                c.draw (dr.segments, false);
+                c.fillMask (dr.bodyHull, m);
+                c.draw (dr.segments, true, m.data());
+                juce::Image img (juce::Image::RGB, W, H, true);
+                for (int y = 0; y < H; ++y)
+                    for (int x = 0; x < W; ++x)
+                    {
+                        const float* q = c.pixel (x, y);
+                        const auto cl = [] (float v) { return (juce::uint8) std::min (255.0f, std::max (14.0f, v)); };
+                        img.setPixelAt (x, y, juce::Colour (cl (q[0]), cl (q[1]), cl (q[2])));
+                    }
+                const auto f = dir.getChildFile (juce::String (vw.name) + ".png");
+                f.deleteFile();
+                juce::FileOutputStream out (f);
+                juce::PNGImageFormat png;
+                png.writeImageToStream (img, out);
+            }
+            std::printf ("gong: axis (%.2f, %.2f, %.2f), tilt %.1f deg from vertical, head %.1f\" over the floor\n", a.x, a.y, a.z,
+                         std::acos (std::min (1.0, a.z)) * 180.0 / 3.14159265, spec.C.z - fz);
+        }
+        return 0;
+    }
+
+    if (argc > 2 && juce::String (argv[2]) == "boom")
+    {
+        // MOCKUP (Kris, 2027-01-01, his photos): a boom stand alone, a 16" cymbal's rim on it, from the side as the photos
+        namespace wire = tympanis::ui::wire;
+        const auto dir = juce::File (argv[1]);
+        dir.createDirectory();
+        const int W = 900, H = 1100;
+        for (int view = 0; view < 6; ++view)
+        {
+            // view 0: the one stand at three cymbal heights (36", 50", 64"), side by side; view 1: the middle one, angled;
+            // views 2 and 3: its top and its base close up
+            // (views 1-3 as the photos: the cymbal up to the left, the stand from the front and a little above)
+            // (view 4: the base as the fourth photo sees it: nearly level, one leg side on to the right)
+            // (view 5: the stand alone, large, for marking up)
+            const wire::V3 at = view == 2 ? wire::V3 { 14.0, 0, 44 } : view == 3 ? wire::V3 { 23.0, 0, 7 } : view == 4 ? wire::V3 { 25.0, -1.0, 8 }
+                              : view == 5 ? wire::V3 { 17.0, 0, 27 } : view == 1 ? wire::V3 { 16.0, 0, 28 } : wire::V3 { 14.0, 0, 30 };
+            const wire::V3 eye = at + 200.0 * wire::normalised (view == 0 ? wire::V3 { -0.05, -1.0, 0.15 } : view == 4 ? wire::V3 { -0.866, -0.5, 0.2 } : wire::V3 { 0.25, -1.0, 0.22 });
+            wire::Camera cz (eye, at, view == 0 ? 1500.0 : view == 1 ? 2000.0 : view == 2 ? 5600.0 : view == 4 ? 4200.0 : view == 5 ? 3300.0 : 4600.0, W * 0.5, H * 0.5);
+            std::vector<wire::Segment> segs;
+            for (int k = 0; k < 3; ++k)
+            {
+                if (view >= 1 && k != 1)
+                    continue;
+                const wire::V3 C = view >= 1 ? wire::V3 { 10.0, 0, 50.0 } : wire::V3 { -14.0 + 24.0 * k, 0, 36.0 + 14.0 * k };
+                const wire::V3 axis = wire::normalised (wire::V3 { 0.0, -0.35, 1.0 });
+                wire::addBoomStand (segs, cz, C, axis, { view >= 1 ? -1.0 : 1.0, 0, 0 }, 0.0);
+                const wire::V3 e1 = wire::normalised (wire::cross (axis, { 0, 1, 0 })), e2 = wire::cross (axis, e1);
+                for (int i = 0; i < 64; ++i)
+                {
+                    const double t0 = 2 * 3.14159265 * i / 64, t1 = 2 * 3.14159265 * (i + 1) / 64;
+                    segs.push_back ({ cz.project (C + 8.0 * (std::cos (t0) * e1 + std::sin (t0) * e2)), cz.project (C + 8.0 * (std::cos (t1) * e1 + std::sin (t1) * e2)),
+                                      { 200, 160, 96 }, 1.0f, false });
+                }
+            }
+            for (auto& sg : segs)
+                sg.width *= 1.6f;
+            wire::Canvas cc;
+            cc.reset (W, H, 0.0f, 0.0f, 1.0f);
+            cc.clear();
+            cc.draw (segs, false);
+            juce::Image iz (juce::Image::RGB, W, H, true);
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x)
+                {
+                    const float* q = cc.pixel (x, y);
+                    const auto cl = [] (float v) { return (juce::uint8) std::min (255.0f, std::max (14.0f, v)); };
+                    iz.setPixelAt (x, y, juce::Colour (cl (q[0]), cl (q[1]), cl (q[2])));
+                }
+            const auto f = dir.getChildFile (juce::String ("boom-") + (view == 0 ? "side" : view == 1 ? "angle" : view == 2 ? "top" : view == 3 ? "base" : view == 4 ? "base-photo" : "alone") + ".png");
+            f.deleteFile();
+            juce::FileOutputStream os (f);
+            juce::PNGImageFormat png;
+            png.writeImageToStream (iz, os);
+        }
+        return 0;
+    }
+
+    if (argc > 2 && juce::String (argv[2]) == "hatunit")
+    {
+        // MOCKUP (Kris, 2027-01-01): the hats' remote unit and the start of its cable, close up, from the front and a
+        // little above, beside the pedal's ferrule
+        namespace wire = tympanis::ui::wire;
+        const auto dir = juce::File (argv[1]);
+        dir.createDirectory();
+        const int W = 900, H = 900;
+        const wire::V3 top { 0, 0, 20 }, down { 0, 0, -1 };
+        const wire::HiHatPedalPlace hp { 10.0, -14.0, 20.0 };
+        for (int view = 0; view < 2; ++view)
+        {
+            const wire::V3 at = view == 0 ? top + wire::V3 { 0, 0, -5.2 } : wire::V3 { 4.0, -8.0, 6.0 };
+            const wire::V3 eye = at + (view == 0 ? 40.0 : 90.0) * wire::normalised (wire::V3 { 0.15, -1.0, 0.35 });
+            const wire::Camera cz (eye, at, view == 0 ? 2600.0 : 1900.0, W * 0.5, H * 0.5);
+            std::vector<wire::Segment> segs;
+            wire::addRemoteHatUnit (segs, cz, top, down, wire::hiHatPedalCableEnd (hp), wire::hiHatPedalForward (hp), 0.0);
+            std::vector<wire::Segment> ped;
+            float a0, b0, a1, b1;
+            wire::drawHiHatPedal (hp, cz, 0.0, 0.0, ped, a0, b0, a1, b1);
+            segs.insert (segs.end(), ped.begin(), ped.end());
+            for (auto& sg : segs)
+                sg.width *= 2.0f;
+            wire::Canvas cc;
+            cc.reset (W, H, 0.0f, 0.0f, 1.0f);
+            cc.clear();
+            cc.draw (segs, false);
+            juce::Image iz (juce::Image::RGB, W, H, true);
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x)
+                {
+                    const float* q = cc.pixel (x, y);
+                    const auto cl = [] (float v) { return (juce::uint8) std::min (255.0f, std::max (14.0f, v)); };
+                    iz.setPixelAt (x, y, juce::Colour (cl (q[0]), cl (q[1]), cl (q[2])));
+                }
+            const auto f = dir.getChildFile (juce::String ("hatunit-") + (view == 0 ? "close" : "cable") + ".png");
+            f.deleteFile();
+            juce::FileOutputStream os (f);
+            juce::PNGImageFormat png;
+            png.writeImageToStream (iz, os);
+        }
+        return 0;
+    }
+
+    if (argc > 2 && juce::String (argv[2]) == "legs")
+    {
+        namespace wire = tympanis::ui::wire;
+        const auto& layout = wire::kitLayout();
+        double fz = 0.0;
+        wire::V3 snareC { 0, 0, 0 };
+        for (const auto& l : layout)
+        {
+            if (l.spec.kind == wire::Kind::kick && fz == 0.0) { const auto ks = wire::kitSpec (l, 0.0); fz = wire::kickFloorZ (ks); }
+            if (l.spec.kind == wire::Kind::snare) snareC = wire::kitSpec (l, 0.0).C;
+        }
+        for (size_t k = 0; k < layout.size(); ++k)
+        {
+            if (layout[k].spec.kind != wire::Kind::floor)
+                continue;
+            for (const bool photo : { false, true })
+            {
+                auto spec = wire::kitSpec (layout[k], 0.0);
+                wire::V3 toSnare = snareC - spec.C;
+                if (photo) { spec.axis = { 0, 0, 1 }; toSnare = { 0, 1, 0 }; }   // level; a leg at the back, as the photo
+                const int W = 900, H = 900;
+                const double az = photo ? 0.0 : (std::getenv ("MODALIS_LEGS_AZ") != nullptr ? std::atof (std::getenv ("MODALIS_LEGS_AZ")) : 0.0);
+                const double el = photo ? 12.0 : 21.0;
+                const wire::V3 target { spec.C.x, spec.C.y, fz + 0.5 * (spec.C.z - fz) };
+                const auto cam = wire::Camera::orbit (target, el, 90.0, 1900.0, W * 0.5, H * 0.5, az);
+                wire::DrumDrawing dr = wire::drawDrum (spec, cam, 0.0);
+                wire::addFloorTomLegs (dr, spec, cam, fz, toSnare);
+                for (auto& sg : dr.segments)
+                    sg.width *= 2.0f;
+                wire::Canvas c;
+                c.reset (W, H, 0.0f, 0.0f, 1.0f);
+                c.clear();
+                std::vector<float> m ((size_t) W * H, 0.0f);
+                c.draw (dr.segments, false);
+                c.fillMask (dr.bodyHull, m);
+                c.draw (dr.segments, true, m.data());
+                juce::Image img (juce::Image::RGB, W, H, true);
+                for (int y = 0; y < H; ++y)
+                    for (int x = 0; x < W; ++x)
+                    {
+                        const float* q = c.pixel (x, y);
+                        const auto cl = [] (float v) { return (juce::uint8) std::min (255.0f, std::max (14.0f, v)); };
+                        img.setPixelAt (x, y, juce::Colour (cl (q[0]), cl (q[1]), cl (q[2])));
+                    }
+                if (photo)
+                {
+                    // MOCKUP: a close-up of the bracket on the right (seen from the front and a little to its side)
+                    const auto ax = wire::normalised (spec.axis);
+                    const double bd = std::min (0.7 * spec.d, spec.d - 4.8);
+                  for (int view = 0; view < 2; ++view)
+                  {
+                    // the leg 120 degrees round from the one toward the snare, as addFloorTomLegs places it
+                    const double t = 2.0 * 3.14159265 / 3.0;
+                    const wire::V3 ts = toSnare - wire::dot (toSnare, ax) * ax;
+                    const wire::V3 snd = wire::normalised (ts), sid = wire::normalised (wire::cross (ax, snd));
+                    const wire::V3 nrm = snd * std::cos (t) + sid * std::sin (t);
+                    const wire::V3 sdv = wire::normalised (wire::cross (ax, nrm));
+                    const wire::V3 bc = spec.C - bd * ax + (spec.r + 0.8) * nrm;
+                    const wire::V3 look = view == 0 ? nrm + 0.3 * ax + 0.25 * sdv : nrm + 0.75 * sdv + 0.55 * ax;
+                    const wire::Camera cz (bc + 40.0 * wire::normalised (look), bc, 9000.0, W * 0.5, H * 0.5);
+                    wire::DrumDrawing dz = wire::drawDrum (spec, cz, 0.0);
+                    wire::addFloorTomLegs (dz, spec, cz, fz, toSnare);
+                    for (auto& sg : dz.segments)
+                        sg.width *= 2.0f;
+                    wire::Canvas cc;
+                    cc.reset (W, H, 0.0f, 0.0f, 1.0f);
+                    cc.clear();
+                    std::vector<float> mz ((size_t) W * H, 0.0f);
+                    cc.draw (dz.segments, false);
+                    cc.fillMask (dz.bodyHull, mz);
+                    cc.draw (dz.segments, true, mz.data());
+                    juce::Image iz (juce::Image::RGB, W, H, true);
+                    for (int y = 0; y < H; ++y)
+                        for (int x = 0; x < W; ++x)
+                        {
+                            const float* q = cc.pixel (x, y);
+                            const auto cl = [] (float v) { return (juce::uint8) std::min (255.0f, std::max (14.0f, v)); };
+                            iz.setPixelAt (x, y, juce::Colour (cl (q[0]), cl (q[1]), cl (q[2])));
+                        }
+                    const auto fzf = dir.getChildFile ("legs-bracket-" + juce::String ((int) k) + (view ? "b" : "a") + ".png");
+                    fzf.deleteFile();
+                    juce::FileOutputStream oz (fzf);
+                    juce::PNGImageFormat pz;
+                    pz.writeImageToStream (iz, oz);
+                  }
+                }
+                const auto f = dir.getChildFile (juce::String (photo ? "legs-photo-" : "legs-kit-") + juce::String ((int) k) + ".png");
+                f.deleteFile();
+                juce::FileOutputStream out (f);
+                juce::PNGImageFormat png;
+                png.writeImageToStream (img, out);
+                const auto bottom = spec.C - wire::normalised (spec.axis) * spec.d;
+                std::printf ("%s floor tom %d: bottom %.1f\" over the floor, axis tilt %.1f deg\n", photo ? "photo" : "kit", (int) k,
+                             bottom.z - fz, std::acos (std::min (1.0, wire::normalised (spec.axis).z)) * 180.0 / 3.14159265);
+            }
+        }
+        return 0;
+    }
+
+    if (argc > 2 && juce::String (argv[2]) == "kickhoop")
+    {
+        // MOCKUP: the bass drums' hoops, claws and rods close up: from the side at the top (the rod against the
+        // shell), from the front (the hoop against the shell), and the whole drum; Kick 1 (22") and Kick 3 (24")
+        namespace wire = tympanis::ui::wire;
+        const auto& layout = wire::kitLayout();
+        int n = 0;
+        for (const auto& l : layout)
+        {
+            if (l.spec.kind != wire::Kind::kick || n++ > 0)
+                continue;
+            for (const bool big : { false, true })
+            {
+                auto spec = wire::kitSpec (l, 0.0);
+                if (big) { spec.r = 12.0; spec.d = 16.0; }
+                const wire::V3 ax = wire::normalised (spec.axis), up { 0, 0, 1 };
+                const wire::V3 side = wire::normalised (wire::cross (ax, up));
+                const int W = 900, H = 900;
+                struct View { const char* name; wire::V3 at, look; double F; };
+                const wire::V3 top = spec.C + (spec.r + 0.6) * up;
+                const double t18 = 18.0 * 3.14159265 / 180.0;
+                const wire::V3 topN = wire::normalised (std::cos (t18) * up + std::sin (t18) * side), topT = wire::normalised (wire::cross (ax, topN));
+                const std::vector<View> views {
+                    { "side", top - 0.6 * ax, side, 5200.0 },                              // the batter end's top, side on
+                    { "front", top + 1.0 * ax, 0.55 * ax + up + 0.25 * side, 4200.0 },     // the batter hoop's top, from above
+                    { "drum", spec.C - 0.5 * spec.d * ax, ax + 0.6 * side + 0.35 * up, 1300.0 },
+                    // the lug straight out at the side (a gap is straight down: a lug at 90 degrees), from in front
+                    { "lug", spec.C + (spec.r + 0.6) * side - 1.0 * ax, 0.6 * side + ax + 0.3 * up, 4200.0 },
+                    { "claw", spec.C + (spec.r + 0.9) * side + 1.2 * ax, side + 0.8 * ax + 0.55 * up, 12000.0 },
+                    // the claw nearest the top (18 degrees round), its top up in the picture, as the two claw photos
+                    { "clawA", spec.C + (spec.r + 0.95) * topN + 1.3 * ax, 1.0 * topT + 0.75 * topN + 0.55 * ax, 14000.0 },
+                    { "clawB", spec.C + (spec.r + 0.95) * topN + 1.4 * ax, 0.95 * ax + 1.0 * topN - 0.4 * topT, 14000.0 },
+                    { "lugside", spec.C + (spec.r + 0.6) * side - 1.0 * ax, up + 0.15 * side, 4600.0 },
+                };
+                for (const auto& vw : views)
+                {
+                    const wire::Camera cz (vw.at + 40.0 * wire::normalised (vw.look), vw.at, vw.F, W * 0.5, H * 0.5);
+                    wire::DrumDrawing dz = wire::drawDrum (spec, cz, 0.0);
+                    for (auto& sg : dz.segments)
+                        sg.width *= 2.0f;
+                    wire::Canvas cc;
+                    cc.reset (W, H, 0.0f, 0.0f, 1.0f);
+                    cc.clear();
+                    std::vector<float> mz ((size_t) W * H, 0.0f);
+                    cc.draw (dz.segments, false);
+                    cc.fillMask (dz.bodyHull, mz);
+                    cc.draw (dz.segments, true, mz.data());
+                    juce::Image iz (juce::Image::RGB, W, H, true);
+                    for (int y = 0; y < H; ++y)
+                        for (int x = 0; x < W; ++x)
+                        {
+                            const float* q = cc.pixel (x, y);
+                            const auto cl = [] (float v) { return (juce::uint8) std::min (255.0f, std::max (14.0f, v)); };
+                            iz.setPixelAt (x, y, juce::Colour (cl (q[0]), cl (q[1]), cl (q[2])));
+                        }
+                    const auto f = dir.getChildFile (juce::String ("kickhoop-") + (big ? "24-" : "22-") + vw.name + ".png");
+                    f.deleteFile();
+                    juce::FileOutputStream os (f);
+                    juce::PNGImageFormat png;
+                    png.writeImageToStream (iz, os);
+                }
+            }
+        }
+        // the KICK 1 page and the KIT page, large
+        { auto e = open (Content::drumPage, drumOf ("kick1"), 2304); save (*e, dir.getChildFile ("kickhoop-page-kick1.png")); }
+        { auto e = open (Content::kitPage, drumOf ("kick1"), 3072); save (*e, dir.getChildFile ("kickhoop-kit.png")); }
+        return 0;
+    }
+
+    if (argc > 2 && juce::String (argv[2]) == "stand")
+    {
+        namespace wire = tympanis::ui::wire;
+        const auto& layout = wire::kitLayout();
+        for (size_t k = 0; k < layout.size(); ++k)
+        {
+            if (layout[k].spec.kind != wire::Kind::snare)
+                continue;
+            auto spec = wire::kitSpec (layout[k], 0.0);
+            double fz = 0.0;
+            for (const auto& l : layout)
+                if (l.spec.kind == wire::Kind::kick) { const auto ks = wire::kitSpec (l, 0.0); fz = wire::kickFloorZ (ks); break; }
+            // MODALIS_STAND_LOW: the drum's bottom at the photo's setting (the arms about 16.6" up), level
+            if (std::getenv ("MODALIS_STAND_LOW") != nullptr)
+            {
+                spec.axis = { 0, 0, 1 };
+                spec.C.z = fz + 16.6 + 0.6 + spec.d;
+            }
+            const int W = 900, H = 900;
+            const double az = std::getenv ("MODALIS_STAND_AZ") != nullptr ? std::atof (std::getenv ("MODALIS_STAND_AZ")) : -25.0;
+            const double el = std::getenv ("MODALIS_STAND_EL") != nullptr ? std::atof (std::getenv ("MODALIS_STAND_EL")) : 14.0;
+            const wire::V3 target { spec.C.x, spec.C.y, fz + (std::getenv ("MODALIS_STAND_LOW") != nullptr ? 9.0 : 10.5) };
+            const auto cam = wire::Camera::orbit (target, el, 80.0, 2700.0, W * 0.5, H * 0.5, az);
+            for (const bool withDrum : { false, true })
+            {
+                wire::DrumDrawing dr = withDrum ? wire::drawDrum (spec, cam, 0.0) : wire::DrumDrawing {};
+                wire::addSnareStand (dr, spec, cam, fz);
+                for (auto& sg : dr.segments)   // the lines twice as wide, to read at this size
+                    sg.width *= 2.0f;
+                wire::Canvas c;
+                c.reset (W, H, 0.0f, 0.0f, 1.0f);
+                c.clear();
+                if (withDrum)
+                {
+                    std::vector<float> m ((size_t) W * H, 0.0f);
+                    c.draw (dr.segments, false);
+                    c.fillMask (dr.bodyHull, m);
+                    c.draw (dr.segments, true, m.data());
+                }
+                else
+                    c.draw (dr.segments, true);
+                juce::Image img (juce::Image::RGB, W, H, true);
+                for (int y = 0; y < H; ++y)
+                    for (int x = 0; x < W; ++x)
+                    {
+                        const float* q = c.pixel (x, y);
+                        const auto cl = [] (float v) { return (juce::uint8) std::min (255.0f, std::max (14.0f, v)); };
+                        img.setPixelAt (x, y, juce::Colour (cl (q[0]), cl (q[1]), cl (q[2])));
+                    }
+                const auto f = dir.getChildFile (juce::String (withDrum ? "stand-snare-" : "stand-alone-") + juce::String ((int) k) + ".png");
+                f.deleteFile();
+                juce::FileOutputStream out (f);
+                juce::PNGImageFormat png;
+                png.writeImageToStream (img, out);
+            }
+        }
+        return 0;
+    }
+
     // The header (Kris, 2026-12-31): the title per kind of page, the Jost labels, (c) 2027 under the signature,
     // on the five pages and the KIT page's edit mode, header-*.png
     if (argc > 2 && juce::String (argv[2]) == "header")
@@ -1179,6 +1631,28 @@ int main (int argc, char** argv)
             save (*e, dir.getChildFile ("kb-edit-pedal-behind.png"));
             c.setEditingForTest (true, true);
             save (*e, dir.getChildFile ("kb-edit-pedal-above.png"));
+            {
+                // the remote hats' cable: its middle handle dragged 10" toward the kit's left and 4" back
+                const int qi = tympanis::ui::wire::positionOfKitCymbal (8);
+                if (qi >= 0)
+                {
+                    const auto hs = tympanis::ui::wire::hatCableHandles (tympanis::ui::wire::cymbalPositions()[(size_t) qi]);
+                    tympanis::HatCable cb;
+                    cb.placed = true;
+                    for (size_t h = 0; h < 3; ++h) { cb.xy[2 * h] = hs[h].x; cb.xy[2 * h + 1] = hs[h].y; }
+                    cb.xy[2] -= 10.0;
+                    cb.xy[3] += 4.0;
+                    processor.setHatCable (8, cb);
+                    auto e2 = open (Content::kitPage, drumOf ("snare1"));
+                    auto& c2 = e2->content();
+                    c2.setEditingForTest (true, false);
+                    c2.selectHatPedalForTest (8);
+                    save (*e2, dir.getChildFile ("kb-edit-cable-behind.png"));
+                    c2.setEditingForTest (true, true);
+                    save (*e2, dir.getChildFile ("kb-edit-cable-above.png"));
+                    processor.setHatCable (8, {});
+                }
+            }
             processor.resetKit();
             processor.setHatPedalPose (8, {});
         }

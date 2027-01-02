@@ -2820,6 +2820,7 @@ void TympanisProcessor::applyStateTree(const juce::ValueTree& root)
     drumPoses.fill({});
     cymbalPoses.fill({});
     hatPedalPoses.fill({});
+    hatCables.fill({});
     // the kit's drums first (their settings, rows and maps are read by their keys): as saved, or the
     // default kit (a session from before the kit builder)
     if (const auto drums = root.getChildWithName("Drums"); drums.isValid() && drums.getNumChildren() > 0)
@@ -2989,6 +2990,12 @@ void TympanisProcessor::writeKitCymbals(juce::ValueTree& root) const
                         t.setProperty(juce::Identifier(juce::String(kPedalValueKeys[v]) + "_" + cymbalis::kPresets[(size_t) p].id), x, nullptr);
         if (cymbalPoses[k].placed) t.setProperty("pose", poseText(cymbalPoses[k]), nullptr);
         if (hatPedalPoses[k].placed) t.setProperty("pedal_pose", poseText(hatPedalPoses[k]), nullptr);
+        if (hatCables[k].placed)   // the remote hats' cable's three floor points: "x0 y0 x1 y1 x2 y2", inches
+        {
+            juce::StringArray xy;
+            for (const double v : hatCables[k].xy) xy.add(juce::String(v, 2));
+            t.setProperty("cable", xy.joinIntoString(" "), nullptr);
+        }
         all.appendChild(t, nullptr);
     }
     root.appendChild(all, nullptr);
@@ -3011,6 +3018,12 @@ void TympanisProcessor::readKitCymbals(const juce::ValueTree& root)
         if (! t.isValid() || ! t.hasType("Cymbal")) continue;
         cymbalPoses[k] = poseFrom(t.getProperty("pose"), true);
         hatPedalPoses[k] = poseFrom(t.getProperty("pedal_pose"));
+        hatCables[k] = {};
+        if (const auto xy = juce::StringArray::fromTokens(t.getProperty("cable").toString(), " ", ""); xy.size() == 6)
+        {
+            hatCables[k].placed = true;
+            for (int i = 0; i < 6; ++i) hatCables[k].xy[(size_t) i] = xy[i].getDoubleValue();
+        }
         auto& c = cymbals[k];
         auto& nm = *c.noteMap;
         cymbalis::SessionAttributes a;
@@ -3104,6 +3117,13 @@ void TympanisProcessor::setHatPedalPose(int k, const Pose& pose)
     const Pose p = pose.placed ? inKitArea(pose) : pose;
     if (k < 0 || k >= kNumKitCymbals || hatPedalPoses[(size_t) k] == p) return;
     hatPedalPoses[(size_t) k] = p;
+    kitVersionNow.fetch_add(1);
+}
+
+void TympanisProcessor::setHatCable(int k, const HatCable& c)
+{
+    if (k < 0 || k >= kNumKitCymbals || hatCables[(size_t) k] == c) return;
+    hatCables[(size_t) k] = c;
     kitVersionNow.fetch_add(1);
 }
 

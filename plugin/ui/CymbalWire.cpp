@@ -108,6 +108,13 @@ void setKitCymbalPlaces (const std::vector<KitCymbalPlace>& places)
                     q.pedalY = places[k].pedal.y;
                     q.pedalHeading = places[k].pedal.turn;
                 }
+        if (places[k].cablePlaced)
+            for (auto& q : now)
+                if (q.kitCymbal == (int) k)
+                {
+                    q.cableSet = true;
+                    q.cable = places[k].cable;
+                }
         if (! places[k].placed)
             continue;
         const auto& p = places[k].pose;
@@ -126,6 +133,11 @@ void setKitCymbalPlaces (const std::vector<KitCymbalPlace>& places)
             at->pedalX = places[k].pedal.x;
             at->pedalY = places[k].pedal.y;
             at->pedalHeading = places[k].pedal.turn;
+        }
+        if (places[k].cablePlaced)
+        {
+            at->cableSet = true;
+            at->cable = places[k].cable;
         }
         at->centre = { p.x, p.y, p.z };
         at->towardDeg = p.forward;
@@ -871,13 +883,201 @@ bool KitCymbalWire::drawStack (const cw::Hit* hits, int numHits, double nowMs, d
     return moving;
 }
 
+bool KitCymbalWire::hiHatUnder (V3& top, V3& down) const noexcept
+{
+    if (lower == nullptr)
+        return false;
+    const double Rl = lower->shape.R, feltR = 1.0;   // the felt against the bell's underside, 1" out
+    top = place.C + (Rl * lower->restHeight (feltR / Rl) - 0.05) * place.ez;
+    down = -1.0 * place.ez;
+    return true;
+}
+
 // ---------------------------------------------------------------------------------------------
 // The hi-hat's pedal: a remote cable pedal (CymbalWire.h).
+V3 hiHatPedalCableEnd (const HiHatPedalPlace& hp)
+{
+    // as drawHiHatPedal draws it: the ferrule's thread on its block, over the guide wheel's front
+    const double hd = hp.headingDeg * kDeg;
+    const V3 F { -std::sin (hd), std::cos (hd), 0 }, Z { 0, 0, 1 }, X = cross (F, Z);
+    const double cx = 0.1, gF = 1.3, gR = 0.65, gZ = 1.4 - 0.8 + gR, bZ1 = gZ + 1.35;
+    return V3 { hp.x, hp.y, kitFloorZ() } + cx * X + (gF + gR) * F + (bZ1 + 0.3 + 0.45) * Z;
+}
+
+V3 hiHatPedalForward (const HiHatPedalPlace& hp)
+{
+    const double hd = hp.headingDeg * kDeg;
+    return V3 { -std::sin (hd), std::cos (hd), 0 };
+}
+
+std::vector<V3> remoteHatCable (V3 U, V3 d, V3 cableEnd, V3 pedalForward, double floorZ, const std::array<V3, 3>* handles,
+                                std::array<V3, 3>* where)
+{
+    // as the photos: out of the sleeve it hangs in a slack bow to the floor, lies along it through the three points
+    // to the pedal's front, rises over its ferrule and down into it. By themselves the points fall to the side away
+    // from the pedal's footboard. A smooth curve (Catmull-Rom) through them, kept above the floor
+    const double cr = 0.175, fz = floorZ + cr;
+    d = normalised (d);
+    const V3 Zu { 0, 0, 1 };
+    const V3 G { U.x, U.y, fz }, E { cableEnd.x, cableEnd.y, fz };
+    V3 h = E - G;
+    h = length (h) > 1.0 ? normalised (h) : V3 { 1, 0, 0 };
+    V3 pf { pedalForward.x, pedalForward.y, 0 };
+    pf = length (pf) > 1e-6 ? normalised (pf) : h;
+    const V3 heel = E - 16.0 * pf;                  // the footboard runs back from the ferrule to the heel
+    V3 sd = cross (Zu, h);
+    if (dot (sd, heel - G) > 0)
+        sd = -1.0 * sd;
+    const double gap = length (E - G), drop = std::max (2.0, U.z - fz);
+    std::array<V3, 3> H { G + 0.25 * gap * h + 2.5 * sd, V3 {}, E + 2.5 * pf + 2.0 * sd };
+    H[1] = 0.5 * (H[0] + H[2]) + 1.5 * sd;
+    if (handles != nullptr)
+        for (size_t k = 0; k < 3; ++k)
+            H[k] = V3 { (*handles)[k].x, (*handles)[k].y, fz };
+    if (where != nullptr)
+        *where = H;
+    const std::vector<V3> knots {
+        U - 2.0 * d,                                             // (its tangent: straight down out of the sleeve)
+        U,
+        U + 0.55 * drop * d + 0.5 * (H[0] - G),                  // the slack bow toward where it touches down
+        H[0], H[1], H[2],
+        cableEnd + 2.8 * Zu + 1.5 * pf,
+        cableEnd,
+        cableEnd - 2.0 * Zu                                      // (down into the ferrule)
+    };
+    std::vector<V3> pts;
+    for (size_t k = 1; k + 2 < knots.size(); ++k)
+        for (int i = (k == 1 ? 0 : 1); i <= 16; ++i)
+        {
+            const double t = i / 16.0, t2 = t * t, t3 = t2 * t;
+            const V3 a = knots[k - 1], b = knots[k], c = knots[k + 1], e = knots[k + 2];
+            V3 q = 0.5 * ((2.0 * b) + t * (c - a) + t2 * (2.0 * a - 5.0 * b + 4.0 * c - e) + t3 * (3.0 * b - a - 3.0 * c + e));
+            q.z = std::max (q.z, fz);                            // not through the floor
+            pts.push_back (q);
+        }
+    return pts;
+}
+
+const std::array<V3, 3>* placedCableHandles (const CymbalPosition& q, std::array<V3, 3>& store)
+{
+    if (! q.cableSet)
+        return nullptr;
+    for (size_t k = 0; k < 3; ++k)
+        store[k] = V3 { q.cable[2 * k], q.cable[2 * k + 1], kitFloorZ() };
+    return &store;
+}
+
+std::array<V3, 3> hatCableHandles (const CymbalPosition& q, std::vector<V3>* route)
+{
+    const V3 ax = positionAxis (q);
+    const auto hp = hiHatPedalPlace (q);
+    std::array<V3, 3> store, where;
+    const auto pts = remoteHatCable (q.centre - kRemoteHatUnitLength * ax, -1.0 * ax, hiHatPedalCableEnd (hp), hiHatPedalForward (hp), kitFloorZ(),
+                                     placedCableHandles (q, store), &where);
+    if (route != nullptr)
+        *route = pts;
+    for (auto& w : where)
+        w.z = 0;
+    return where;
+}
+
+void addRemoteHatUnit (std::vector<Segment>& out, const Camera& cam, V3 top, V3 down, V3 cableEnd, V3 pedalForward, double floorZ,
+                       const std::array<V3, 3>* handles, std::vector<std::pair<V3, V3>>* world)
+{
+    const Rgb alu { 220, 216, 214 }, dim { 156, 152, 150 }, felt { 196, 176, 142 }, sleeve { 86, 84, 82 }, blue { 62, 128, 212 };
+    const auto seg = [&] (V3 p, V3 q, Rgb c) {
+        out.push_back ({ cam.project (p), cam.project (q), c, 1.0f, false });
+        if (world != nullptr)
+            world->push_back ({ p, q });
+    };
+    const auto path = [&] (const std::vector<V3>& pts, Rgb c, bool closed = false) {
+        for (size_t i = 0; i + 1 < pts.size(); ++i)
+            seg (pts[i], pts[i + 1], c);
+        if (closed && pts.size() > 2)
+            seg (pts.back(), pts.front(), c);
+    };
+    const V3 d = normalised (down);
+    const V3 e1 = normalised (cross (d, std::abs (d.z) > 0.9 ? V3 { 1, 0, 0 } : V3 { 0, 0, 1 })), e2 = cross (d, e1);
+    const auto ring = [&] (double s, double r, Rgb c, int n = 20) {
+        std::vector<V3> pts;
+        for (int i = 0; i < n; ++i)
+        {
+            const double t = 2 * kPi * i / n;
+            pts.push_back (top + s * d + r * (std::cos (t) * e1 + std::sin (t) * e2));
+        }
+        path (pts, c, true);
+    };
+    // a section of the unit from s0 to s1 down its axis, radius r: its two ends and its outline's two sides as the
+    // camera sees them (Kris: it has to read in the kit view; lines only, no fill)
+    const V3 sil = [&] { const V3 c = cross (d, cam.f); return length (c) > 1e-6 ? normalised (c) : e1; }();
+    const auto section = [&] (double s0, double s1, double r, Rgb c, int n = 20) {
+        ring (s0, r, c, n);
+        ring (s1, r, c * 0.85, n);
+        for (const double sg : { -1.0, 1.0 })
+            seg (top + s0 * d + sg * r * sil, top + s1 * d + sg * r * sil, c);
+    };
+    // knurling: short lines along a section, all round
+    const auto knurl = [&] (double s0, double s1, double r, int n) {
+        for (int k = 0; k < n; ++k)
+        {
+            const double t = 2 * kPi * k / n;
+            const V3 e = r * (std::cos (t) * e1 + std::sin (t) * e2);
+            if (dot (e, cam.f) < 0)   // the side toward the camera
+                seg (top + (s0 + 0.06) * d + e, top + (s1 - 0.06) * d + e, dim * 0.8);
+        }
+    };
+    // the photos, measured (the pull rod 5/16"): the felt 2" across, 0.55" thick; the flange; the tube 1.5" across,
+    // 4" long; the spring housing 1.8" across, 2" long, three helical slots; the knurled ring; a plain band; the
+    // cable's knurled nut 1" across and its ferrule; the black sleeve 1.4" long; the cable 0.35" thick
+    section (0.0, 0.55, 1.0, felt);
+    section (0.55, 0.75, 1.07, alu);
+    section (0.75, 4.75, 0.74, alu);
+    section (4.75, 6.75, 0.9, alu);
+    for (int k = 0; k < 3; ++k)   // the slots: three parallel helices a third of the way round each, a half turn over 1.2"
+        for (int i = 0; i < 12; ++i)   // (on the side toward the camera only: seen through, they tangle)
+        {
+            const double u0 = i / 12.0, u1 = (i + 1) / 12.0, t0 = 2 * kPi * k / 3 + kPi * u0, t1 = 2 * kPi * k / 3 + kPi * u1;
+            const V3 r0 = std::cos (t0) * e1 + std::sin (t0) * e2, r1 = std::cos (t1) * e1 + std::sin (t1) * e2;
+            if (dot (r0 + r1, cam.f) < 0)
+                seg (top + (5.15 + 1.2 * u0) * d + 0.9 * r0, top + (5.15 + 1.2 * u1) * d + 0.9 * r1, dim);
+        }
+    section (6.75, 7.17, 0.9, alu);
+    knurl (6.75, 7.17, 0.9, 16);
+    section (7.17, 7.54, 0.83, alu);
+    section (7.54, 7.76, 0.25, dim, 10);
+    section (7.76, 8.31, 0.52, alu, 14);
+    knurl (7.76, 8.31, 0.52, 10);
+    section (8.31, 8.51, 0.25, dim, 10);
+    section (8.51, 8.98, 0.21, alu, 10);
+    section (8.98, kRemoteHatUnitLength, 0.23, sleeve, 10);
+
+    // the cable, as the photos (Kris, 2027-01-01: "work from photos"), along its route (remoteHatCable), drawn as a
+    // tube 0.35" thick with its spiral ribs
+    const double cr = 0.175;
+    const std::vector<V3> pts = remoteHatCable (top + kRemoteHatUnitLength * d, d, cableEnd, pedalForward, floorZ, handles);
+    const V3 view = cam.f;
+    double run = 0;
+    for (size_t i = 0; i + 1 < pts.size(); ++i)
+    {
+        const V3 dir = normalised (pts[i + 1] - pts[i]);
+        V3 side = cross (dir, view);
+        side = length (side) > 1e-6 ? normalised (side) : e1;
+        seg (pts[i] + cr * side, pts[i + 1] + cr * side, blue);
+        seg (pts[i] - cr * side, pts[i + 1] - cr * side, blue * 0.7);
+        run += length (pts[i + 1] - pts[i]);
+        if (run > 0.6)   // its spiral ribs, faint: slanted across it
+        {
+            run = 0;
+            seg (pts[i + 1] + cr * side, pts[i + 1] - cr * side - 0.2 * dir, blue * 0.5);
+        }
+    }
+}
+
 double hiHatPedalDepth (const HiHatPedalPlace& hp, const Camera& cam)
 {
     const double hd = hp.headingDeg * kDeg;
     const V3 F { -std::sin (hd), std::cos (hd), 0 };
-    return cam.depth (V3 { hp.x, hp.y, 0 } + (-6.0) * F + V3 { 0, 0, 2 });
+    return cam.depth (V3 { hp.x, hp.y, kitFloorZ() } + (-6.0) * F + V3 { 0, 0, 2 });
 }
 
 void drawHiHatPedal (const HiHatPedalPlace& hp, const Camera& cam, double opening, double sel, std::vector<Segment>& out,
@@ -892,7 +1092,7 @@ void drawHiHatPedal (const HiHatPedalPlace& hp, const Camera& cam, double openin
     const V3 F { -std::sin (hd), std::cos (hd), 0 }; // away from the drummer (as the kick pedal's F)
     const V3 Z { 0, 0, 1 };
     const V3 X = cross (F, Z);
-    const V3 O { hp.x, hp.y, 0 };
+    const V3 O { hp.x, hp.y, kitFloorZ() };   // on the kit's floor (z 0 until 2027-01-01, 0.2" under the bass drums' hoops)
     const auto P = [&] (double x, double f, double z) { return O + x * X + f * F + z * Z; };
     const auto seg = [&] (V3 p, V3 q, Rgb c, float wd = 1) { out.push_back ({ cam.project (p), cam.project (q), c, wd, false }); };
     const auto path = [&] (const std::vector<V3>& pts, Rgb c, float wd = 1, bool closed = false) {

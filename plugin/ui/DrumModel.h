@@ -203,6 +203,12 @@ struct DrumSpec
 // radius), straight above it, with the beater lowered dropIn (Kris, 2026-11-29: it lands in one
 // place; its height is the Beater Height parameter).
 double beaterRadius (double headDiameterIn, double dropIn, double riserIn = 0);
+// A bass drum's wood hoops' outside, inches out from its shell: they stand on the floor (Kris, 2027-01-01).
+double kickHoopOutIn();
+// The floor under a bass drum: where its hoops stand (less its riser). kitFloorZ: the kit's floor, under the
+// lowest of its bass drums' hoops (0 with none); the pedals, stands and legs stand on it.
+double kickFloorZ (const DrumSpec& kick);
+double kitFloorZ();
 
 // A drum drawn by a camera: its lines (without the batter head's mesh), the hull of its body
 // (masks the side layer) and of its silhouette (the KIT page's clicks), what it hides on the KIT
@@ -254,6 +260,29 @@ void addKickPedal (DrumDrawing& out, const DrumSpec& kick, const Camera& cam, do
                    PedalParts parts = PedalParts::all);
 // The beater's swing a time after a kick's hit: against the head at the hit, back at rest by 0.2 s.
 double pedalSwing (double secondsSinceHit);
+
+// MOCKUP (scratch, 2027-01-01, from Kris's photo of a double-braced snare stand): a snare's stand, added to its
+// drawing: three double-braced legs with rubber feet, the column in two tubes with its height clamp, memory lock and
+// wing bolt, the round tilter, the basket's three arms and rubber-sleeved grips on the bottom hoop. Side-layer
+// lines (hidden inside the drum's outline). floorZ: the floor's height.
+void addSnareStand (DrumDrawing& out, const DrumSpec& snare, const Camera& cam, double floorZ,
+                    std::vector<std::pair<V3, V3>>* world = nullptr);   // world: its lines in world inches (MOCKUP: shadows)
+// MOCKUP: the gong drum's stand (TAMA's gong bass stand, Kris's photo)
+void addGongStand (DrumDrawing& out, const DrumSpec& gong, const Camera& cam, double floorZ,
+                   std::vector<std::pair<V3, V3>>* world = nullptr);
+// MOCKUP: one stand for the four octobans (TAMA's octoban stand, Kris's photos)
+void addOctobanStand (DrumDrawing& out, const std::vector<DrumSpec>& tubes, const Camera& cam, double floorZ,
+                      std::vector<std::pair<V3, V3>>* world = nullptr);
+// MOCKUP (Kris, 2027-01-01, his photos of a double-braced boom stand): a cymbal's boom stand, the cymbal at C on its axis;
+// the stand's column on the floor away from the cymbal along -toCymbal (level), the boom rising to it. Its lines go
+// behind every drum (the stands' rule). world: its lines in world inches (the floor's shadows).
+void addBoomStand (std::vector<Segment>& out, const Camera& cam, V3 C, V3 axis, V3 toCymbal, double floorZ,
+                   std::vector<std::pair<V3, V3>>* world = nullptr);
+// MOCKUP: while set, addKickPedal also records its lines in world inches here (their shadows on the floor)
+void mockPedalWorld (std::vector<std::pair<V3, V3>>* w);
+// MOCKUP: a floor tom's three legs, one toward the snare (towardSnare: a direction, world)
+void addFloorTomLegs (DrumDrawing& out, const DrumSpec& tom, const Camera& cam, double floorZ, V3 towardSnare,
+                      std::vector<std::pair<V3, V3>>* world = nullptr);
 
 // ---- The drums of the plugin (KitMap.h order) as drawn on the DRUM and TUNING pages, and the kit.
 
@@ -340,6 +369,12 @@ const std::vector<KitItem>& kitLayout();
 // stays at playing height and its bottom moves; Kris, 2026-11-28).
 DrumSpec kitSpec (const KitItem& item, double depthOffIn);
 Camera kitCamera();
+// MOCKUP: the kit camera (with the drawn hardware) scaled about the line y = top, to fit the view
+// The KIT view's drawn hardware: 71 (on: the stands, legs, the remote hats, the floor and its shadows), or the
+// environment's MODALIS_MOCK_HW (0 off, 70 without the floor, the mockups' other numbers).
+int hardwareStyle();
+void mockKitFit (double scale, double top);
+double mockKitFitScale();
 // The camera the kit cymbals' angles were set against (their towardDeg leans toward it; the KIT page's
 // camera until 2026-12-10), kept so the cymbals' angles stay as approved whatever the KIT page's camera.
 Camera kitAimCamera();

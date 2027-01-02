@@ -78,6 +78,16 @@ struct Pose
     }
 };
 
+// The remote hi-hat's cable (Kris, 2027-01-01: "cable to be able to be freely positioned while still being connected to
+// the pedal and bottom portion"): the three points on the floor it passes through (x, y pairs, inches), dragged in EDIT
+// KIT; not placed: where they fall by themselves (CymbalWire.h, remoteHatCable). Saved with the kit, not a parameter.
+struct HatCable
+{
+    bool placed = false;
+    std::array<double, 6> xy {};
+    bool operator== (const HatCable& o) const noexcept { return placed == o.placed && xy == o.xy; }
+};
+
 // The KIT camera's line of sight, inches: from this eye to this aim (21 degrees down). DrumModel.cpp's kitCamera and
 // kitEditCamera look along it from far away, with no perspective (Kris, 2026-12-14).
 constexpr double kKitEyeX = 11, kKitEyeY = -95, kKitEyeZ = 60, kKitAimX = 11, kKitAimY = 4, kKitAimZ = 22;

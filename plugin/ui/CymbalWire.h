@@ -41,6 +41,8 @@ struct CymbalPosition
     bool pedalSet = false;      // its pedal placed on its own (the kit builder), at pedalAt
     double pedalX = 0, pedalY = 0, pedalHeading = 0;
     double drawScale = 1;       // its drawn size on the KIT page (the kit builder)
+    bool cableSet = false;      // the remote hats' cable placed by hand: its three floor points (x, y pairs)
+    std::array<double, 6> cable {};
 };
 
 // The positions, one table (Kris, 2026-12-09: these six; whether nine is still his to decide). Kit
@@ -57,6 +59,8 @@ struct KitCymbalPlace
     KitPose pose;
     bool pedalPlaced = false;   // a hi-hat's pedal placed on its own: x, y and turn (its heading)
     KitPose pedal;
+    bool cablePlaced = false;   // the remote hats' cable's three floor points placed by hand (x, y pairs)
+    std::array<double, 6> cable {};
 };
 void setKitCymbalPlaces (const std::vector<KitCymbalPlace>& places);
 // A kit cymbal's pose as drawn (its position's), or none (not drawn).
@@ -127,6 +131,8 @@ public:
 
     int preset() const noexcept { return presetIndex; }
     bool hiHat() const noexcept { return lower != nullptr; }
+    // The hats: where a remote unit's felt meets the bottom cymbal under its bell (inches), and the way down its axis.
+    bool hiHatUnder (V3& top, V3& down) const noexcept;
     bool stack() const noexcept { return ! pieces.empty(); }
     double depth() const noexcept { return depthInOrder; }
     const cymbalis::ui::wire::Geometry& geometry() const noexcept { return *top; }
@@ -249,6 +255,34 @@ void drawHiHatPedal (const HiHatPedalPlace& place, const Camera& cam, double ope
                      float& x0, float& y0, float& x1, float& y1);
 // Its place in the drawing order.
 double hiHatPedalDepth (const HiHatPedalPlace& place, const Camera& cam);
+// Where the sheathed cable leaves it: the top of its ferrule, pointing up (inches).
+V3 hiHatPedalCableEnd (const HiHatPedalPlace& place);
+
+// MOCKUP (Kris, 2027-01-01, his photos of the remote hi-hat): the hats' remote unit under the bottom cymbal and its
+// blue cable to the pedal. The unit hangs from `top` (where its felt meets the bottom cymbal) along `down`: the felt,
+// a flange, the aluminium tube, its spring housing with the helical slots, a knurled ring, the cable's knurled nut
+// and ferrule, the black sleeve; the cable (as the photos: blue, ribbed, long) hanging from it, swinging out past the
+// unit to the floor, a wide sweep along the floor round to the pedal's front (`pedalForward`), up over and down into
+// its ferrule (`cableEnd`), through `handles` if placed (remoteHatCable). `world`: its lines in inches too (the floor's
+// shadows).
+void addRemoteHatUnit (std::vector<Segment>& out, const Camera& cam, V3 top, V3 down, V3 cableEnd, V3 pedalForward, double floorZ,
+                       const std::array<V3, 3>* handles = nullptr, std::vector<std::pair<V3, V3>>* world = nullptr);
+// Its pedal's forward direction (away from the drummer, level).
+V3 hiHatPedalForward (const HiHatPedalPlace& place);
+// The cable's route, inches: from the unit's sleeve at U (hanging along d) to the pedal's ferrule, a smooth curve
+// through three points on the floor (MOCKUP, Kris 2027-01-01: "cable to be able to be freely positioned while still
+// being connected to the pedal and bottom portion"): where it touches down, its middle, where it comes to the
+// pedal's front. `handles`: those three (x, y) as placed, or null for where they fall by themselves; `where`: the
+// three as used.
+std::vector<V3> remoteHatCable (V3 U, V3 d, V3 cableEnd, V3 pedalForward, double floorZ, const std::array<V3, 3>* handles,
+                                std::array<V3, 3>* where = nullptr);
+// The sleeve's end, where the cable leaves the unit, from `top` along `down`.
+constexpr double kRemoteHatUnitLength = 10.35;
+// A hats position's cable handles on the floor (z 0): as placed, or where they fall by themselves (the unit's top taken
+// at the position's centre, its axis down: for EDIT KIT and ABOVE). Its route for ABOVE in `route` if asked.
+std::array<V3, 3> hatCableHandles (const CymbalPosition& q, std::vector<V3>* route = nullptr);
+// The handles as placed, for remoteHatCable (null: not placed).
+const std::array<V3, 3>* placedCableHandles (const CymbalPosition& q, std::array<V3, 3>& store);
 
 // ---- The clearance check (docs/UI.md): every cymbal at its position clears every drum and the
 // other cymbals, at rest and swung 10 degrees in any direction about its centre; the cymbal taken

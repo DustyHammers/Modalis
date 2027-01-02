@@ -1012,6 +1012,10 @@ void kitSlotChecks()
         tympanis::Pose pp;
         pp.placed = true; pp.x = -30; pp.y = 4; pp.turn = 15;
         a.p->setHatPedalPose(8, pp);
+        tympanis::HatCable cb;   // the remote hats' cable's three floor points, placed by hand
+        cb.placed = true;
+        cb.xy = { -30.5, -22.0, -36.0, -15.5, -31.25, -8.0 };
+        a.p->setHatCable(8, cb);
         if (auto* tu = a.p->parameter(juce::String(a.p->drumInfo(t8).key) + "_tune")) tu->setValueNotifyingHost(tu->convertTo0to1(-1.25f));
         a.p->removeDrum(9);
         juce::MemoryBlock mb;
@@ -1021,6 +1025,7 @@ void kitSlotChecks()
         check(s2.p->drumPose(t8) == pose && s2.p->kitCymbalPose(10) == cp && ! s2.p->drumPose(4).placed && s2.p->hatPedalPose(8) == pp
                   && ! s2.p->hatPedalPose(0).placed,
               "poses: a drum's, a kit cymbal's and the hi-hat pedal's saved with the session, the others not placed");
+        check(s2.p->hatCable(8) == cb && ! s2.p->hatCable(0).placed, "the remote hats' cable: its handles saved with the session, the others not placed");
         check(tympanis::kNumKitCymbals == 12, "12 kit cymbals");
         const auto json = a.p->kitFileJson();
         if (auto* mv = b.p->parameter("main_volume")) mv->setValueNotifyingHost(0.8f);
@@ -1029,10 +1034,10 @@ void kitSlotChecks()
         auto* tu = b.p->parameter("drum16_tune");
         auto* mv = b.p->parameter("main_volume");
         check(loaded && b.p->drumCount() == 15 && ! b.p->drumActive(9) && b.p->drumActive(t8) && b.p->drumPose(t8) == pose
-                  && b.p->kitCymbalPose(10) == cp && b.p->isKitCymbalOn(10)
+                  && b.p->kitCymbalPose(10) == cp && b.p->isKitCymbalOn(10) && b.p->hatCable(8) == cb
                   && tu != nullptr && std::abs(tu->convertFrom0to1(tu->getValue()) + 1.25f) < 1e-3f
                   && mv != nullptr && mv->getValue() == mvBefore,
-              "the kit file: drums, settings, poses and kit cymbals load; the Main Volume stays");
+              "the kit file: drums, settings, poses, the hats' cable and kit cymbals load; the Main Volume stays");
         std::vector<std::tuple<int64_t, int, int>> ev { { 0, 65, 100 }, { 3000, 38, 90 }, { 6000, 49, 110 } };
         Host c(44100, 256);   // the Main Volume left alone (its gain glides from where it was)
         c.p->loadKitJson(json);
