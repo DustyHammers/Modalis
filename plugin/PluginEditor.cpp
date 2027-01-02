@@ -163,7 +163,9 @@ juce::StringArray drumSpecRows (int d, double depthIn, const juce::Font& font, f
     const juce::String lugs = juce::String (look.lugs) + " LUGS";
     if (look.kind == wire::Kind::roto)
         return { sizeText (look.diameter) + " ROTO-TOM" + sep + juce::String (look.lugs) + " RODS" };
-    juce::String size = sizeText (look.diameter) + " " + kTimes + " " + sizeText (look.depth), shell = "9-PLY MAPLE SHELL", hoops = "DIE-CAST ZINC HOOPS";
+    // the maple shells 9-ply, 5 mm thick (the snares, the toms, the gong drum) and 7 mm for the bass drums (Kris, 2027-01-01)
+    juce::String size = sizeText (look.diameter) + " " + kTimes + " " + sizeText (look.depth), hoops = "DIE-CAST ZINC HOOPS";
+    juce::String shell = look.kind == wire::Kind::kick ? "7MM 9-PLY MAPLE SHELL" : "5MM 9-PLY MAPLE SHELL";
     if (look.copper)
     {
         shell = "2MM SEAMLESS COPPER SHELL";
